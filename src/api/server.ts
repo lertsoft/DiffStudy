@@ -1,14 +1,26 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { cors } from 'hono/cors';
-import { GitExtractor, DiffFormatter, type BranchDiffMode } from '../git';
+import { GitExtractor, DiffFormatter, getGitExtractor, resolveAllowedRepoDir, type BranchDiffMode } from '../git';
 import { loadConfig, isLLMAvailable } from '../config';
 import { LLMClient, SYSTEM_PROMPT, createExplainPrompt, createReviewPrompt, createQuestionPrompt, createSummaryPrompt } from '../llm';
+import { VERSION } from '../version';
+import { defaultAllowedOrigins, isOriginAllowed, parsePort, resolveBindHost } from '../net';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync } from 'fs';
 
-const git = new GitExtractor(process.cwd());
 const formatter = new DiffFormatter();
+
+// Resolve a repo-specific extractor from a `repo` query param (GET) so a single
+// server can serve diffs from many local repos seamlessly.
+function gitFromQuery(c: Context): GitExtractor {
+    return getGitExtractor(resolveAllowedRepoDir(c.req.query('repo')));
+}
+
+function gitFromBody(repo?: string): GitExtractor {
+    return getGitExtractor(resolveAllowedRepoDir(repo));
+}
 
 interface DiffRequestBody {
     staged?: boolean;
@@ -16,6 +28,7 @@ interface DiffRequestBody {
     branchBase?: string;
     branchTarget?: string;
     branchMode?: BranchDiffMode;
+    repo?: string;
 }
 
 interface BranchComparisonMetadata {
@@ -68,7 +81,7 @@ function parseFormattedDiff(diffs: Awaited<ReturnType<GitExtractor['getLocalDiff
 }
 
 // Helper function to get commit diff, handling comparison format (sha1..sha2)
-async function getCommitDiffWithCompare(commit: string) {
+async function getCommitDiffWithCompare(git: GitExtractor, commit: string) {
     if (commit.includes('..')) {
         const [sha1, sha2] = commit.split('..');
         if (sha1 && sha2) {
@@ -79,7 +92,7 @@ async function getCommitDiffWithCompare(commit: string) {
     return await git.getCommitDiff(commit);
 }
 
-async function resolveBranchComparison(base: string, target: string, mode: BranchDiffMode) {
+async function resolveBranchComparison(git: GitExtractor, base: string, target: string, mode: BranchDiffMode) {
     const baseResolution = await git.ensureLocalBranch(base);
     const targetResolution = await git.ensureLocalBranch(target);
 
@@ -117,26 +130,53 @@ async function resolveBranchComparison(base: string, target: string, mode: Branc
 }
 
 async function getDiffForRequest(body: DiffRequestBody) {
+    const git = gitFromBody(body.repo);
     const staged = body.staged || false;
     const commit = body.commit;
 
     if (body.branchBase && body.branchTarget) {
         const mode = normalizeBranchMode(body.branchMode);
-        const comparison = await resolveBranchComparison(body.branchBase, body.branchTarget, mode);
+        const comparison = await resolveBranchComparison(git, body.branchBase, body.branchTarget, mode);
         return comparison.diffs;
     }
 
     if (commit) {
-        return await getCommitDiffWithCompare(commit);
+        return await getCommitDiffWithCompare(git, commit);
     }
 
     return await git.getLocalDiff({ staged });
 }
 
-export async function startAPIServer(port: number = 3000) {
-    const app = new Hono();
+export interface APIServerOptions {
+    /**
+     * Browser origins permitted to call this server, on top of loopback
+     * origins which are always allowed. Defaults to
+     * `$DIFFLEARN_ALLOWED_ORIGINS`; use `['*']` to disable the check.
+     */
+    allowedOrigins?: string[];
+    /** Address to bind. Defaults to `$DIFFLEARN_HOST`, then loopback. */
+    hostname?: string;
+}
 
-    app.use('/*', cors());
+export function createAPIApp(options: APIServerOptions = {}) {
+    const app = new Hono();
+    const allowedOrigins = options.allowedOrigins ?? defaultAllowedOrigins();
+
+    // This server reads local repositories and can switch branches, so a page
+    // the user merely visits must not be able to drive it. Browsers always send
+    // `Origin` cross-origin, so rejecting non-loopback origins blocks both
+    // plain CSRF and DNS rebinding while leaving CLI clients unaffected.
+    app.use('/*', async (c, next) => {
+        const origin = c.req.header('Origin');
+        if (!isOriginAllowed(origin, allowedOrigins)) {
+            return c.json({ success: false, error: `Forbidden: origin '${origin}' is not allowed` }, 403);
+        }
+        return next();
+    });
+
+    app.use('/*', cors({
+        origin: (origin) => (isOriginAllowed(origin, allowedOrigins) ? origin : null),
+    }));
 
     app.get('/styles.css', async (c) => {
         const filePath = join(webDir, 'styles.css');
@@ -177,7 +217,7 @@ export async function startAPIServer(port: number = 3000) {
         const config = loadConfig();
         return c.json({
             name: 'difflearn',
-            version: '0.1.0',
+            version: VERSION,
             status: 'running',
             llmAvailable: isLLMAvailable(config),
             llmProvider: config.provider,
@@ -187,6 +227,7 @@ export async function startAPIServer(port: number = 3000) {
 
     app.get('/branches', async (c) => {
         try {
+            const git = gitFromQuery(c);
             const [branches, currentBranch] = await Promise.all([
                 git.getBranchesDetailed(),
                 git.getCurrentBranch(),
@@ -210,6 +251,7 @@ export async function startAPIServer(port: number = 3000) {
         const format = c.req.query('format') || 'json';
 
         try {
+            const git = gitFromQuery(c);
             const diffs = await git.getLocalDiff({ staged });
 
             switch (format) {
@@ -236,6 +278,7 @@ export async function startAPIServer(port: number = 3000) {
         const format = c.req.query('format') || 'json';
 
         try {
+            const git = gitFromQuery(c);
             const diffs = await git.getCommitDiff(sha, sha2);
 
             switch (format) {
@@ -264,7 +307,8 @@ export async function startAPIServer(port: number = 3000) {
         }
 
         try {
-            const { diffs, comparison } = await resolveBranchComparison(base, target, mode);
+            const git = gitFromQuery(c);
+            const { diffs, comparison } = await resolveBranchComparison(git, base, target, mode);
 
             switch (format) {
                 case 'markdown':
@@ -289,7 +333,8 @@ export async function startAPIServer(port: number = 3000) {
         const format = c.req.query('format') || 'json';
 
         try {
-            const { diffs, comparison } = await resolveBranchComparison(branch1, branch2, mode);
+            const git = gitFromQuery(c);
+            const { diffs, comparison } = await resolveBranchComparison(git, branch1, branch2, mode);
 
             switch (format) {
                 case 'markdown':
@@ -316,6 +361,7 @@ export async function startAPIServer(port: number = 3000) {
         }
 
         try {
+            const git = gitFromBody(typeof body.repo === 'string' ? body.repo : undefined);
             const result = await git.switchBranch(branch, { autoStash });
             return c.json({
                 success: true,
@@ -331,6 +377,7 @@ export async function startAPIServer(port: number = 3000) {
         const limit = parseInt(c.req.query('limit') || '10', 10);
 
         try {
+            const git = gitFromQuery(c);
             const commits = await git.getCommitHistory(limit);
             return c.json({
                 success: true,
@@ -513,6 +560,13 @@ export async function startAPIServer(port: number = 3000) {
         }
     });
 
+    return app;
+}
+
+export async function startAPIServer(port: number = 3000, options: APIServerOptions = {}) {
+    const app = createAPIApp(options);
+    const hostname = resolveBindHost(options.hostname);
+
     let server;
     let currentPort = port;
     const maxRetries = 10;
@@ -521,6 +575,7 @@ export async function startAPIServer(port: number = 3000) {
         try {
             server = Bun.serve({
                 port: currentPort,
+                hostname,
                 fetch: app.fetch,
             });
             break;
@@ -539,11 +594,12 @@ export async function startAPIServer(port: number = 3000) {
         throw new Error(`Could not find an open port after ${maxRetries} attempts.`);
     }
 
-    console.log(`\n🔍 DiffLearn Web UI running at http://localhost:${currentPort}`);
-    console.log(`   API available at http://localhost:${currentPort}/diff/local\n`);
+    console.log(`\n🔍 DiffLearn Web UI running at http://${hostname}:${currentPort}`);
+    console.log(`   API available at http://${hostname}:${currentPort}/diff/local\n`);
+
+    return { port: currentPort, hostname };
 }
 
 if (import.meta.main) {
-    const port = parseInt(process.env.PORT || '3000', 10);
-    startAPIServer(port).catch(console.error);
+    startAPIServer(parsePort(process.env.PORT, 3000)).catch(console.error);
 }

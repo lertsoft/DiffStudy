@@ -93,6 +93,53 @@ describe('CLI', () => {
 
             expect(lines1.length).toBeLessThanOrEqual(lines3.length);
         });
+
+        test('should honor DIFFLEARN_REPO when --repo is omitted', async () => {
+            const missingRepo = '/definitely/not/a/difflearn/repository';
+            const { stderr, exitCode } = await runCLI(
+                ['history', '-n', '1'],
+                { DIFFLEARN_REPO: missingRepo },
+            );
+
+            expect(exitCode).not.toBe(0);
+            expect(stderr).toContain(missingRepo);
+        });
+
+        test('should report a bad repo path as one line, not a stack trace', async () => {
+            const { stderr, exitCode } = await runCLI(
+                ['history', '-n', '1'],
+                { DIFFLEARN_REPO: '/definitely/not/a/difflearn/repository' },
+            );
+
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain('Repository path does not exist');
+            expect(stderr).not.toContain('    at ');
+        });
+
+        test('should reject a directory that is not a git repository', async () => {
+            const { stderr, exitCode } = await runCLI(['history', '-n', '1'], { DIFFLEARN_REPO: '/tmp' });
+
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain('Not a git repository');
+        });
+    });
+
+    describe('port validation', () => {
+        // parseInt used to turn a typo into NaN, and Bun.serve then listened on
+        // a random port, which looks like success.
+        test.each([['--api'], ['--mcp-http']])('serve %s rejects a non-numeric port', async (flag) => {
+            const { stderr, exitCode } = await runCLI(['serve', flag, '--port', 'abc']);
+
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain('Invalid port');
+        });
+
+        test('web rejects an out-of-range port', async () => {
+            const { stderr, exitCode } = await runCLI(['web', '--port', '99999']);
+
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain('Invalid port');
+        });
     });
 
     describe('export command', () => {

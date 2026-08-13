@@ -12,3 +12,13 @@ export {
 } from './extractor';
 export { DiffParser, type ParsedDiff, type ParsedHunk, type ParsedLine, type DiffStats } from './parser';
 export { DiffFormatter, type OutputFormat, type FormatterOptions } from './formatter';
+export {
+    resolveRepoDir,
+    resolveAllowedRepoDir,
+    findGitRoot,
+    assertGitRepository,
+    getGitExtractor,
+    clearGitExtractorCache,
+    gitExtractorCacheSize,
+    MAX_CACHED_EXTRACTORS,
+} from './repo';

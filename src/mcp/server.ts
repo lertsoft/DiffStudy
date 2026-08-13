@@ -6,7 +6,8 @@ import {
     ListResourcesRequestSchema,
     ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { GitExtractor, DiffFormatter } from '../git';
+import { GitExtractor, DiffFormatter, getGitExtractor } from '../git';
+import { VERSION } from '../version';
 import { loadConfig, isLLMAvailable } from '../config';
 import { LLMClient, SYSTEM_PROMPT, createExplainPrompt, createReviewPrompt, createQuestionPrompt } from '../llm';
 
@@ -20,10 +21,20 @@ type MCPDependencies = {
     createExplainPromptFn?: typeof createExplainPrompt;
     createReviewPromptFn?: typeof createReviewPrompt;
     createQuestionPromptFn?: typeof createQuestionPrompt;
+    /** Default repo path used when a tool call omits `repo`. */
+    defaultRepo?: string;
+    /** Custom resolver for per-call repo paths (defaults to the cached factory). */
+    resolveGitFn?: (repo?: string) => GitExtractor;
 };
 
+const REPO_ARG_SCHEMA = {
+    repo: {
+        type: 'string',
+        description: 'Absolute path to the git repository. Defaults to the server repo / current directory. Lets one server serve many repos.',
+    },
+} as const;
+
 export function createMCPHandlers(deps: MCPDependencies = {}) {
-    const git = deps.git || new GitExtractor(process.cwd());
     const formatter = deps.formatter || new DiffFormatter();
     const loadConfigFn = deps.loadConfigFn || loadConfig;
     const isLLMAvailableFn = deps.isLLMAvailableFn || isLLMAvailable;
@@ -33,11 +44,20 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
     const createReviewPromptFn = deps.createReviewPromptFn || createReviewPrompt;
     const createQuestionPromptFn = deps.createQuestionPromptFn || createQuestionPrompt;
 
+    // If a concrete git instance is injected (tests / single-repo stdio), always
+    // use it. Otherwise resolve a cached extractor per requested repo so a single
+    // server can seamlessly serve many repos.
+    const resolveGit = (repo?: string): GitExtractor => {
+        if (deps.git) return deps.git;
+        if (deps.resolveGitFn) return deps.resolveGitFn(repo ?? deps.defaultRepo);
+        return getGitExtractor(repo ?? deps.defaultRepo);
+    };
+
     const listTools = async () => ({
         tools: [
             {
                 name: 'get_local_diff',
-                description: 'Get uncommitted changes in the current git repository',
+                description: 'Get uncommitted changes in a git repository',
                 inputSchema: {
                     type: 'object',
                     properties: {
@@ -50,6 +70,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                             enum: ['markdown', 'json', 'raw'],
                             description: 'Output format. Default: markdown',
                         },
+                        ...REPO_ARG_SCHEMA,
                     },
                 },
             },
@@ -72,6 +93,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                             enum: ['markdown', 'json', 'raw'],
                             description: 'Output format. Default: markdown',
                         },
+                        ...REPO_ARG_SCHEMA,
                     },
                     required: ['commit1'],
                 },
@@ -95,6 +117,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                             enum: ['markdown', 'json', 'raw'],
                             description: 'Output format. Default: markdown',
                         },
+                        ...REPO_ARG_SCHEMA,
                     },
                     required: ['branch1', 'branch2'],
                 },
@@ -109,6 +132,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                             type: 'number',
                             description: 'Maximum number of commits to return. Default: 10',
                         },
+                        ...REPO_ARG_SCHEMA,
                     },
                 },
             },
@@ -122,6 +146,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                             type: 'boolean',
                             description: 'If true, explain only staged changes',
                         },
+                        ...REPO_ARG_SCHEMA,
                     },
                 },
             },
@@ -135,6 +160,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                             type: 'boolean',
                             description: 'If true, review only staged changes',
                         },
+                        ...REPO_ARG_SCHEMA,
                     },
                 },
             },
@@ -152,6 +178,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                             type: 'boolean',
                             description: 'If true, consider only staged changes',
                         },
+                        ...REPO_ARG_SCHEMA,
                     },
                     required: ['question'],
                 },
@@ -161,6 +188,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
 
     const callTool = async (name: string, args: unknown) => {
         const typedArgs = args as Record<string, unknown> | undefined;
+        const git = resolveGit(typedArgs?.repo as string | undefined);
         switch (name) {
             case 'get_local_diff': {
                 const diffs = await git.getLocalDiff({ staged: typedArgs?.staged as boolean | undefined });
@@ -339,6 +367,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
     });
 
     const readResource = async (uri: string) => {
+        const git = resolveGit();
         if (uri === 'diff://local') {
             const diffs = await git.getLocalDiff();
             return {
@@ -367,12 +396,12 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
     return { listTools, callTool, listResources, readResource };
 }
 
-export async function startMCPServer() {
-    const handlers = createMCPHandlers();
+export async function startMCPServer(options: { repo?: string } = {}) {
+    const handlers = createMCPHandlers({ defaultRepo: options.repo });
     const server = new Server(
         {
             name: 'difflearn',
-            version: '0.1.0',
+            version: VERSION,
         },
         {
             capabilities: {

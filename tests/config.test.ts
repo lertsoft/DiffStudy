@@ -1,22 +1,17 @@
 /**
  * Tests for the Config module
  */
-import { describe, test, expect, beforeEach, afterEach, mock } from 'bun:test';
-import { loadConfig, isLLMAvailable, detectProvider, isCLIAvailable, getCLICommand, getCLIAuthCommand } from '../src/config';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { loadConfig, isLLMAvailable, detectProvider, isCLIAvailable, getCLICommand, getCLIAuthCommand, setConfigFileSource } from '../src/config';
 
 describe('Config', () => {
     const originalEnv = { ...process.env };
 
-    // Mock fs for loadConfigFromFile
-    void mock.module('fs', () => ({
-        existsSync: () => false, // Default: config file doesn't exist
-        readFileSync: () => '',
-    }));
-
-    // Also mock os.homedir to be safe
-    void mock.module('os', () => ({
-        homedir: () => '/mock/home',
-    }));
+    // Pretend the developer has no ~/.difflearn, so these tests only exercise
+    // environment variables. Injected rather than mocked, because a global `fs`
+    // mock would break unrelated tests running in the same process.
+    beforeAll(() => setConfigFileSource({ exists: () => false }));
+    afterAll(() => setConfigFileSource(null));
 
     beforeEach(() => {
         // Clear all LLM-related env vars before each test

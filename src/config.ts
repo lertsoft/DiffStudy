@@ -129,18 +129,48 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+export interface ConfigFileSource {
+    /** Absolute path of the config file. */
+    file: string;
+    exists: (file: string) => boolean;
+    read: (file: string) => string;
+}
+
+function defaultConfigFileSource(): ConfigFileSource {
+    return {
+        file: path.join(os.homedir(), '.difflearn'),
+        exists: (file) => fs.existsSync(file),
+        read: (file) => fs.readFileSync(file, 'utf-8'),
+    };
+}
+
+let configFileSource: Partial<ConfigFileSource> | null = null;
+
+/**
+ * Point config loading somewhere other than `~/.difflearn`, or pass `null` to
+ * restore the default.
+ *
+ * Tests use this instead of mocking the `fs` module: module mocks are
+ * process-wide in Bun, so stubbing `fs` for config loading silently breaks
+ * every other module that touches the filesystem.
+ */
+export function setConfigFileSource(source: Partial<ConfigFileSource> | null): void {
+    configFileSource = source;
+}
+
 /**
  * Load configuration from ~/.difflearn file
  */
 function loadConfigFromFile(): Record<string, string> {
-    const configFile = path.join(os.homedir(), '.difflearn');
+    const source = { ...defaultConfigFileSource(), ...configFileSource };
+    const configFile = source.file;
 
-    if (!fs.existsSync(configFile)) {
+    if (!source.exists(configFile)) {
         return {};
     }
 
     try {
-        const content = fs.readFileSync(configFile, 'utf-8');
+        const content = source.read(configFile);
         const config: Record<string, string> = {};
 
         for (const line of content.split('\n')) {

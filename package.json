@@ -22,6 +22,7 @@
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
     "test": "bun test",
     "serve:mcp": "bun run src/mcp/server.ts",
+    "serve:mcp-http": "bun run src/mcp/http.ts",
     "serve:api": "bun run src/api/server.ts",
     "serve:web": "bun run src/cli/index.tsx serve --api"
   },
@@ -32,7 +33,7 @@
     "simple-git": "^3.27.0",
     "chalk": "^5.3.0",
     "commander": "^12.1.0",
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
     "openai": "^4.77.0",
     "@anthropic-ai/sdk": "^0.32.1",
     "@google/generative-ai": "^0.21.0",

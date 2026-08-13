@@ -1,0 +1,118 @@
+import { describe, test, expect, afterEach } from 'bun:test';
+import {
+    DEFAULT_BIND_HOST,
+    isLoopbackHostname,
+    isOriginAllowed,
+    parseAllowedOrigins,
+    parsePort,
+    resolveBindHost,
+} from '../src/net';
+
+describe('parsePort', () => {
+    test('falls back when no port is given', () => {
+        expect(parsePort(undefined, 3000)).toBe(3000);
+        expect(parsePort('', 3333)).toBe(3333);
+        expect(parsePort(null, 8080)).toBe(8080);
+    });
+
+    test('accepts valid ports as strings or numbers', () => {
+        expect(parsePort('3000', 1)).toBe(3000);
+        expect(parsePort(' 8080 ', 1)).toBe(8080);
+        expect(parsePort(65535, 1)).toBe(65535);
+    });
+
+    // Bun.serve silently listens on a random port when handed NaN, which makes
+    // a typo look like a working server on an unexpected port.
+    test.each(['abc', '80abc', '3000.5', '-1', '0', '65536', 'NaN', 'Infinity'])(
+        'rejects %p instead of yielding NaN',
+        (value) => {
+            expect(() => parsePort(value, 3000)).toThrow('Invalid port');
+        },
+    );
+});
+
+describe('isLoopbackHostname', () => {
+    test.each(['localhost', 'LOCALHOST', 'app.localhost', '127.0.0.1', '127.1.2.3', '::1', '[::1]'])(
+        'treats %s as loopback',
+        (host) => {
+            expect(isLoopbackHostname(host)).toBe(true);
+        },
+    );
+
+    test.each(['example.com', 'notlocalhost', 'localhost.evil.com', '128.0.0.1', '10.0.0.1', ''])(
+        'treats %p as remote',
+        (host) => {
+            expect(isLoopbackHostname(host)).toBe(false);
+        },
+    );
+});
+
+describe('isOriginAllowed', () => {
+    test('allows requests with no Origin, as sent by curl and MCP clients', () => {
+        expect(isOriginAllowed(undefined)).toBe(true);
+        expect(isOriginAllowed('')).toBe(true);
+    });
+
+    test('allows loopback origins so the bundled web UI keeps working', () => {
+        expect(isOriginAllowed('http://localhost:3000')).toBe(true);
+        expect(isOriginAllowed('http://127.0.0.1:3000')).toBe(true);
+    });
+
+    test('rejects remote origins even when their DNS points at loopback', () => {
+        expect(isOriginAllowed('https://evil.example')).toBe(false);
+        expect(isOriginAllowed('http://rebind.evil.example:3000')).toBe(false);
+    });
+
+    test('rejects the opaque null origin and unparseable values', () => {
+        expect(isOriginAllowed('null')).toBe(false);
+        expect(isOriginAllowed('not a url')).toBe(false);
+    });
+
+    test('honors an explicit allowlist and the wildcard', () => {
+        expect(isOriginAllowed('https://trusted.example', ['https://trusted.example'])).toBe(true);
+        expect(isOriginAllowed('https://evil.example', ['https://trusted.example'])).toBe(false);
+        expect(isOriginAllowed('https://evil.example', ['*'])).toBe(true);
+    });
+
+    test('matches allowlist entries exactly, not by prefix', () => {
+        expect(isOriginAllowed('https://trusted.example.evil.com', ['https://trusted.example'])).toBe(false);
+    });
+});
+
+describe('parseAllowedOrigins', () => {
+    test('splits and trims a comma-separated list', () => {
+        expect(parseAllowedOrigins('https://a.example, https://b.example')).toEqual([
+            'https://a.example',
+            'https://b.example',
+        ]);
+    });
+
+    test('returns an empty list for missing or blank input', () => {
+        expect(parseAllowedOrigins()).toEqual([]);
+        expect(parseAllowedOrigins('  ,  ')).toEqual([]);
+    });
+});
+
+describe('resolveBindHost', () => {
+    const original = process.env.DIFFLEARN_HOST;
+
+    afterEach(() => {
+        if (original === undefined) {
+            delete process.env.DIFFLEARN_HOST;
+        } else {
+            process.env.DIFFLEARN_HOST = original;
+        }
+    });
+
+    test('defaults to loopback so servers are not network-visible', () => {
+        delete process.env.DIFFLEARN_HOST;
+        expect(resolveBindHost()).toBe(DEFAULT_BIND_HOST);
+        expect(DEFAULT_BIND_HOST).toBe('127.0.0.1');
+    });
+
+    test('honors DIFFLEARN_HOST, and an explicit argument over it', () => {
+        process.env.DIFFLEARN_HOST = '0.0.0.0';
+        expect(resolveBindHost()).toBe('0.0.0.0');
+        expect(resolveBindHost('127.0.0.1')).toBe('127.0.0.1');
+    });
+});

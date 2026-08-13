@@ -4,17 +4,51 @@ import { render } from 'ink';
 import { Command } from 'commander';
 import { App, DiffMode, ConfigWizard } from './components';
 import UnifiedDashboard from './components/UnifiedDashboard';
-import { GitExtractor, DiffFormatter } from '../git';
+import { GitExtractor, DiffFormatter, resolveRepoDir, assertGitRepository } from '../git';
 import { loadConfig, isLLMAvailable } from '../config';
 import { LLMClient, SYSTEM_PROMPT, createExplainPrompt, createReviewPrompt, createSummaryPrompt } from '../llm';
+import { VERSION } from '../version';
+import { parsePort } from '../net';
 import chalk from 'chalk';
 
 const program = new Command();
 
+/** Report a user-facing problem as a one-line message rather than a stack trace. */
+function fail(error: unknown): never {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(chalk.red(`Error: ${message}`));
+    process.exit(1);
+}
+
+function parsePortOrFail(value: string | undefined, fallback: number): number {
+    try {
+        return parsePort(value, fallback);
+    } catch (error) {
+        fail(error);
+    }
+}
+
 program
     .name('difflearn')
     .description('Interactive git diff learning tool with LLM-powered explanations')
-    .version('0.1.0')
+    .version(VERSION)
+    // Global: point DiffLearn at any local repo without cd'ing into it. We
+    // resolve + chdir once so every downstream code path (TUI, git, web, MCP)
+    // seamlessly targets the chosen repo.
+    .option('-C, --repo <path>', 'Path to the git repository (defaults to $DIFFLEARN_REPO or current directory)')
+    .hook('preAction', (thisCommand) => {
+        const repo = (thisCommand.opts().repo as string | undefined) || process.env.DIFFLEARN_REPO;
+        if (!repo) return;
+
+        try {
+            const dir = resolveRepoDir(repo);
+            assertGitRepository(dir);
+            process.chdir(dir);
+            process.env.DIFFLEARN_REPO = dir;
+        } catch (error) {
+            fail(error);
+        }
+    })
     .action(() => {
         render(<UnifiedDashboard />);
     });
@@ -244,7 +278,7 @@ program
     .description('Launch the web UI in your browser')
     .option('-p, --port <port>', 'Port for web server', '3000')
     .action(async (options) => {
-        const port = parseInt(options.port, 10);
+        const port = parsePortOrFail(options.port, 3000);
         console.log(chalk.cyan(`\n🔍 Starting DiffLearn Web UI...\n`));
 
         const { startAPIServer } = await import('../api/server');
@@ -261,23 +295,29 @@ program
 // MCP server mode
 program
     .command('serve')
-    .description('Start as MCP, API, or Web UI server')
-    .option('--mcp', 'Run as MCP server (for AI tools)')
+    .description('Start as MCP (stdio or HTTP), API, or Web UI server')
+    .option('--mcp', 'Run as MCP server over stdio (for AI tools)')
+    .option('--mcp-http', 'Run as a stateless Streamable-HTTP MCP server (spec 2026-07-28)')
     .option('--api', 'Run as REST API server (also serves web UI)')
-    .option('-p, --port <port>', 'Port for API server', '3000')
+    .option('-p, --port <port>', 'Port for API / MCP HTTP server (defaults: API 3000, MCP HTTP 3333)')
     .action(async (options) => {
+        const repo = program.opts().repo ? process.cwd() : undefined;
+
         if (options.mcp) {
-            console.log(chalk.cyan('🔌 Starting MCP server...'));
-            // Import and start MCP server
+            console.error(chalk.cyan('🔌 Starting MCP server (stdio)...'));
             const { startMCPServer } = await import('../mcp/server');
-            await startMCPServer();
+            await startMCPServer({ repo });
+        } else if (options.mcpHttp) {
+            const { startMCPHttpServer } = await import('../mcp/http');
+            await startMCPHttpServer(parsePortOrFail(options.port, 3333), { defaultRepo: repo });
         } else if (options.api) {
             const { startAPIServer } = await import('../api/server');
-            await startAPIServer(parseInt(options.port, 10));
+            await startAPIServer(parsePortOrFail(options.port, 3000));
         } else {
-            console.log(chalk.yellow('Please specify --mcp or --api'));
-            console.log(chalk.gray('  --mcp  Start MCP server for AI tool integration'));
-            console.log(chalk.gray('  --api  Start REST API server (also serves web UI)'));
+            console.log(chalk.yellow('Please specify --mcp, --mcp-http, or --api'));
+            console.log(chalk.gray('  --mcp       Start MCP server over stdio for AI tool integration'));
+            console.log(chalk.gray('  --mcp-http  Start stateless Streamable-HTTP MCP server (spec 2026-07-28)'));
+            console.log(chalk.gray('  --api       Start REST API server (also serves web UI)'));
         }
     });
 

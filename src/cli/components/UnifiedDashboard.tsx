@@ -15,6 +15,7 @@ interface UnifiedDashboardProps {
 }
 
 type Section = 'local' | 'staged' | 'history';
+type DiffSection = Exclude<Section, 'history'>;
 type FocusArea = 'dashboard' | 'input';
 
 interface SectionData {
@@ -75,6 +76,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [selectedSection, setSelectedSection] = useState<Section>('local');
+    const [selectedDiffSection, setSelectedDiffSection] = useState<DiffSection | null>(null);
     const [selectedCommit, setSelectedCommit] = useState<CommitInfo | null>(null);
     const [commitDiff, setCommitDiff] = useState<ParsedDiff[]>([]);
     const [historyIndex, setHistoryIndex] = useState(0);
@@ -144,6 +146,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
 
     // Handle commit selection
     const handleSelectCommit = useCallback(async (commit: CommitInfo) => {
+        setSelectedDiffSection(null);
         setSelectedCommit(commit);
         setBranchCompareTarget(null);
         setBranchDiff([]);
@@ -204,7 +207,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
             }
 
             // Switch sections (only when NOT viewing a commit)
-            if (!selectedCommit && !branchCompareTarget) {
+            if (!selectedDiffSection && !selectedCommit && !branchCompareTarget) {
                 setSelectedSection(prev => {
                     if (prev === 'local') return 'staged';
                     if (prev === 'staged') return 'history';
@@ -219,6 +222,8 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
             if (focusArea === 'input') {
                 setChatInput('');
                 setFocusArea('dashboard');
+            } else if (selectedDiffSection) {
+                setSelectedDiffSection(null);
             } else if (selectedCommit) {
                 // Escape also goes back from commit view
                 setSelectedCommit(null);
@@ -255,7 +260,9 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
                 setBranchCompareMode(false);
                 return;
             }
-            if (selectedCommit) {
+            if (selectedDiffSection) {
+                setSelectedDiffSection(null);
+            } else if (selectedCommit) {
                 // Go back from commit view
                 setSelectedCommit(null);
                 setCommitDiff([]);
@@ -349,6 +356,21 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
             }
         }
 
+        // Open the selected working-tree section in the full diff view.
+        if (
+            (selectedSection === 'local' || selectedSection === 'staged')
+            && !selectedDiffSection
+            && !selectedCommit
+            && !branchCompareTarget
+            && focusArea === 'dashboard'
+            && !compareMode
+        ) {
+            if (key.return) {
+                setSelectedDiffSection(selectedSection);
+                return;
+            }
+        }
+
         // Navigate history when in history section (only on main dashboard)
         if (selectedSection === 'history' && !selectedCommit && !branchCompareTarget && focusArea === 'dashboard' && !compareMode) {
             if (key.upArrow) {
@@ -371,7 +393,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
             return;
         }
 
-        if (input === 'b' && focusArea === 'dashboard' && !compareMode && !selectedCommit && !branchCompareTarget) {
+        if (input === 'b' && focusArea === 'dashboard' && !compareMode && !selectedDiffSection && !selectedCommit && !branchCompareTarget) {
             if (data.branches.length <= 1 || !data.currentBranch) {
                 const msg: ChatMessage = { role: 'assistant', content: '⚠️ No alternate branches available to compare.' };
                 setChatHistory(prev => [...prev, msg]);
@@ -409,6 +431,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
             // Handle non-LLM commands
             if (query === '/local') {
                 setSelectedSection('local');
+                setSelectedDiffSection(null);
                 setSelectedCommit(null);
                 setCommitDiff([]);
                 setCompareWith(null);
@@ -424,6 +447,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
 
             if (query === '/staged') {
                 setSelectedSection('staged');
+                setSelectedDiffSection(null);
                 setSelectedCommit(null);
                 setCommitDiff([]);
                 setCompareWith(null);
@@ -439,6 +463,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
 
             if (query === '/history') {
                 setSelectedSection('history');
+                setSelectedDiffSection(null);
                 setSelectedCommit(null);
                 setCommitDiff([]);
                 setCompareWith(null);
@@ -712,6 +737,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
                         {diffs.length > 5 && (
                             <Text color="gray" dimColor>  ...and {diffs.length - 5} more</Text>
                         )}
+                        {isActive && <Text color="gray" dimColor>Enter: view diff</Text>}
                     </Box>
                 )}
             </Box>
@@ -768,6 +794,55 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
                 )}
 
                 {isActive && <Text color="gray" dimColor>↑↓ navigate, Enter select</Text>}
+            </Box>
+        );
+    };
+
+    const renderWorkingTreeDiff = () => {
+        if (!selectedDiffSection) return null;
+
+        const staged = selectedDiffSection === 'staged';
+        const diffs = staged ? data.stagedDiffs : data.localDiffs;
+        const title = staged ? 'Staged Changes' : 'Local Changes';
+
+        return (
+            <Box flexDirection="column" borderStyle="round" borderColor="magenta" padding={1}>
+                <Box marginBottom={1}>
+                    <Text bold color="magenta">{title}</Text>
+                </Box>
+
+                {diffs.length === 0 ? (
+                    <Text color="gray">No changes found.</Text>
+                ) : (
+                    diffs.map((diff, i) => (
+                        <Box key={i} flexDirection="column" marginBottom={1}>
+                            <Box>
+                                <Text color={diff.isNew ? 'greenBright' : diff.isDeleted ? 'redBright' : 'yellow'} bold>
+                                    {diff.isNew ? '[NEW] ' : diff.isDeleted ? '[DEL] ' : '[MOD] '}
+                                </Text>
+                                <Text bold>{diff.newFile}</Text>
+                            </Box>
+                            {diff.hunks.slice(0, 2).map((hunk, hi) => (
+                                <Box key={hi} flexDirection="column" paddingLeft={1}>
+                                    <Text color="cyan" dimColor>{hunk.header}</Text>
+                                    {hunk.lines.slice(0, 8).map((line, li) => (
+                                        <Box key={li}>
+                                            <Text
+                                                color={line.type === 'add' ? 'greenBright' : line.type === 'delete' ? 'redBright' : 'gray'}
+                                                dimColor={line.type === 'context'}
+                                            >
+                                                {line.type === 'add' ? '+' : line.type === 'delete' ? '-' : ' '}
+                                                {line.content.slice(0, 80)}
+                                            </Text>
+                                        </Box>
+                                    ))}
+                                    {hunk.lines.length > 8 && <Text color="gray" dimColor>  ... {hunk.lines.length - 8} more lines</Text>}
+                                </Box>
+                            ))}
+                            {diff.hunks.length > 2 && <Text color="gray" dimColor>  ... {diff.hunks.length - 2} more hunks</Text>}
+                        </Box>
+                    ))
+                )}
             </Box>
         );
     };
@@ -923,7 +998,9 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
                 )}
                 <Text color="gray"> • </Text>
                 <Text color="gray">
-                    {selectedCommit
+                    {selectedDiffSection
+                        ? '/: ask AI • q/Esc: back'
+                        : selectedCommit
                         ? '/: ask AI • q/Esc: back'
                         : branchCompareTarget
                             ? 'q/Esc: back • /: ask AI'
@@ -931,8 +1008,10 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
                 </Text>
             </Box>
 
-            {/* If viewing a commit, show full diff */}
-            {selectedCommit ? (
+            {/* Show the selected full diff, otherwise show the dashboard summaries. */}
+            {selectedDiffSection ? (
+                renderWorkingTreeDiff()
+            ) : selectedCommit ? (
                 renderCommitDiff()
             ) : branchCompareTarget ? (
                 renderBranchDiff()

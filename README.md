@@ -15,7 +15,8 @@ DiffLearn helps developers understand code changes through an interactive termin
 - **🌐 Remote Web UI** - Beautiful local web interface with comparison support and AI chat
 - **🆓 Use Your Subscriptions** - Works with Gemini CLI, Claude Code, Cursor (no API fees!)
 - **🤖 API Support** - Native support for OpenAI, Anthropic, and Google AI APIs
-- **🔌 MCP Server** - Full integration with Cursor, Claude Code, and other MCP clients
+- **🔌 MCP Server** - Full integration with Cursor, Claude Code, and other MCP clients (stdio **and** stateless Streamable HTTP, MCP spec `2026-07-28`)
+- **📁 Multi-Repo** - Point DiffLearn at any local clone with `--repo` / `$DIFFLEARN_REPO`, or a per-request `repo` argument — no `cd` required
 - **⌨️ Keyboard First** - Full scrolling and windowing support for large diffs and histories
 
 ### Deciding between the GO version or Typescript version
@@ -103,6 +104,52 @@ difflearn summary
 difflearn local       # Use Tab to switch to History, then Enter to select
 difflearn web         # Click '+' buttons next to commits to compare two SHAs
 ```
+
+### Working Across Multiple Repos
+
+DiffLearn is designed to jump between the many repos you've downloaded from GitHub, GitLab, etc. without changing directories:
+
+```bash
+# Point any command at a specific repo
+difflearn --repo ~/code/some-clone local
+difflearn -C ~/code/another-repo history -n 20
+difflearn --repo ~/code/some-clone web       # serve the web UI for that repo
+
+# Or set a default for the session
+export DIFFLEARN_REPO=~/code/some-clone
+difflearn explain
+```
+
+The web/API server and MCP server can also serve **many** repos at once: pass a
+`?repo=/abs/path` query param to REST endpoints, or a `repo` argument to any MCP tool.
+HTTP callers are limited to the default repo and its descendants unless you explicitly
+allow more roots with `DIFFLEARN_ALLOWED_REPO_ROOTS` (colon-separated on macOS/Linux,
+semicolon-separated on Windows).
+
+## Server Security
+
+The API/web server and the HTTP MCP server hand out the contents of local
+repositories, can check out branches, and can spend your LLM credits, so both
+are locked down to your machine by default:
+
+- **Loopback only.** They bind `127.0.0.1`, not every interface.
+- **Origin validation.** Browser requests are only accepted from loopback
+  origins, so a page you merely visit cannot drive the server — including via
+  DNS rebinding, where an attacker's hostname resolves to `127.0.0.1` but the
+  `Origin` header still gives them away. Non-browser clients (curl, MCP
+  clients, the CLI) send no `Origin` and are unaffected.
+- **Repo allowlisting.** HTTP callers can only reach the default repo and its
+  descendants unless you widen `DIFFLEARN_ALLOWED_REPO_ROOTS`.
+
+| Variable | Purpose |
+| --- | --- |
+| `DIFFLEARN_HOST` | Address to bind. Set `0.0.0.0` to expose a server on your network. |
+| `DIFFLEARN_ALLOWED_ORIGINS` | Comma-separated browser origins to allow in addition to loopback. `*` disables the check. |
+| `DIFFLEARN_ALLOWED_REPO_ROOTS` | Extra directory roots HTTP callers may read repos from. |
+
+Exposing a server beyond loopback means anyone who can reach it can read those
+repositories, so pair `DIFFLEARN_HOST` with an explicit origin allowlist and
+your own authentication in front.
 
 ## Web UI Accessibility & Controls
 
@@ -259,7 +306,12 @@ Environment variables override the config file.
 
 ## MCP Integration
 
-### Cursor / Claude Code
+DiffLearn ships two MCP transports:
+
+- **stdio** — the widely-supported classic transport, backed by the official `@modelcontextprotocol/sdk`.
+- **Stateless Streamable HTTP** — implements the [`2026-07-28` MCP spec](https://blog.modelcontextprotocol.io/posts/2026-07-28/): no `initialize`/session handshake, `MCP-Protocol-Version` + `Mcp-Method`/`Mcp-Name` header routing, an optional `server/discover` RPC, and cacheable (`ttlMs`/`cacheScope`) list results. Any request can land on any instance behind a plain load balancer.
+
+### Cursor / Claude Code (stdio)
 
 Add to your MCP configuration:
 
@@ -274,7 +326,32 @@ Add to your MCP configuration:
 }
 ```
 
+### Stateless HTTP server (spec 2026-07-28)
+
+```bash
+# Start the stateless Streamable-HTTP MCP server (default port 3333)
+difflearn serve --mcp-http -p 3333
+
+# Discover capabilities (no handshake required)
+curl -s http://localhost:3333/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: server/discover' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"server/discover"}'
+
+# Call a tool against a specific repo
+curl -s http://localhost:3333/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/call' -H 'Mcp-Name: get_local_diff' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_local_diff","arguments":{"repo":"/abs/path/to/repo","format":"markdown"}}}'
+```
+
 ### Available MCP Tools
+
+Every tool accepts an optional `repo` argument (absolute path) so one server can serve many repos.
 
 - `get_local_diff` - Get uncommitted changes
 - `get_commit_diff` - Get diff for a commit
@@ -286,11 +363,13 @@ Add to your MCP configuration:
 
 ## REST API
 
+All GET endpoints accept an optional `?repo=/abs/path` query param; POST bodies accept a `repo` field — so one server can serve diffs from many local repos.
+
 ```bash
 # Start API server
 difflearn serve --api --port 3000
 
-# Endpoints
+# Endpoints (append ?repo=/abs/path to target another local repo)
 GET  /diff/local                    # Local changes
 GET  /diff/commit/:sha              # Single commit or comparison (using ?compare=sha2)
 GET  /diff/branch/:b1/:b2          # Branch diff
@@ -315,7 +394,9 @@ POST /summary                       # Quick summary (supports commit/staged/comp
 | `history [-n count]` | List commits |
 | `web [-p port]` | Launch the web UI |
 | `config [--status]` | Configure LLM provider |
-| `serve --mcp\|--api` | Start server |
+| `serve --mcp\|--mcp-http\|--api` | Start MCP (stdio/HTTP) or REST/Web server |
+
+> **Global option:** `-C, --repo <path>` works on every command to target a specific local repository (falls back to `$DIFFLEARN_REPO`, then the current directory).
 
 
 ## Architecture
@@ -331,12 +412,14 @@ src/
 ├── git/
 │   ├── extractor.ts      # Git operations
 │   ├── parser.ts         # Diff parsing
-│   └── formatter.ts      # Output formatting
+│   ├── formatter.ts      # Output formatting
+│   └── repo.ts           # Multi-repo path resolution + cached extractors
 ├── llm/
 │   ├── client.ts         # LLM providers
 │   └── prompts.ts        # Prompt templates
 ├── mcp/
-│   └── server.ts         # MCP server
+│   ├── server.ts         # MCP server (stdio, official SDK)
+│   └── http.ts           # Stateless Streamable-HTTP MCP server (spec 2026-07-28)
 └── api/
     └── server.ts         # REST API
 ```

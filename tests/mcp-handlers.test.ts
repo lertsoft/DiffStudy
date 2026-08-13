@@ -73,6 +73,25 @@ describe('MCP handlers', () => {
         expect(result.content[0].text).toContain('No changes to ask about.');
     });
 
+    test('callTool routes the repo argument through the resolver', async () => {
+        let seenRepo: string | undefined = 'unset';
+        const git = {
+            getLocalDiff: async () => [sampleDiff],
+        } as any;
+        const formatter = { toMarkdown: () => 'md' } as any;
+
+        const handlers = createMCPHandlers({
+            formatter,
+            resolveGitFn: (repo?: string) => {
+                seenRepo = repo;
+                return git;
+            },
+        });
+
+        await handlers.callTool('get_local_diff', { repo: '/tmp/some-repo' });
+        expect(seenRepo).toBe('/tmp/some-repo');
+    });
+
     test('readResource returns markdown for local', async () => {
         const git = {
             getLocalDiff: async () => [sampleDiff],

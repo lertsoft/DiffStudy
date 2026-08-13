@@ -1,20 +1,22 @@
-import { describe, test, expect, beforeEach, afterEach, mock } from 'bun:test';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
+import { existsSync, statSync } from 'fs';
+import { join } from 'path';
+import { loadConfig, setConfigFileSource } from '../src/config';
 
 let fileContent = '';
 
-void mock.module('fs', () => ({
-    existsSync: (path: string) => path.includes('.difflearn'),
-    readFileSync: () => fileContent,
-}));
-
-void mock.module('os', () => ({
-    homedir: () => '/mock/home',
-}));
-
-import { loadConfig } from '../src/config';
-
 describe('Config file loading', () => {
     const originalEnv = { ...process.env };
+
+    // A fake config file, injected rather than mocked: a global `fs` mock would
+    // break every other module in the process that touches the filesystem.
+    beforeAll(() => setConfigFileSource({
+        file: '/mock/home/.difflearn',
+        exists: () => true,
+        read: () => fileContent,
+    }));
+
+    afterAll(() => setConfigFileSource(null));
 
     beforeEach(() => {
         process.env = { ...originalEnv };
@@ -65,5 +67,13 @@ describe('Config file loading', () => {
         expect(config.provider).toBe('openai');
         expect(config.apiKey).toBe('test-key');
         expect(config.model).toBe('gpt-4o-mini');
+    });
+
+    // Guards against reintroducing `mock.module('fs', ...)`, which is
+    // process-wide in Bun and made unrelated in-process tests fail with opaque
+    // 500s once anything else started reading the filesystem.
+    test('leaves the real fs module intact for other tests', () => {
+        expect(existsSync(join(import.meta.dir, '..', 'package.json'))).toBe(true);
+        expect(statSync(process.cwd()).isDirectory()).toBe(true);
     });
 });

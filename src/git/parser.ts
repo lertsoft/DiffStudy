@@ -32,6 +32,11 @@ export interface DiffStats {
     deletions: number;
 }
 
+// Hoisted so they are compiled once instead of on every line/file iteration.
+const FILE_SPLIT_RE = /^diff --git /m;
+const HEADER_RE = /^diff --git a\/(.+?) b\/(.+)$/;
+const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/;
+
 export class DiffParser {
     /**
      * Parse unified diff format into structured data
@@ -58,7 +63,7 @@ export class DiffParser {
      * Split raw diff into individual file diffs
      */
     private splitByFile(rawDiff: string): string[] {
-        const parts = rawDiff.split(/^diff --git /m);
+        const parts = rawDiff.split(FILE_SPLIT_RE);
         return parts.filter(part => part.trim()).map(part => 'diff --git ' + part);
     }
 
@@ -69,7 +74,7 @@ export class DiffParser {
         const lines = fileDiff.split('\n');
 
         // Extract file names from the diff header
-        const headerMatch = lines[0]?.match(/^diff --git a\/(.+?) b\/(.+)$/);
+        const headerMatch = lines[0]?.match(HEADER_RE);
         if (!headerMatch) {
             return null;
         }
@@ -83,15 +88,17 @@ export class DiffParser {
         const isDeleted = fileDiff.includes('deleted file mode');
         const isRenamed = fileDiff.includes('rename from') || oldFile !== newFile;
 
-        // Parse hunks
+        // Parse hunks (and accumulate stats in the same pass)
         const hunks: ParsedHunk[] = [];
         let currentHunk: ParsedHunk | null = null;
         let oldLineNum = 0;
         let newLineNum = 0;
+        let additions = 0;
+        let deletions = 0;
 
         for (const line of lines) {
             // Hunk header: @@ -start,lines +start,lines @@
-            const hunkMatch = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/);
+            const hunkMatch = HUNK_RE.exec(line);
 
             if (hunkMatch) {
                 if (currentHunk) {
@@ -119,12 +126,14 @@ export class DiffParser {
                         content: line.slice(1),
                         newLineNumber: newLineNum++,
                     });
+                    additions++;
                 } else if (line.startsWith('-') && !line.startsWith('---')) {
                     currentHunk.lines.push({
                         type: 'delete',
                         content: line.slice(1),
                         oldLineNumber: oldLineNum++,
                     });
+                    deletions++;
                 } else if (line.startsWith(' ')) {
                     currentHunk.lines.push({
                         type: 'context',
@@ -138,16 +147,6 @@ export class DiffParser {
 
         if (currentHunk) {
             hunks.push(currentHunk);
-        }
-
-        // Calculate stats
-        let additions = 0;
-        let deletions = 0;
-        for (const hunk of hunks) {
-            for (const line of hunk.lines) {
-                if (line.type === 'add') additions++;
-                if (line.type === 'delete') deletions++;
-            }
         }
 
         return {

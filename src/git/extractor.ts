@@ -59,9 +59,17 @@ export interface SwitchBranchResult {
 export class GitExtractor {
     private git: SimpleGit;
     private parser: DiffParser;
+    readonly repoPath: string;
 
     constructor(repoPath: string = process.cwd()) {
-        this.git = simpleGit(repoPath);
+        this.repoPath = repoPath;
+        // maxConcurrentProcesses keeps parallel git calls (branches + history +
+        // diff on dashboard load) from spawning an unbounded number of children.
+        this.git = simpleGit({
+            baseDir: repoPath,
+            maxConcurrentProcesses: 6,
+            trimmed: false,
+        });
         this.parser = new DiffParser();
     }
 
