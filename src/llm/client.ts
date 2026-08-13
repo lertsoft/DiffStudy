@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { Config, getCLIAuthCommand, getCLIAuthHint } from '../config';
+import { Config, SpawnLike, getCLIAuthCommand, getCLIAuthHint } from '../config';
 import { spawn } from 'child_process';
 
 export interface ChatMessage {
@@ -15,6 +15,15 @@ export interface LLMResponse {
         inputTokens: number;
         outputTokens: number;
     };
+}
+
+/**
+ * Per-request options. The hosted server always passes a signal so a hung
+ * provider cannot hold a request (and its token spend) open indefinitely; the
+ * CLI omits it and keeps the previous unbounded behavior.
+ */
+export interface ChatOptions {
+    signal?: AbortSignal;
 }
 
 export class LLMClient {
@@ -56,7 +65,7 @@ export class LLMClient {
     /**
      * Send a chat request to the LLM
      */
-    async chat(messages: ChatMessage[]): Promise<LLMResponse> {
+    async chat(messages: ChatMessage[], options: ChatOptions = {}): Promise<LLMResponse> {
         // Use CLI-based providers
         if (this.config.useCLI) {
             return this.chatCLI(messages);
@@ -66,11 +75,11 @@ export class LLMClient {
             case 'openai':
             case 'ollama':
             case 'lmstudio':
-                return this.chatOpenAI(messages);
+                return this.chatOpenAI(messages, options);
             case 'anthropic':
-                return this.chatAnthropic(messages);
+                return this.chatAnthropic(messages, options);
             case 'google':
-                return this.chatGoogle(messages);
+                return this.chatGoogle(messages, options);
             default:
                 throw new Error(`Unknown provider: ${this.config.provider}`);
         }
@@ -178,7 +187,11 @@ export class LLMClient {
         options?: { authCommand?: string[]; authHint?: string[] }
     ): Promise<string> {
         return new Promise((resolve, reject) => {
-            const spawnFn = this.config.spawner || spawn;
+            // All three streams are always piped: the prompt is written to stdin
+            // and both output streams are captured, so the adapter can select the
+            // spawn overload that guarantees non-null streams.
+            const spawnFn: SpawnLike = this.config.spawner
+                ?? ((cmd, cmdArgs) => spawn(cmd, cmdArgs, { stdio: ['pipe', 'pipe', 'pipe'] }));
             const proc = spawnFn(command, args, {
                 stdio: ['pipe', 'pipe', 'pipe'],
             });
@@ -231,7 +244,7 @@ export class LLMClient {
         return `\n${lines.join('\n')}`;
     }
 
-    private async chatOpenAI(messages: ChatMessage[]): Promise<LLMResponse> {
+    private async chatOpenAI(messages: ChatMessage[], options: ChatOptions = {}): Promise<LLMResponse> {
         if (!this.openaiClient) throw new Error('OpenAI client not initialized');
 
         const response = await this.openaiClient.chat.completions.create({
@@ -242,7 +255,7 @@ export class LLMClient {
             })),
             temperature: this.config.temperature,
             max_tokens: this.config.maxTokens,
-        });
+        }, { signal: options.signal });
 
         return {
             content: response.choices[0]?.message?.content || '',
@@ -253,7 +266,7 @@ export class LLMClient {
         };
     }
 
-    private async chatAnthropic(messages: ChatMessage[]): Promise<LLMResponse> {
+    private async chatAnthropic(messages: ChatMessage[], options: ChatOptions = {}): Promise<LLMResponse> {
         if (!this.anthropicClient) throw new Error('Anthropic client not initialized');
 
         // Extract system message if present
@@ -269,7 +282,7 @@ export class LLMClient {
                 content: m.content,
             })),
             temperature: this.config.temperature,
-        });
+        }, { signal: options.signal });
 
         const textContent = response.content[0].type === 'text' ? response.content[0].text : '';
 
@@ -282,10 +295,13 @@ export class LLMClient {
         };
     }
 
-    private async chatGoogle(messages: ChatMessage[]): Promise<LLMResponse> {
+    private async chatGoogle(messages: ChatMessage[], options: ChatOptions = {}): Promise<LLMResponse> {
         if (!this.googleClient) throw new Error('Google client not initialized');
 
         const model = this.googleClient.getGenerativeModel({ model: this.config.model });
+        // Google's SDK takes the abort signal through its request options rather
+        // than as a second positional argument like the other providers.
+        const requestOptions = options.signal ? { signal: options.signal } : undefined;
 
         // Convert messages to Google format
         const systemMessage = messages.find(m => m.role === 'system')?.content;
@@ -297,11 +313,15 @@ export class LLMClient {
 
         const fullPrompt = systemMessage ? `${systemMessage}\n\n${prompt}` : prompt;
 
-        const result = await model.generateContent(fullPrompt);
+        const result = await model.generateContent(fullPrompt, requestOptions);
         const response = result.response;
 
         return {
             content: response.text(),
+            usage: response.usageMetadata ? {
+                inputTokens: response.usageMetadata.promptTokenCount,
+                outputTokens: response.usageMetadata.candidatesTokenCount,
+            } : undefined,
         };
     }
 

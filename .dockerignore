@@ -1,0 +1,17 @@
+.git
+.github
+node_modules
+dist
+tests
+docs
+web
+*.md
+!README.md
+.env
+.env.*
+.difflearn
+eslint.config.js
+tsconfig.eslint.json
+Dockerfile
+.dockerignore
+fly.toml

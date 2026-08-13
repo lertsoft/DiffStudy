@@ -151,6 +151,106 @@ Exposing a server beyond loopback means anyone who can reach it can read those
 repositories, so pair `DIFFLEARN_HOST` with an explicit origin allowlist and
 your own authentication in front.
 
+## Hosted Mode (public web service)
+
+Hosted mode is a **separate server** for running DiffLearn as a public website,
+where visitors browse repositories straight from GitHub by swapping `github.com`
+for your host:
+
+```
+https://github.com/oven-sh/bun/pull/38237
+https://your-host/oven-sh/bun/pull/38237
+```
+
+```bash
+# Run it locally
+GITHUB_TOKEN=ghp_... PORT=8080 bun run hosted
+
+# Or with reload on change
+GITHUB_TOKEN=ghp_... bun run hosted:dev
+```
+
+It reads commits, pull requests, and comparisons through the GitHub REST API —
+nothing is cloned — and it deliberately shares no handlers with the local server
+above. There is no working-tree diff, no branch switching, and no `repo`
+filesystem parameter, because none of those are safe to expose to strangers.
+
+Supported URL shapes: `/:owner/:repo`, `/:owner/:repo/pull/:number`,
+`/:owner/:repo/commit/:sha`, and `/:owner/:repo/compare/:base...:head`.
+The JSON API lives under `/api/v1/*`, health at `/healthz`.
+
+### Deploying
+
+The repository ships a multi-stage `Dockerfile` and a `fly.toml`:
+
+```bash
+fly launch --no-deploy
+fly secrets set GITHUB_TOKEN=ghp_... OPENAI_API_KEY=sk-...
+fly deploy
+```
+
+Set `NODE_ENV=production`, which turns on HSTS and trusts the proxy's forwarded
+client address for rate limiting. Set `DIFFLEARN_PUBLIC_HOST` to your real
+domain so canonical URLs and the CORS origin match what visitors use.
+
+### Configuration
+
+Everything is read from the environment at startup. An invalid value fails the
+boot rather than falling back silently, so a limit you thought you set is never
+quietly ignored.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Port to listen on. |
+| `DIFFLEARN_BIND_HOST` | `0.0.0.0` | Bind address. Containers need all interfaces. |
+| `DIFFLEARN_PUBLIC_HOST` | `localhost:8080` | Public host used for canonical URLs and same-origin checks. |
+| `DIFFLEARN_PUBLIC_SCHEME` | `https` in production | Scheme for canonical URLs. |
+| `DIFFLEARN_TRUST_PROXY` | on in production | Trust `x-forwarded-for` for client identity. Only enable behind a proxy that sets it. |
+| `GITHUB_TOKEN` | — | GitHub token. Without one you get 60 requests/hour, which is unusable in public. |
+| `DIFFLEARN_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. |
+| `DIFFLEARN_METRICS_ENABLED` | `false` | Serve counters and timings at `/metrics`. |
+
+Limits, all overridable:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DIFFLEARN_MAX_DIFF_BYTES` | 1 MiB | Largest diff body read from GitHub, which caps its own raw diffs at 1 MB anyway. |
+| `DIFFLEARN_MAX_JSON_BYTES` | 8 MiB | Largest metadata or listing response read from GitHub. |
+| `DIFFLEARN_MAX_FILES` | 300 | Largest number of files in one response. |
+| `DIFFLEARN_MAX_DIFF_LINES` | 20000 | Largest number of diff lines in one response. |
+| `DIFFLEARN_MAX_FILE_DIFF_BYTES` | 512 KiB | Per-file cap, so one generated file cannot crowd out the rest. |
+| `DIFFLEARN_MAX_MODEL_INPUT_BYTES` | 200 KiB | Prompt budget handed to the model. |
+| `DIFFLEARN_MAX_REQUEST_BYTES` | 64 KiB | Largest accepted request body. |
+| `DIFFLEARN_MAX_QUESTION_CHARS` | 2000 | Largest accepted free-text question. |
+| `DIFFLEARN_MAX_LIST_LIMIT` | 100 | Ceiling for the `limit` query on list endpoints. |
+| `DIFFLEARN_RPM_PER_IP` | 120 | Requests per minute per client. |
+| `DIFFLEARN_GITHUB_TIMEOUT_MS` | 60000 | GitHub request timeout. |
+| `DIFFLEARN_LLM_TIMEOUT_MS` | 90000 | Model call timeout. |
+
+### AI in hosted mode
+
+AI is optional and off unless a provider is configured. Because a public
+endpoint spends the operator's money, the server pins the model, re-fetches the
+diff itself instead of trusting text from the request, and enforces a per-IP
+daily quota, a concurrency cap, and a hard daily spend ceiling. A request that
+fails or times out is refunded, and identical questions about the same commit
+are served from cache.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DIFFLEARN_AI_ENABLED` | `true` | Set `false` to disable AI without removing keys. |
+| `DIFFLEARN_HOSTED_PROVIDER` | detected | `openai`, `anthropic`, `google`, `ollama`, or `lmstudio`. |
+| `DIFFLEARN_HOSTED_MODEL` | cheap default per provider | Model to pin. |
+| `DIFFLEARN_BASE_URL` | provider default | Endpoint for a local provider. |
+| `DIFFLEARN_AI_PER_DAY_PER_IP` | 5 | Daily AI requests per client. `0` disables AI. |
+| `DIFFLEARN_AI_CONCURRENCY` | 8 | Server-wide concurrent model calls. |
+| `DIFFLEARN_AI_CONCURRENCY_PER_IP` | 2 | Concurrent model calls per client. |
+| `DIFFLEARN_DAILY_AI_SPEND_USD` | 5 | Hard daily spend ceiling. `0` refuses every call. |
+
+The CLI-subscription providers (`claude-code`, `gemini-cli`, `codex`,
+`cursor-cli`) are refused here: they spawn a process using your local
+credentials, which on a shared host would run a stranger's request as you.
+
 ## Web UI Accessibility & Controls
 
 The Web Interface (`difflearn web`) is fully accessible and keyboard-friendly:

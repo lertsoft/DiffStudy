@@ -20,11 +20,14 @@
     "build:all": "bun run build:macos-arm && bun run build:macos-x64 && bun run build:linux && bun run build:linux-arm && bun run build:windows",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
+    "typecheck": "tsc --noEmit",
     "test": "bun test",
     "serve:mcp": "bun run src/mcp/server.ts",
     "serve:mcp-http": "bun run src/mcp/http.ts",
     "serve:api": "bun run src/api/server.ts",
-    "serve:web": "bun run src/cli/index.tsx serve --api"
+    "serve:web": "bun run src/cli/index.tsx serve --api",
+    "hosted": "bun run src/hosted/index.ts",
+    "hosted:dev": "bun --watch run src/hosted/index.ts"
   },
   "dependencies": {
     "ink": "^5.0.1",
@@ -41,6 +44,7 @@
     "hono": "^4.6.0"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "^20.11.2",
     "@types/bun": "^1.1.14",
     "@types/diff": "^6.0.0",
     "@types/react": "^18.3.12",
@@ -49,6 +53,7 @@
     "eslint": "^9.35.0",
     "eslint-plugin-react": "^7.37.1",
     "eslint-plugin-react-hooks": "^5.2.0",
+    "happy-dom": "^20.11.2",
     "react-devtools-core": "^7.0.1",
     "typescript": "^5.7.2"
   },

@@ -1,0 +1,55 @@
+# Fly.io configuration for the hosted DiffLearn web service.
+#
+# Secrets are never listed here. Set them with `fly secrets set`:
+#
+#   fly secrets set GITHUB_TOKEN=...          # raises the API quota from 60/hr to 5000/hr
+#   fly secrets set OPENAI_API_KEY=...        # or ANTHROPIC_API_KEY / GOOGLE_AI_API_KEY
+#
+# No volume is mounted. The cache is in-process, which is correct for a single
+# machine; a bare clone cache or durable SQLite would need one, and both are
+# deliberately deferred until telemetry shows they are necessary.
+
+app = "difflearn"
+primary_region = "iad"
+
+[build]
+dockerfile = "Dockerfile"
+
+[env]
+NODE_ENV = "production"
+PORT = "8080"
+DIFFLEARN_BIND_HOST = "0.0.0.0"
+DIFFLEARN_PUBLIC_SCHEME = "https"
+# Replace with the real hostname once the domain is registered. Everything reads
+# this value, so nothing else has to change.
+DIFFLEARN_PUBLIC_HOST = "difflearn.fly.dev"
+# Fly terminates TLS and appends the client address, so forwarded headers are
+# trustworthy here and are what per-IP metering keys on.
+DIFFLEARN_TRUST_PROXY = "true"
+DIFFLEARN_LOG_LEVEL = "info"
+DIFFLEARN_DAILY_AI_SPEND_USD = "5"
+
+[http_service]
+internal_port = 8080
+force_https = true
+auto_stop_machines = "suspend"
+auto_start_machines = true
+# One machine keeps the in-process cache and the per-IP counters coherent.
+# Raising this requires a shared cache and shared rate-limit state first.
+min_machines_running = 1
+
+[http_service.concurrency]
+type = "requests"
+soft_limit = 60
+hard_limit = 120
+
+[[http_service.checks]]
+interval = "15s"
+timeout = "5s"
+grace_period = "10s"
+method = "get"
+path = "/healthz"
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "512mb"

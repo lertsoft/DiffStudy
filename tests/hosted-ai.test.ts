@@ -1,0 +1,502 @@
+import { describe, test, expect } from 'bun:test';
+import {
+    AiService,
+    selectDiffForModel,
+    estimateCostUsd,
+    estimateTokens,
+} from '../src/hosted/ai';
+import { MemoryCache } from '../src/hosted/cache';
+import { DEFAULT_CACHE_TTLS, DEFAULT_LIMITS, type HostedConfig, type HostedLimits } from '../src/hosted/config';
+import { HostedError } from '../src/hosted/errors';
+import { Metrics, createLogger } from '../src/hosted/telemetry';
+import type { ParsedDiff } from '../src/git/parser';
+import type { ChatMessage, LLMResponse } from '../src/llm/client';
+
+function makeFile(name: string, lineCount: number, lineLength = 20): ParsedDiff {
+    const lines = Array.from({ length: lineCount }, (_, index) => ({
+        type: 'add' as const,
+        content: `${'x'.repeat(lineLength)}${index}`,
+        newLineNumber: index + 1,
+    }));
+
+    return {
+        oldFile: name,
+        newFile: name,
+        hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: lineCount, header: '@@ -0,0 +1 @@', lines }],
+        isBinary: false,
+        isNew: true,
+        isDeleted: false,
+        isRenamed: false,
+        additions: lineCount,
+        deletions: 0,
+    };
+}
+
+function makeConfig(limits: Partial<HostedLimits> = {}, aiEnabled = true): HostedConfig {
+    return {
+        publicHost: 'test.local',
+        publicScheme: 'http',
+        port: 8080,
+        bindHost: '127.0.0.1',
+        isProduction: false,
+        trustProxy: false,
+        limits: { ...DEFAULT_LIMITS, ...limits },
+        cacheTtls: DEFAULT_CACHE_TTLS,
+        metricsEnabled: false,
+        logLevel: 'error',
+        ...(aiEnabled
+            ? {
+                ai: {
+                    provider: 'openai' as const,
+                    model: 'gpt-4o-mini',
+                    config: {
+                        provider: 'openai' as const,
+                        model: 'gpt-4o-mini',
+                        apiKey: 'test',
+                        useCLI: false,
+                    },
+                },
+            }
+            : { aiDisabledReason: 'no key' }),
+    };
+}
+
+interface StubClient {
+    chat: (messages: ChatMessage[], options?: { signal?: AbortSignal }) => Promise<LLMResponse>;
+    calls: ChatMessage[][];
+}
+
+function stubClient(reply: Partial<LLMResponse> | (() => Promise<LLMResponse>)): StubClient {
+    const calls: ChatMessage[][] = [];
+    return {
+        calls,
+        chat: async (messages) => {
+            calls.push(messages);
+            if (typeof reply === 'function') return reply();
+            return { content: 'answer', ...reply };
+        },
+    };
+}
+
+function makeService(
+    client: StubClient,
+    limits: Partial<HostedLimits> = {},
+    cache = new MemoryCache(),
+    aiEnabled = true,
+) {
+    const config = makeConfig(limits, aiEnabled);
+    return new AiService({
+        config,
+        cache,
+        logger: createLogger({ level: 'error', write: () => {} }),
+        metrics: new Metrics(),
+        createClient: () => client,
+    });
+}
+
+describe('diff budgeting', () => {
+    test('a small diff is sent whole', () => {
+        const files = [makeFile('a.ts', 10), makeFile('b.ts', 10)];
+        const budget = selectDiffForModel(files, 1_000_000);
+
+        expect(budget.files).toHaveLength(2);
+        expect(budget.omittedFiles).toBe(0);
+        expect(budget.partialFiles).toBe(0);
+    });
+
+    test('files past the budget are dropped and counted', () => {
+        const files = Array.from({ length: 20 }, (_, index) => makeFile(`f${index}.ts`, 50));
+        const budget = selectDiffForModel(files, 4_000);
+
+        expect(budget.files.length).toBeLessThan(files.length);
+        expect(budget.omittedFiles + budget.files.length).toBe(files.length);
+    });
+
+    // One generated lockfile must not consume the whole context and push out
+    // every file a reviewer actually cares about.
+    test('no single file may claim more than a quarter of the budget', () => {
+        const files = [makeFile('lock.json', 5_000), makeFile('src/real.ts', 5)];
+        const budget = selectDiffForModel(files, 40_000);
+
+        expect(budget.files.map((file) => file.newFile)).toContain('src/real.ts');
+        expect(budget.partialFiles).toBe(1);
+    });
+
+    // A newly added large file is a single enormous hunk, so hunk-granularity
+    // trimming alone would drop it entirely and say nothing about it.
+    test('an oversized single-hunk file is cut down rather than dropped', () => {
+        const budget = selectDiffForModel([makeFile('new-file.ts', 5_000)], 8_000);
+
+        expect(budget.files).toHaveLength(1);
+        expect(budget.partialFiles).toBe(1);
+        expect(budget.omittedFiles).toBe(0);
+        expect(budget.files[0].hunks[0].lines.length).toBeGreaterThan(0);
+        expect(budget.files[0].hunks[0].lines.length).toBeLessThan(5_000);
+    });
+
+    test('a partially included file keeps whole hunks only', () => {
+        const file = makeFile('a.ts', 200);
+        file.hunks = [
+            { ...file.hunks[0], lines: file.hunks[0].lines.slice(0, 100) },
+            { ...file.hunks[0], lines: file.hunks[0].lines.slice(100) },
+        ];
+
+        const budget = selectDiffForModel([file], 3_000);
+        for (const hunk of budget.files[0]?.hunks ?? []) {
+            expect(hunk.lines.length).toBeGreaterThan(0);
+        }
+    });
+
+    test('a zero budget selects nothing', () => {
+        expect(selectDiffForModel([makeFile('a.ts', 5)], 0)).toMatchObject({ omittedFiles: 1 });
+    });
+
+    test('counts UTF-8 bytes rather than UTF-16 characters', () => {
+        const file = makeFile('unicode.ts', 100, 0);
+        for (const line of file.hunks[0].lines) line.content = '😀'.repeat(50);
+
+        const budget = selectDiffForModel([file], 1_000);
+        expect(budget.bytes).toBeLessThanOrEqual(1_000);
+        expect(budget.partialFiles).toBe(1);
+        expect(budget.files[0].hunks[0].lines.length).toBeLessThan(10);
+    });
+
+    test('an empty diff selects nothing', () => {
+        expect(selectDiffForModel([], 1_000)).toEqual({
+            files: [],
+            omittedFiles: 0,
+            partialFiles: 0,
+            bytes: 0,
+        });
+    });
+});
+
+describe('cost estimation', () => {
+    test('uses the price table for a known model', () => {
+        const cost = estimateCostUsd('gpt-4o-mini', 'openai', 1_000_000, 0);
+        expect(cost).toBeCloseTo(0.15, 5);
+    });
+
+    test('output tokens cost more than input tokens', () => {
+        const input = estimateCostUsd('gpt-4o-mini', 'openai', 100_000, 0);
+        const output = estimateCostUsd('gpt-4o-mini', 'openai', 0, 100_000);
+        expect(output).toBeGreaterThan(input);
+    });
+
+    // A model missing from the table must not read as free, or a typo in
+    // configuration would silently disable the spend cap.
+    test('an unknown model falls back to a pessimistic rate', () => {
+        expect(estimateCostUsd('some-new-model', 'openai', 1_000_000, 0)).toBeGreaterThan(0);
+    });
+
+    test('self-hosted inference is free', () => {
+        expect(estimateCostUsd('llama3.2', 'ollama', 1_000_000, 1_000_000)).toBe(0);
+        expect(estimateCostUsd('local-model', 'lmstudio', 1_000_000, 1_000_000)).toBe(0);
+    });
+
+    test('token estimation scales with length', () => {
+        expect(estimateTokens('')).toBe(0);
+        expect(estimateTokens('x'.repeat(400))).toBe(100);
+    });
+});
+
+describe('AiService', () => {
+    const baseRequest = {
+        action: 'explain' as const,
+        diffs: [makeFile('a.ts', 5)],
+        contentKey: 'repo:commit:abc',
+        clientKey: '1.2.3.4',
+    };
+
+    test('returns the model answer', async () => {
+        const client = stubClient({ content: '## Summary\nIt changed.' });
+        const result = await makeService(client).run(baseRequest);
+
+        expect(result.answer).toBe('## Summary\nIt changed.');
+        expect(result.cached).toBe(false);
+        expect(result.model).toBe('gpt-4o-mini');
+    });
+
+    test('pins the server model regardless of the request', async () => {
+        const client = stubClient({ content: 'ok' });
+        const result = await makeService(client).run({ ...baseRequest, model: 'gpt-4o' } as never);
+        expect(result.model).toBe('gpt-4o-mini');
+    });
+
+    test('sends the system prompt ahead of the user prompt', async () => {
+        const client = stubClient({ content: 'ok' });
+        await makeService(client).run(baseRequest);
+
+        expect(client.calls[0][0].role).toBe('system');
+        expect(client.calls[0][1].role).toBe('user');
+    });
+
+    test('an identical request is served from cache without calling the model', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client);
+
+        await service.run(baseRequest);
+        const second = await service.run(baseRequest);
+
+        expect(client.calls).toHaveLength(1);
+        expect(second.cached).toBe(true);
+    });
+
+    test('concurrent identical requests share one model call', async () => {
+        let resolveModel!: (value: LLMResponse) => void;
+        const pending = new Promise<LLMResponse>((resolve) => { resolveModel = resolve; });
+        const client = stubClient(() => pending);
+        const service = makeService(client);
+
+        const first = service.run(baseRequest);
+        const second = service.run(baseRequest);
+        await Promise.resolve();
+        await Promise.resolve();
+        resolveModel({ content: 'shared answer' });
+
+        const [firstResult, secondResult] = await Promise.all([first, second]);
+        expect(client.calls).toHaveLength(1);
+        expect(firstResult.answer).toBe('shared answer');
+        expect(secondResult).toMatchObject({ answer: 'shared answer', cached: true });
+    });
+
+    // A cached answer must be bound to the content it described.
+    test('different content is not served from another entry', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client);
+
+        await service.run(baseRequest);
+        await service.run({ ...baseRequest, contentKey: 'repo:commit:def' });
+
+        expect(client.calls).toHaveLength(2);
+    });
+
+    test('a different action is not served from another entry', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client);
+
+        await service.run(baseRequest);
+        await service.run({ ...baseRequest, action: 'review' });
+
+        expect(client.calls).toHaveLength(2);
+    });
+
+    test('a cached answer does not consume the daily quota', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { aiRequestsPerDayPerIp: 1 });
+
+        await service.run(baseRequest);
+        const cached = await service.run(baseRequest);
+
+        expect(cached.cached).toBe(true);
+        expect(service.quotaFor('1.2.3.4').remaining).toBe(0);
+    });
+
+    test('enforces the per-client daily quota', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { aiRequestsPerDayPerIp: 2 });
+
+        await service.run({ ...baseRequest, contentKey: 'a' });
+        await service.run({ ...baseRequest, contentKey: 'b' });
+
+        await expect(service.run({ ...baseRequest, contentKey: 'c' }))
+            .rejects.toMatchObject({ code: 'quota_exceeded' });
+    });
+
+    test('quotas are per client', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { aiRequestsPerDayPerIp: 1 });
+
+        await service.run({ ...baseRequest, contentKey: 'a' });
+        await expect(service.run({ ...baseRequest, contentKey: 'b' })).rejects.toBeInstanceOf(HostedError);
+        await expect(service.run({ ...baseRequest, contentKey: 'c', clientKey: '5.6.7.8' })).resolves.toBeTruthy();
+    });
+
+    // The spend cap is checked before admission, so an exhausted budget cannot
+    // be overshot by a queue of already-accepted requests.
+    test('refuses once the daily spend cap is reached', async () => {
+        const client = stubClient({
+            content: 'ok',
+            usage: { inputTokens: 10_000_000, outputTokens: 10_000_000 },
+        });
+        const service = makeService(client, { dailyAiSpendUsd: 0.5 });
+
+        await service.run({ ...baseRequest, contentKey: 'a' });
+
+        await expect(service.run({ ...baseRequest, contentKey: 'b' }))
+            .rejects.toMatchObject({ code: 'budget_exhausted' });
+    });
+
+    test('a zero spend cap refuses every call', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { dailyAiSpendUsd: 0 });
+
+        await expect(service.run(baseRequest)).rejects.toMatchObject({ code: 'budget_exhausted' });
+        expect(client.calls).toHaveLength(0);
+    });
+
+    test('a refused request does not consume the daily quota', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { dailyAiSpendUsd: 0, aiRequestsPerDayPerIp: 3 });
+
+        await expect(service.run(baseRequest)).rejects.toBeInstanceOf(HostedError);
+        expect(service.quotaFor('1.2.3.4').remaining).toBe(3);
+    });
+
+    /**
+     * A provider outage would otherwise spend a visitor's whole daily allowance on
+     * requests that returned nothing, locking them out for a day over a fault on
+     * the server side.
+     */
+    test('a failed provider call does not consume the daily quota', async () => {
+        const client = stubClient(() => Promise.reject(new Error('provider down')));
+        const service = makeService(client, { aiRequestsPerDayPerIp: 2 });
+
+        await expect(service.run(baseRequest)).rejects.toMatchObject({ code: 'ai_failed' });
+        expect(service.quotaFor('1.2.3.4').remaining).toBe(2);
+    });
+
+    test('a timed-out provider call does not consume the daily quota', async () => {
+        const client = stubClient(() => new Promise<LLMResponse>(() => {}));
+        const service = makeService(client, { aiRequestsPerDayPerIp: 2, llmTimeoutMs: 1_000 });
+
+        await expect(service.run(baseRequest)).rejects.toMatchObject({ code: 'timeout' });
+        expect(service.quotaFor('1.2.3.4').remaining).toBe(2);
+    });
+
+    // The successful path must still charge, or the quota means nothing.
+    test('a successful call does consume the daily quota', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { aiRequestsPerDayPerIp: 2 });
+
+        await service.run(baseRequest);
+        expect(service.quotaFor('1.2.3.4').remaining).toBe(1);
+    });
+
+    test('rejects a request when no diff content is available', async () => {
+        const client = stubClient({ content: 'ok' });
+        await expect(makeService(client).run({ ...baseRequest, diffs: [] }))
+            .rejects.toMatchObject({ code: 'invalid_request' });
+    });
+
+    test('an ask action requires a question', async () => {
+        const client = stubClient({ content: 'ok' });
+        await expect(makeService(client).run({ ...baseRequest, action: 'ask' }))
+            .rejects.toMatchObject({ code: 'invalid_request' });
+    });
+
+    test('an over-long question is refused', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { maxQuestionChars: 10 });
+
+        await expect(service.run({ ...baseRequest, action: 'ask', question: 'x'.repeat(11) }))
+            .rejects.toMatchObject({ code: 'payload_too_large' });
+    });
+
+    test('different questions get different answers rather than a shared cache entry', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client);
+
+        await service.run({ ...baseRequest, action: 'ask', question: 'why?' });
+        await service.run({ ...baseRequest, action: 'ask', question: 'how?' });
+
+        expect(client.calls).toHaveLength(2);
+    });
+
+    test('an empty model response is refused instead of cached', async () => {
+        const client = stubClient({ content: '   ' });
+        const service = makeService(client);
+
+        await expect(service.run(baseRequest)).rejects.toMatchObject({ code: 'ai_failed' });
+        await expect(service.run(baseRequest)).rejects.toBeInstanceOf(HostedError);
+    });
+
+    // Provider errors routinely quote the prompt or the credential that failed.
+    test('provider error text is not forwarded to the caller', async () => {
+        const client = stubClient(() => Promise.reject(new Error('401 invalid api key sk-secret123')));
+        const service = makeService(client);
+
+        try {
+            await service.run(baseRequest);
+            throw new Error('expected a rejection');
+        } catch (error) {
+            const hosted = error as HostedError;
+            expect(hosted.code).toBe('ai_failed');
+            expect(hosted.publicMessage).not.toContain('sk-secret123');
+        }
+    });
+
+    // A model failure once reported "GitHub could not be reached", which sends the
+    // visitor to check a status page that has nothing to do with the outage.
+    test('a model failure is not reported as a GitHub outage', async () => {
+        const client = stubClient(() => Promise.reject(new Error('model overloaded')));
+        const service = makeService(client);
+
+        try {
+            await service.run(baseRequest);
+            throw new Error('expected a rejection');
+        } catch (error) {
+            const hosted = error as HostedError;
+            expect(hosted.code).not.toBe('upstream_unavailable');
+            expect(hosted.publicMessage).not.toContain('GitHub');
+        }
+    });
+
+    test('a hung provider is cut off by the timeout', async () => {
+        const client = stubClient(() => new Promise<LLMResponse>(() => {}));
+        const service = makeService(client, { llmTimeoutMs: 1_000 });
+
+        await expect(service.run(baseRequest)).rejects.toMatchObject({ code: 'timeout' });
+    });
+
+    test('the abort signal reaches the provider so the request is really cancelled', async () => {
+        let observed: AbortSignal | undefined;
+        const client: StubClient = {
+            calls: [],
+            chat: async (_messages, options) => {
+                observed = options?.signal;
+                return { content: 'ok' };
+            },
+        };
+
+        await makeService(client).run(baseRequest);
+        expect(observed).toBeInstanceOf(AbortSignal);
+    });
+
+    test('a released concurrency slot is reusable after a failure', async () => {
+        let attempt = 0;
+        const client: StubClient = {
+            calls: [],
+            chat: async () => {
+                attempt++;
+                if (attempt === 1) throw new Error('transient');
+                return { content: 'ok' };
+            },
+        };
+        const service = makeService(client, { aiConcurrencyGlobal: 1, aiConcurrencyPerIp: 1 });
+
+        await expect(service.run({ ...baseRequest, contentKey: 'a' })).rejects.toBeInstanceOf(HostedError);
+        await expect(service.run({ ...baseRequest, contentKey: 'b' })).resolves.toMatchObject({ answer: 'ok' });
+    });
+
+    test('reports when the diff was trimmed for the model', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { maxModelInputBytes: 2_000 });
+
+        const result = await service.run({
+            ...baseRequest,
+            diffs: Array.from({ length: 30 }, (_, index) => makeFile(`f${index}.ts`, 40)),
+        });
+
+        expect(result.budget.truncated).toBe(true);
+        expect(result.budget.omittedFiles + result.budget.includedFiles).toBeGreaterThan(0);
+    });
+
+    test('is disabled when no provider is configured', async () => {
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, {}, new MemoryCache(), false);
+
+        expect(service.enabled).toBe(false);
+        await expect(service.run(baseRequest)).rejects.toMatchObject({ code: 'ai_unavailable' });
+    });
+});

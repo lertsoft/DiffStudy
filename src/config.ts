@@ -15,7 +15,13 @@ interface SpawnLikeProcess {
     stdout: { on: (event: 'data', listener: (data: Buffer | string) => void) => void };
     stderr: { on: (event: 'data', listener: (data: Buffer | string) => void) => void };
     stdin: { write: (input: string) => void; end: () => void };
-    on: (event: string, listener: (...args: unknown[]) => void) => void;
+    /**
+     * Only the two lifecycle events the LLM client consumes, each with its real
+     * payload type. An untyped `(...args: unknown[])` listener would force the
+     * call sites to cast the exit code and error back out of `unknown`.
+     */
+    on: ((event: 'close', listener: (code: number | null) => void) => void)
+        & ((event: 'error', listener: (err: Error) => void) => void);
 }
 
 export type SpawnLike = (command: string, args: string[], options: { stdio?: SpawnStdio }) => SpawnLikeProcess;
@@ -190,9 +196,34 @@ function loadConfigFromFile(): Record<string, string> {
 }
 
 /**
+ * The default API base URL for a provider, if it has one.
+ *
+ * Exposed so a caller that overrides the provider after `loadConfig()` can pick
+ * up the matching base URL. Reusing the detected provider's URL would point a
+ * local provider at a remote endpoint, or vice versa.
+ */
+export function providerDefaultBaseUrl(provider: LLMProvider): string | undefined {
+    return PROVIDER_DEFAULTS[provider]?.baseUrl;
+}
+
+/** True when the provider talks to a locally hosted, OpenAI-compatible server. */
+export function isLocalProvider(provider: LLMProvider): boolean {
+    return provider === 'ollama' || provider === 'lmstudio';
+}
+
+export interface LoadConfigOptions {
+    /**
+     * Suppress the "no API key" advisory. The hosted server sets this because
+     * the advice — switch to a CLI-subscription provider — is actively wrong
+     * there: those providers spawn a local process, which hosted mode forbids.
+     */
+    quiet?: boolean;
+}
+
+/**
  * Load configuration from environment variables and config file
  */
-export function loadConfig(): Config {
+export function loadConfig(options: LoadConfigOptions = {}): Config {
     // Load from config file first, then overlay env vars
     const fileConfig = loadConfigFromFile();
 
@@ -222,7 +253,7 @@ export function loadConfig(): Config {
     // Get base URL (custom or default)
     const baseUrl = process.env.DIFFLEARN_BASE_URL || defaults.baseUrl;
 
-    if (needsApiKey && !apiKey) {
+    if (needsApiKey && !apiKey && !options.quiet) {
         console.warn(`Warning: ${defaults.envKey} not set. LLM features will be unavailable.`);
         console.warn(`Tip: Use 'ollama', 'lmstudio', 'gemini-cli', 'claude-code', 'codex', or 'cursor-cli' for local/subscription based options.`);
     }

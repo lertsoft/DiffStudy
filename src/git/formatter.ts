@@ -10,6 +10,12 @@ export interface FormatterOptions {
     contextLines?: number;
 }
 
+export interface DiffSummary {
+    files: number;
+    additions: number;
+    deletions: number;
+}
+
 export class DiffFormatter {
     /**
      * Format diff for terminal display with colors
@@ -131,17 +137,28 @@ export class DiffFormatter {
     }
 
     /**
-     * Format diff as JSON (for API responses)
+     * Build the API response shape directly.
+     *
+     * Callers that serve JSON should use this rather than parsing `toJSON`:
+     * stringify-then-parse-then-stringify costs two full serializations of the
+     * whole diff on every request.
      */
-    toJSON(diffs: ParsedDiff[]): string {
-        return JSON.stringify({
+    toObject(diffs: ParsedDiff[]): { summary: DiffSummary; files: ParsedDiff[] } {
+        return {
             summary: {
                 files: diffs.length,
                 additions: diffs.reduce((sum, d) => sum + d.additions, 0),
                 deletions: diffs.reduce((sum, d) => sum + d.deletions, 0),
             },
             files: diffs,
-        }, null, 2);
+        };
+    }
+
+    /**
+     * Format diff as JSON (for API responses)
+     */
+    toJSON(diffs: ParsedDiff[]): string {
+        return JSON.stringify(this.toObject(diffs), null, 2);
     }
 
     /**
