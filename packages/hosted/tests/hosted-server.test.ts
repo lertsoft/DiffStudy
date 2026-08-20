@@ -3,7 +3,7 @@ import { createHostedApp } from '../src/server';
 import { AiService, type AiRequest } from '../src/ai';
 import { MemoryCache } from '../src/cache';
 import { GitHubClient } from '../src/github';
-import { DEFAULT_CACHE_TTLS, DEFAULT_LIMITS, type HostedConfig, type HostedLimits } from '../src/config';
+import { DEFAULT_CACHE_TTLS, DEFAULT_CLIENT_IP_HEADERS, DEFAULT_LIMITS, type HostedConfig, type HostedLimits } from '../src/config';
 import { Metrics, createLogger } from '../src/telemetry';
 
 const SHA_HEAD = 'a'.repeat(40);
@@ -120,6 +120,8 @@ function makeConfig(limits: Partial<HostedLimits> = {}, overrides: Partial<Hoste
         bindHost: '127.0.0.1',
         isProduction: false,
         trustProxy: false,
+        clientIpHeaders: DEFAULT_CLIENT_IP_HEADERS,
+        trustedProxyHops: 1,
         limits: { ...DEFAULT_LIMITS, ...limits },
         cacheTtls: DEFAULT_CACHE_TTLS,
         metricsEnabled: false,
@@ -469,6 +471,79 @@ describe('repository endpoints', () => {
     });
 });
 
+/**
+ * The shape behind every "compare with upstream" link: the head branch lives in a
+ * contributor's fork, so it resolves nowhere in the base repository and the
+ * compare request has to keep the `owner:ref` form.
+ */
+describe('cross-fork comparisons', () => {
+    const FORK_SHA = 'b'.repeat(40);
+    const FORK_COMMIT = { ...COMMIT_JSON, sha: FORK_SHA };
+
+    const CROSS_FORK_ROUTES: StubRoutes = [
+        [/\/repos\/owner\/repo\/compare\//, { accept: 'vnd.github.diff', body: DIFF_BODY }],
+        [/\/repos\/contributor\/repo\/commits\/feature$/, { body: FORK_COMMIT }],
+        [/\/repos\/owner\/repo\/commits\//, { body: COMMIT_JSON }],
+        [/\/repos\/owner\/repo$/, { body: REPO_JSON }],
+    ];
+
+    test('resolves a qualified head against the fork', async () => {
+        const app = makeApp(CROSS_FORK_ROUTES);
+        const response = await get(
+            app,
+            '/api/v1/repos/owner/repo/compare?base=main&head=contributor%3Afeature',
+        );
+        const body = await response.json();
+
+        expect(response.status).toBe(200);
+        expect(body.head.ref).toBe('contributor:feature');
+        expect(body.head.commit.sha).toBe(FORK_SHA);
+        expect(app.calls.some((url) => url.endsWith('/repos/contributor/repo/commits/feature'))).toBe(true);
+    });
+
+    // Sending the resolved SHA here is exactly the 404 this guards against.
+    test('the compare request keeps the qualified refs', async () => {
+        const app = makeApp(CROSS_FORK_ROUTES);
+        await get(app, '/api/v1/repos/owner/repo/compare?base=main&head=contributor%3Afeature');
+
+        const compare = app.calls.find((url) => url.includes('/compare/'));
+        expect(compare).toContain('/repos/owner/repo/compare/main...contributor:feature');
+        expect(compare).not.toContain(FORK_SHA);
+    });
+
+    /**
+     * A renamed or deleted fork still has a qualifier naming it, and the ref may
+     * well exist in the base repository. Falling back keeps those links working.
+     */
+    test('falls back to the base repository when the fork does not have the ref', async () => {
+        const app = makeApp([
+            [/\/repos\/owner\/repo\/compare\//, { accept: 'vnd.github.diff', body: DIFF_BODY }],
+            [/\/repos\/contributor\/repo\/commits\/feature$/, { status: 404, body: { message: 'Not Found' } }],
+            [/\/repos\/owner\/repo\/commits\//, { body: COMMIT_JSON }],
+            [/\/repos\/owner\/repo$/, { body: REPO_JSON }],
+        ]);
+
+        const response = await get(
+            app,
+            '/api/v1/repos/owner/repo/compare?base=main&head=contributor%3Afeature',
+        );
+        const body = await response.json();
+
+        expect(response.status).toBe(200);
+        expect(body.head.commit.sha).toBe(SHA_HEAD);
+        expect(app.calls.some((url) => url.endsWith('/repos/owner/repo/commits/feature'))).toBe(true);
+    });
+
+    // A plain comparison stays on the SHA form, which is immutable and cacheable.
+    test('a same-repository comparison still uses resolved shas', async () => {
+        const app = makeApp(STANDARD_ROUTES);
+        await get(app, '/api/v1/repos/owner/repo/compare?base=main&head=feature');
+
+        const compare = app.calls.find((url) => url.includes('/compare/'));
+        expect(compare).toContain(`/compare/${SHA_HEAD}...${SHA_HEAD}`);
+    });
+});
+
 describe('input validation', () => {
     const cases: Array<[string, number]> = [
         ['/api/v1/repos/-bad/repo', 400],
@@ -609,6 +684,104 @@ describe('rate limiting', () => {
     });
 });
 
+/**
+ * Per-IP limits are only limits if the identity behind them cannot be chosen by
+ * the caller. These drive the real middleware so a forged header is tested the
+ * way an attacker would actually send it.
+ */
+describe('client identity behind a proxy', () => {
+    /** What a proxy that appends to a preserved inbound header produces. */
+    const forgedChain = (claimed: string) => ({ 'x-forwarded-for': `${claimed}, 203.0.113.7` });
+
+    test('a rotating forwarded header cannot mint quota when no proxy is trusted', async () => {
+        const app = makeApp(STANDARD_ROUTES, { requestsPerMinutePerIp: 2 });
+
+        expect((await get(app, '/api/v1/meta', { headers: forgedChain('1.1.1.1') })).status).toBe(200);
+        expect((await get(app, '/api/v1/meta', { headers: forgedChain('2.2.2.2') })).status).toBe(200);
+        expect((await get(app, '/api/v1/meta', { headers: forgedChain('3.3.3.3') })).status).toBe(429);
+    });
+
+    test('a rotating left-most entry cannot mint quota behind a trusted proxy', async () => {
+        const app = makeApp(
+            STANDARD_ROUTES,
+            { requestsPerMinutePerIp: 2 },
+            { trustProxy: true, trustedProxyHops: 1 },
+        );
+
+        expect((await get(app, '/api/v1/meta', { headers: forgedChain('1.1.1.1') })).status).toBe(200);
+        expect((await get(app, '/api/v1/meta', { headers: forgedChain('2.2.2.2') })).status).toBe(200);
+        // All three are the same client as far as the proxy is concerned.
+        expect((await get(app, '/api/v1/meta', { headers: forgedChain('3.3.3.3') })).status).toBe(429);
+    });
+
+    // One case per platform header the server is willing to believe.
+    for (const header of DEFAULT_CLIENT_IP_HEADERS) {
+        test(`a forged ${header} is ignored when no proxy is trusted`, async () => {
+            const app = makeApp(STANDARD_ROUTES, { requestsPerMinutePerIp: 1 });
+
+            expect((await get(app, '/api/v1/meta', { headers: { [header]: '1.1.1.1' } })).status).toBe(200);
+            expect((await get(app, '/api/v1/meta', { headers: { [header]: '2.2.2.2' } })).status).toBe(429);
+        });
+
+        test(`${header} identifies distinct clients when the platform sets it`, async () => {
+            const app = makeApp(STANDARD_ROUTES, { requestsPerMinutePerIp: 1 }, { trustProxy: true });
+
+            expect((await get(app, '/api/v1/meta', { headers: { [header]: '1.1.1.1' } })).status).toBe(200);
+            expect((await get(app, '/api/v1/meta', { headers: { [header]: '2.2.2.2' } })).status).toBe(200);
+            // The same client twice is one bucket.
+            expect((await get(app, '/api/v1/meta', { headers: { [header]: '1.1.1.1' } })).status).toBe(429);
+        });
+
+        // A platform header holds one verified address; a list means something
+        // appended to it, so the guarantee is gone.
+        test(`a list in ${header} is not treated as verified`, async () => {
+            const app = makeApp(STANDARD_ROUTES, { requestsPerMinutePerIp: 1 }, { trustProxy: true });
+
+            expect((await get(app, '/api/v1/meta', { headers: { [header]: '9.9.9.9, 1.1.1.1' } })).status).toBe(200);
+            expect((await get(app, '/api/v1/meta', { headers: { [header]: '9.9.9.9, 2.2.2.2' } })).status).toBe(429);
+        });
+    }
+
+    // A platform header the operator did not list is client input.
+    test('an unlisted platform header does not identify a client', async () => {
+        const app = makeApp(STANDARD_ROUTES, { requestsPerMinutePerIp: 1 }, { trustProxy: true });
+
+        expect((await get(app, '/api/v1/meta', { headers: { 'x-real-ip': '1.1.1.1' } })).status).toBe(200);
+        expect((await get(app, '/api/v1/meta', { headers: { 'x-real-ip': '2.2.2.2' } })).status).toBe(429);
+    });
+
+    test('a chain shorter than the configured hop count is not trusted', async () => {
+        const app = makeApp(
+            STANDARD_ROUTES,
+            { requestsPerMinutePerIp: 1 },
+            { trustProxy: true, trustedProxyHops: 2 },
+        );
+
+        expect((await get(app, '/api/v1/meta', { headers: { 'x-forwarded-for': '1.1.1.1' } })).status).toBe(200);
+        expect((await get(app, '/api/v1/meta', { headers: { 'x-forwarded-for': '2.2.2.2' } })).status).toBe(429);
+    });
+
+    test('distinct clients seen by a trusted proxy keep separate buckets', async () => {
+        const app = makeApp(
+            STANDARD_ROUTES,
+            { requestsPerMinutePerIp: 1 },
+            { trustProxy: true, trustedProxyHops: 1 },
+        );
+
+        expect((await get(app, '/api/v1/meta', { headers: { 'x-forwarded-for': '1.1.1.1' } })).status).toBe(200);
+        expect((await get(app, '/api/v1/meta', { headers: { 'x-forwarded-for': '2.2.2.2' } })).status).toBe(200);
+        expect((await get(app, '/api/v1/meta', { headers: { 'x-forwarded-for': '1.1.1.1' } })).status).toBe(429);
+    });
+
+    // Notation is not identity: switching representation must not reset a limit.
+    test('address notation does not create a second identity', async () => {
+        const app = makeApp(STANDARD_ROUTES, { requestsPerMinutePerIp: 1 }, { trustProxy: true });
+
+        expect((await get(app, '/api/v1/meta', { headers: { 'fly-client-ip': '1.2.3.4' } })).status).toBe(200);
+        expect((await get(app, '/api/v1/meta', { headers: { 'fly-client-ip': '::ffff:1.2.3.4' } })).status).toBe(429);
+    });
+});
+
 describe('AI endpoint', () => {
     test('returns 503 when AI is not configured', async () => {
         const response = await get(makeApp(STANDARD_ROUTES), '/api/v1/ai', {
@@ -675,6 +848,86 @@ describe('AI endpoint', () => {
         });
         expect(received?.fileOrder).toEqual([0]);
         expect(received?.diffs[0].newFile).toBe('src/one.ts');
+    });
+
+    /**
+     * Without the request signal, a visitor who navigates away leaves the model
+     * call holding a global concurrency slot and spending the operator's budget
+     * until the provider timeout fires.
+     */
+    test('the request signal is handed to the AI service', async () => {
+        let received: AiRequest | undefined;
+        const ai = {
+            enabled: true,
+            run: async (request: AiRequest) => {
+                received = request;
+                return {
+                    action: request.action,
+                    answer: 'ok',
+                    model: 'test-model',
+                    cached: false,
+                    budget: { includedFiles: 1, omittedFiles: 0, partialFiles: 0, truncated: false },
+                };
+            },
+            quotaFor: () => ({ remaining: 1, limit: 5, resetMs: 1_000 }),
+            spendSnapshot: () => null,
+        } as unknown as AiService;
+
+        const controller = new AbortController();
+        const app = makeApp(STANDARD_ROUTES, {}, {}, ai);
+        const response = await get(app, '/api/v1/ai', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                action: 'explain',
+                target: { kind: 'commit', owner: 'owner', repo: 'repo', sha: SHA_HEAD },
+            }),
+            signal: controller.signal,
+        });
+
+        expect(response.status).toBe(200);
+        expect(received?.signal).toBeInstanceOf(AbortSignal);
+        expect(received?.signal?.aborted).toBe(false);
+
+        // The signal is the live request's, not a detached one.
+        controller.abort();
+        expect(received?.signal?.aborted).toBe(true);
+    });
+
+    test('a disconnect while the model runs releases the request', async () => {
+        let observed: AbortSignal | undefined;
+        const ai = {
+            enabled: true,
+            run: async (request: AiRequest) => {
+                observed = request.signal;
+                await new Promise<void>((resolve) => {
+                    request.signal?.addEventListener('abort', () => resolve(), { once: true });
+                });
+                throw new HostedError('timeout', { logDetail: 'client disconnected' });
+            },
+            quotaFor: () => ({ remaining: 1, limit: 5, resetMs: 1_000 }),
+            spendSnapshot: () => null,
+        } as unknown as AiService;
+
+        const controller = new AbortController();
+        const app = makeApp(STANDARD_ROUTES, {}, {}, ai);
+        const pending = get(app, '/api/v1/ai', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                action: 'explain',
+                target: { kind: 'commit', owner: 'owner', repo: 'repo', sha: SHA_HEAD },
+            }),
+            signal: controller.signal,
+        }).then((response) => response, (error: unknown) => error);
+
+        // Give the handler time to fetch the diff and reach the model call.
+        await Promise.resolve();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        controller.abort();
+        await pending;
+
+        expect(observed?.aborted).toBe(true);
     });
 
     // The reason AI is off can name an environment variable; that is for logs.

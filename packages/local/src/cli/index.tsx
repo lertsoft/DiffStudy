@@ -9,6 +9,7 @@ import { loadConfig, isLLMAvailable } from '@diffstudy/shared/config';
 import { LLMClient, SYSTEM_PROMPT, createExplainPrompt, createReviewPrompt, createSummaryPrompt } from '@diffstudy/shared/llm';
 import { VERSION } from '@diffstudy/shared/version';
 import { parsePort } from '@diffstudy/shared/net';
+import { readEnv } from '@diffstudy/shared/env';
 import chalk from 'chalk';
 
 const program = new Command();
@@ -37,7 +38,7 @@ program
     // seamlessly targets the chosen repo.
     .option('-C, --repo <path>', 'Path to the git repository (defaults to $DIFFSTUDY_REPO or current directory)')
     .hook('preAction', (thisCommand) => {
-        const repo = (thisCommand.opts().repo as string | undefined) || process.env.DIFFSTUDY_REPO;
+        const repo = (thisCommand.opts().repo as string | undefined) || readEnv('DIFFSTUDY_REPO');
         if (!repo) return;
 
         try {

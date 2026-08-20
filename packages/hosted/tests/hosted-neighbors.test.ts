@@ -118,6 +118,48 @@ describe('resolveCommitNeighbors', () => {
         expect(result.next?.path).toBe(`/${OWNER}/${REPO}/commit/${shaC}`);
         expect(result.next?.title).toBe('Parent commit');
     });
+
+    /**
+     * The listing is truncated at maxNeighborScan, so its last entry is usually a
+     * window edge rather than the root commit. Walking to the parent keeps the
+     * stepper usable instead of dead-ending mid-history.
+     */
+    test('last commit in a truncated window steps to its parent', () => {
+        const shaD = 'd'.repeat(40);
+        const window = [
+            commit(shaA, 'Newest'),
+            commit(shaB, 'Middle', [shaC]),
+            commit(shaC, 'Window edge', [shaD]),
+        ];
+
+        const result = resolveCommitNeighbors(OWNER, REPO, shaC, window, [shaD]);
+
+        expect(result.index).toBe(3);
+        expect(result.prev?.path).toBe(`/${OWNER}/${REPO}/commit/${shaB}`);
+        expect(result.next?.path).toBe(`/${OWNER}/${REPO}/commit/${shaD}`);
+        expect(result.next?.title).toBe('Parent commit');
+    });
+
+    test('a true root commit still ends the walk', () => {
+        const result = resolveCommitNeighbors(OWNER, REPO, shaC, commits, []);
+
+        expect(result.index).toBe(3);
+        expect(result.next).toBeNull();
+    });
+
+    test('merge commits follow the first parent', () => {
+        const shaMerge = 'e'.repeat(40);
+        const firstParent = 'f'.repeat(40);
+        const secondParent = '9'.repeat(40);
+        const window = [commit(shaMerge, 'Merge branch', [firstParent, secondParent])];
+
+        const result = resolveCommitNeighbors(OWNER, REPO, shaMerge, window, [
+            firstParent,
+            secondParent,
+        ]);
+
+        expect(result.next?.path).toBe(`/${OWNER}/${REPO}/commit/${firstParent}`);
+    });
 });
 
 describe('resolveBranchNeighbors', () => {

@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import { RateLimiter, ConcurrencyLimiter, SpendTracker, clientKey } from '../src/quota';
+import { DEFAULT_CLIENT_IP_HEADERS } from '../src/config';
 
 describe('RateLimiter', () => {
     test('allows requests up to the limit and then refuses', () => {
@@ -154,34 +155,98 @@ describe('SpendTracker', () => {
 describe('client identity', () => {
     const headers = (entries: Record<string, string>) => new Headers(entries);
 
+    const trusted = {
+        trustProxy: true,
+        clientIpHeaders: DEFAULT_CLIENT_IP_HEADERS,
+        trustedProxyHops: 1,
+    };
+    const untrusted = { trustProxy: false };
+
     // Without a trusted proxy, a client could set this header and mint unlimited
     // identities, defeating every per-IP limit at once.
     test('forwarded headers are ignored when the proxy is not trusted', () => {
-        const key = clientKey(headers({ 'x-forwarded-for': '1.2.3.4' }), '10.0.0.1', false);
-        expect(key).toBe('10.0.0.1');
+        expect(clientKey(headers({ 'x-forwarded-for': '1.2.3.4' }), '10.0.0.1', untrusted)).toBe('10.0.0.1');
+        expect(clientKey(headers({ 'fly-client-ip': '1.2.3.4' }), '10.0.0.1', untrusted)).toBe('10.0.0.1');
     });
 
-    test('the left-most forwarded address is used when the proxy is trusted', () => {
-        const key = clientKey(headers({ 'x-forwarded-for': '1.2.3.4, 10.0.0.9' }), '10.0.0.1', true);
+    test('a single trusted proxy yields the address it observed', () => {
+        const key = clientKey(headers({ 'x-forwarded-for': '1.2.3.4' }), '10.0.0.1', trusted);
         expect(key).toBe('1.2.3.4');
     });
 
-    test('falls back to platform headers', () => {
-        expect(clientKey(headers({ 'fly-client-ip': '5.6.7.8' }), '10.0.0.1', true)).toBe('5.6.7.8');
-        expect(clientKey(headers({ 'x-real-ip': '5.6.7.9' }), '10.0.0.1', true)).toBe('5.6.7.9');
+    // The whole point of counting from the right: a proxy that preserves the
+    // inbound header leaves the client's own value on the left, so reading the
+    // left-most entry would let a rotating forgery bypass every limit.
+    test('a forged inbound forwarded entry is not used as the identity', () => {
+        const key = clientKey(
+            headers({ 'x-forwarded-for': '9.9.9.9, 1.2.3.4' }),
+            '10.0.0.1',
+            trusted,
+        );
+        expect(key).toBe('1.2.3.4');
+    });
+
+    test('reads the chain hop-count entries from the right', () => {
+        const key = clientKey(
+            headers({ 'x-forwarded-for': '9.9.9.9, 1.2.3.4, 10.0.0.9' }),
+            '10.0.0.1',
+            { ...trusted, trustedProxyHops: 2 },
+        );
+        expect(key).toBe('1.2.3.4');
+    });
+
+    // A chain shorter than the configured hop count means the request did not
+    // traverse the expected proxies, so no entry in it is trustworthy.
+    test('falls back to the socket address when the chain is shorter than expected', () => {
+        const key = clientKey(headers({ 'x-forwarded-for': '9.9.9.9' }), '10.0.0.1', {
+            ...trusted,
+            trustedProxyHops: 3,
+        });
+        expect(key).toBe('10.0.0.1');
+    });
+
+    test('prefers a verified platform header over the forwarded chain', () => {
+        const key = clientKey(
+            headers({ 'fly-client-ip': '5.6.7.8', 'x-forwarded-for': '9.9.9.9, 1.2.3.4' }),
+            '10.0.0.1',
+            trusted,
+        );
+        expect(key).toBe('5.6.7.8');
+    });
+
+    // A platform header holds exactly one verified address. A list means
+    // something appended to it, so it is no longer that guarantee.
+    test('ignores a platform header carrying a list', () => {
+        const key = clientKey(
+            headers({ 'fly-client-ip': '9.9.9.9, 5.6.7.8', 'x-forwarded-for': '1.2.3.4' }),
+            '10.0.0.1',
+            trusted,
+        );
+        expect(key).toBe('1.2.3.4');
+    });
+
+    test('only consults the platform headers the operator configured', () => {
+        const key = clientKey(headers({ 'x-real-ip': '5.6.7.9' }), '10.0.0.1', trusted);
+        expect(key).toBe('10.0.0.1');
+
+        const configured = clientKey(headers({ 'x-real-ip': '5.6.7.9' }), '10.0.0.1', {
+            ...trusted,
+            clientIpHeaders: ['x-real-ip'],
+        });
+        expect(configured).toBe('5.6.7.9');
     });
 
     test('falls back to the socket address when no headers are present', () => {
-        expect(clientKey(headers({}), '10.0.0.1', true)).toBe('10.0.0.1');
-        expect(clientKey(headers({}), undefined, true)).toBe('unknown');
+        expect(clientKey(headers({}), '10.0.0.1', trusted)).toBe('10.0.0.1');
+        expect(clientKey(headers({}), undefined, trusted)).toBe('unknown');
     });
 
     // The same client must produce the same key regardless of address notation,
     // or a limit can be bypassed by switching representation.
     test('normalizes address notation', () => {
-        expect(clientKey(headers({ 'x-forwarded-for': '1.2.3.4:5678' }), undefined, true)).toBe('1.2.3.4');
-        expect(clientKey(headers({ 'x-forwarded-for': '[2001:db8::1]' }), undefined, true)).toBe('2001:db8::1');
-        expect(clientKey(headers({ 'x-forwarded-for': '::ffff:1.2.3.4' }), undefined, true)).toBe('1.2.3.4');
-        expect(clientKey(headers({ 'x-forwarded-for': '2001:DB8::1' }), undefined, true)).toBe('2001:db8::1');
+        expect(clientKey(headers({ 'x-forwarded-for': '1.2.3.4:5678' }), undefined, trusted)).toBe('1.2.3.4');
+        expect(clientKey(headers({ 'x-forwarded-for': '[2001:db8::1]' }), undefined, trusted)).toBe('2001:db8::1');
+        expect(clientKey(headers({ 'x-forwarded-for': '::ffff:1.2.3.4' }), undefined, trusted)).toBe('1.2.3.4');
+        expect(clientKey(headers({ 'x-forwarded-for': '2001:DB8::1' }), undefined, trusted)).toBe('2001:db8::1');
     });
 });

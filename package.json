@@ -8,6 +8,9 @@
   "workspaces": [
     "packages/*"
   ],
+  "bin": {
+    "diffstudy": "./packages/local/src/cli/index.tsx"
+  },
   "scripts": {
     "dev": "bun run --filter @diffstudy/local dev",
     "web": "bun run --filter @diffstudy/local web",
@@ -22,7 +25,9 @@
     "serve:api": "bun run --filter @diffstudy/local serve:api",
     "serve:web": "bun run --filter @diffstudy/local serve:web",
     "hosted": "bun run --filter @diffstudy/hosted start",
-    "hosted:dev": "bun run --filter @diffstudy/hosted dev"
+    "hosted:dev": "bun run --filter @diffstudy/hosted dev",
+    "smoke:install": "bash scripts/install-smoke-test.sh",
+    "smoke:release": "bash scripts/release-smoke-test.sh"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.11.2",

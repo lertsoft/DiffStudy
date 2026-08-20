@@ -1,9 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
 let renderDiff: typeof import('../src/web/app.js').renderDiff;
 let runHighlightsAi: typeof import('../src/web/app.js').runHighlightsAi;
 let scrollToFile: typeof import('../src/web/app.js').scrollToFile;
+let readStored: typeof import('../src/web/app.js').readStored;
+let readRecentRepos: typeof import('../src/web/app.js').readRecentRepos;
+let RECENT_REPOS_KEY: string;
+let THEME_KEY: string;
+
+const LEGACY_RECENT_REPOS_KEY = 'difflearn.recentRepos';
+const LEGACY_THEME_KEY = 'difflearn.theme';
 
 const originalFetch = globalThis.fetch;
 
@@ -17,7 +24,15 @@ beforeAll(async () => {
     ].join('');
     (globalThis as typeof globalThis & { __DIFFSTUDY_DISABLE_AUTO_START__?: boolean })
         .__DIFFSTUDY_DISABLE_AUTO_START__ = true;
-    ({ renderDiff, runHighlightsAi, scrollToFile } = await import('../src/web/app.js'));
+    ({
+        renderDiff,
+        runHighlightsAi,
+        scrollToFile,
+        readStored,
+        readRecentRepos,
+        RECENT_REPOS_KEY,
+        THEME_KEY,
+    } = await import('../src/web/app.js'));
 });
 
 afterAll(async () => {
@@ -93,5 +108,66 @@ describe('hosted application lifecycle', () => {
         expect(observedSignal).toBe(controller.signal);
         expect(output.textContent).not.toContain('AI request failed');
         expect(button.disabled).toBe(false);
+    });
+});
+
+/**
+ * The rename changed the storage prefix, so a returning visitor would otherwise
+ * come back to a reset theme and an empty repository list.
+ */
+describe('stored preference migration', () => {
+    beforeEach(() => {
+        localStorage.clear();
+    });
+
+    afterAll(() => {
+        localStorage.clear();
+    });
+
+    test('adopts a pre-rename theme and clears the old key', () => {
+        localStorage.setItem(LEGACY_THEME_KEY, 'light');
+
+        expect(readStored(THEME_KEY)).toBe('light');
+        expect(localStorage.getItem(THEME_KEY)).toBe('light');
+        expect(localStorage.getItem(LEGACY_THEME_KEY)).toBeNull();
+    });
+
+    test('a current value wins over a stale pre-rename one', () => {
+        localStorage.setItem(LEGACY_THEME_KEY, 'light');
+        localStorage.setItem(THEME_KEY, 'dark');
+
+        expect(readStored(THEME_KEY)).toBe('dark');
+        // Left in place: the current key already answered, so nothing was migrated.
+        expect(localStorage.getItem(LEGACY_THEME_KEY)).toBe('light');
+    });
+
+    test('carries over the recent repository list', () => {
+        localStorage.setItem(LEGACY_RECENT_REPOS_KEY, JSON.stringify([
+            { fullName: 'facebook/react', visitedAt: 1 },
+            { fullName: 'vercel/next.js', visitedAt: 2 },
+        ]));
+
+        expect(readRecentRepos().map((entry) => entry.fullName))
+            .toEqual(['facebook/react', 'vercel/next.js']);
+        expect(localStorage.getItem(LEGACY_RECENT_REPOS_KEY)).toBeNull();
+    });
+
+    test('a corrupt legacy list degrades to empty rather than throwing', () => {
+        localStorage.setItem(LEGACY_RECENT_REPOS_KEY, 'not json');
+        expect(readRecentRepos()).toEqual([]);
+    });
+
+    test('migration runs once, so a later removal is not undone', () => {
+        localStorage.setItem(LEGACY_THEME_KEY, 'light');
+        expect(readStored(THEME_KEY)).toBe('light');
+
+        localStorage.removeItem(THEME_KEY);
+        expect(readStored(THEME_KEY)).toBeNull();
+    });
+
+    test('missing keys read as absent', () => {
+        expect(readStored(THEME_KEY)).toBeNull();
+        expect(readStored(RECENT_REPOS_KEY)).toBeNull();
+        expect(readRecentRepos()).toEqual([]);
     });
 });

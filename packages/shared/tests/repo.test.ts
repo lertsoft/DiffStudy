@@ -1,4 +1,5 @@
-import { describe, test, expect, afterEach } from 'bun:test';
+import { describe, test, expect, afterEach, beforeEach } from 'bun:test';
+import { resetLegacyEnvState, setLegacyNoticeSuppressed } from '../src/env';
 import {
     resolveRepoDir,
     resolveAllowedRepoDir,
@@ -56,6 +57,51 @@ describe('repo resolution', () => {
 
     test('allows repositories under an explicitly trusted root', () => {
         expect(resolveAllowedRepoDir('/tmp', process.cwd(), ['/tmp'])).toBe(realpathSync('/tmp'));
+    });
+});
+
+/**
+ * Losing these on upgrade would make a server reject repositories it previously
+ * served, so the deprecated names stay wired up.
+ */
+describe('deprecated DiffLearn repo variables', () => {
+    const MANAGED = [
+        'DIFFSTUDY_REPO',
+        'DIFFLEARN_REPO',
+        'DIFFSTUDY_ALLOWED_REPO_ROOTS',
+        'DIFFLEARN_ALLOWED_REPO_ROOTS',
+    ];
+
+    beforeEach(() => {
+        for (const name of MANAGED) delete process.env[name];
+        resetLegacyEnvState();
+        setLegacyNoticeSuppressed(true);
+    });
+
+    afterEach(() => {
+        for (const name of MANAGED) delete process.env[name];
+        resetLegacyEnvState();
+    });
+
+    test('DIFFLEARN_REPO still selects the default repository', () => {
+        process.env.DIFFLEARN_REPO = process.cwd();
+        expect(resolveRepoDir()).toBe(process.cwd());
+    });
+
+    test('DIFFSTUDY_REPO wins when both are set', () => {
+        process.env.DIFFLEARN_REPO = '/definitely/not/a/real/path/xyz';
+        process.env.DIFFSTUDY_REPO = process.cwd();
+        expect(resolveRepoDir()).toBe(process.cwd());
+    });
+
+    test('DIFFLEARN_ALLOWED_REPO_ROOTS still widens HTTP access', () => {
+        process.env.DIFFLEARN_ALLOWED_REPO_ROOTS = '/tmp';
+        expect(resolveAllowedRepoDir('/tmp', process.cwd())).toBe(realpathSync('/tmp'));
+    });
+
+    test('a path outside the legacy roots is still refused', () => {
+        process.env.DIFFLEARN_ALLOWED_REPO_ROOTS = '/tmp';
+        expect(() => resolveAllowedRepoDir('/', process.cwd())).toThrow('not allowed');
     });
 });
 

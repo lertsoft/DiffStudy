@@ -2,12 +2,92 @@ package config
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
+
+// ConfigFileName is where DiffStudy keeps its settings; LegacyConfigFileName is
+// the pre-rename location, still read so upgrading does not silently drop a
+// user's provider, model, base URL, temperature, or token limit.
+const (
+	ConfigFileName       = ".diffstudy"
+	LegacyConfigFileName = ".difflearn"
+
+	currentEnvPrefix = "DIFFSTUDY_"
+	legacyEnvPrefix  = "DIFFLEARN_"
+)
+
+var legacyNotice sync.Once
+
+// noteLegacySetting prints one concise deprecation notice per process. Only
+// names are printed: a value can be a path, an origin, or a credential.
+func noteLegacySetting() {
+	legacyNotice.Do(func() {
+		fmt.Fprintln(os.Stderr,
+			"Note: DiffStudy is reading deprecated DiffLearn settings. "+
+				"Rename DIFFLEARN_* variables to DIFFSTUDY_* and ~/.difflearn to ~/.diffstudy; "+
+				"the old names will stop working in a future release.")
+	})
+}
+
+// getenvCompat reads a DIFFSTUDY_* variable, falling back to its DIFFLEARN_*
+// alias. The new name always wins; an empty value counts as unset so that
+// DIFFSTUDY_MODEL= does not mask a still-configured DIFFLEARN_MODEL.
+func getenvCompat(name string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	if !strings.HasPrefix(name, currentEnvPrefix) {
+		return ""
+	}
+	legacy := legacyEnvPrefix + strings.TrimPrefix(name, currentEnvPrefix)
+	if v := os.Getenv(legacy); v != "" {
+		noteLegacySetting()
+		return v
+	}
+	return ""
+}
+
+// ConfigFilePaths returns the current and pre-rename config file locations.
+func ConfigFilePaths() (current string, legacy string) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", ""
+	}
+	return filepath.Join(home, ConfigFileName), filepath.Join(home, LegacyConfigFileName)
+}
+
+// MigrateLegacyConfigFile copies ~/.difflearn to ~/.diffstudy when only the
+// legacy file exists. The original is left in place so a downgrade keeps
+// working, and the mode is carried over because the file can hold API keys.
+func MigrateLegacyConfigFile() (bool, error) {
+	current, legacy := ConfigFilePaths()
+	if current == "" {
+		return false, fmt.Errorf("could not determine home directory")
+	}
+
+	info, err := os.Stat(legacy)
+	if err != nil {
+		return false, nil
+	}
+	if _, err := os.Stat(current); err == nil {
+		return false, nil
+	}
+
+	data, err := os.ReadFile(legacy)
+	if err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(current, data, info.Mode().Perm()); err != nil {
+		return false, err
+	}
+	return true, nil
+}
 
 type LLMProvider string
 
@@ -57,13 +137,8 @@ var providerDefaultsMap = map[LLMProvider]providerDefaults{
 	ProviderCursor:    {model: "cursor", cli: true, command: "agent", authCmd: []string{"agent", "login"}, authCheck: []string{"agent", "status"}},
 }
 
-func loadConfigFromFile() map[string]string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return map[string]string{}
-	}
-	p := filepath.Join(home, ".diffstudy")
-	f, err := os.Open(p)
+func parseConfigFile(path string) map[string]string {
+	f, err := os.Open(path)
 	if err != nil {
 		return map[string]string{}
 	}
@@ -84,6 +159,38 @@ func loadConfigFromFile() map[string]string {
 	return out
 }
 
+// loadConfigFromFile reads ~/.diffstudy, falling back per key to ~/.difflearn.
+//
+// Both files are merged rather than taking only the first one found: a fresh
+// wizard run writes only the settings it asked about, so a user with both files
+// would otherwise lose whichever keys live only in the legacy file.
+func loadConfigFromFile() map[string]string {
+	current, legacy := ConfigFilePaths()
+	if current == "" {
+		return map[string]string{}
+	}
+
+	legacyValues := parseConfigFile(legacy)
+	currentValues := parseConfigFile(current)
+
+	usedLegacy := false
+	out := map[string]string{}
+	for k, v := range legacyValues {
+		out[k] = v
+		if _, ok := currentValues[k]; !ok {
+			usedLegacy = true
+		}
+	}
+	for k, v := range currentValues {
+		out[k] = v
+	}
+
+	if usedLegacy {
+		noteLegacySetting()
+	}
+	return out
+}
+
 func LoadConfig() Config {
 	fileCfg := loadConfigFromFile()
 	for k, v := range fileCfg {
@@ -92,7 +199,7 @@ func LoadConfig() Config {
 		}
 	}
 
-	provider := LLMProvider(os.Getenv("DIFFSTUDY_LLM_PROVIDER"))
+	provider := LLMProvider(getenvCompat("DIFFSTUDY_LLM_PROVIDER"))
 	if provider == "" {
 		provider = DetectProvider()
 	}
@@ -112,16 +219,16 @@ func LoadConfig() Config {
 		apiKey = os.Getenv(d.envKey)
 	}
 
-	temp, _ := strconv.ParseFloat(defaultStr(os.Getenv("DIFFSTUDY_TEMPERATURE"), "0.3"), 64)
-	maxTokens, _ := strconv.Atoi(defaultStr(os.Getenv("DIFFSTUDY_MAX_TOKENS"), "4096"))
-	baseURL := os.Getenv("DIFFSTUDY_BASE_URL")
+	temp, _ := strconv.ParseFloat(defaultStr(getenvCompat("DIFFSTUDY_TEMPERATURE"), "0.3"), 64)
+	maxTokens, _ := strconv.Atoi(defaultStr(getenvCompat("DIFFSTUDY_MAX_TOKENS"), "4096"))
+	baseURL := getenvCompat("DIFFSTUDY_BASE_URL")
 	if baseURL == "" {
 		baseURL = d.baseURL
 	}
 
 	return Config{
 		Provider:    provider,
-		Model:       defaultStr(os.Getenv("DIFFSTUDY_MODEL"), d.model),
+		Model:       defaultStr(getenvCompat("DIFFSTUDY_MODEL"), d.model),
 		APIKey:      apiKey,
 		BaseURL:     baseURL,
 		Temperature: temp,

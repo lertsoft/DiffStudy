@@ -38,35 +38,50 @@ esac
 
 # Construct binary name matching package.json build scripts
 # diffstudy-macos-arm64, diffstudy-linux-x64, etc.
-TARGET_ASSET="diffstudy-${OS_TYPE}-${ARCH_TYPE}"
+SUFFIX="${OS_TYPE}-${ARCH_TYPE}"
 if [ "$OS_TYPE" == "windows" ]; then
-    TARGET_ASSET="${TARGET_ASSET}.exe"
+    SUFFIX="${SUFFIX}.exe"
 fi
 
+# Releases published before the DiffLearn -> DiffStudy rename name their assets
+# `difflearn-*`. Both are tried so the installer keeps working against an older
+# `latest` release instead of failing with a bare 404.
+ASSET_CANDIDATES=("diffstudy-${SUFFIX}" "difflearn-${SUFFIX}")
+
 echo -e "🔍 Detected System: ${GREEN}${OS_TYPE} / ${ARCH_TYPE}${NC}"
-echo -e "🎯 Target Asset: ${GREEN}${TARGET_ASSET}${NC}"
+echo -e "🎯 Target Asset: ${GREEN}${ASSET_CANDIDATES[0]}${NC}"
 
-# 2. Prepare Download URL
-DOWNLOAD_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/${TARGET_ASSET}"
+# 2. Download, trying each known asset name in turn
+TMP_FILE="$(mktemp "${TMPDIR:-/tmp}/diffstudy-install.XXXXXX")"
+trap 'rm -f "$TMP_FILE"' EXIT
 
-echo -e "⬇️  Downloading from: ${DOWNLOAD_URL}"
-
-# 3. Create Temp File
-TMP_FILE="/tmp/${TARGET_ASSET}"
-rm -f "$TMP_FILE"
-
-if command -v curl &> /dev/null; then
-    HTTP_CODE=$(curl -fsSL -w "%{http_code}" -o "$TMP_FILE" "$DOWNLOAD_URL")
-    if [ "$HTTP_CODE" != "200" ]; then
-        echo -e "${RED}Error: Download failed (HTTP ${HTTP_CODE}).${NC}"
-        echo "Check if the release asset exists: ${DOWNLOAD_URL}"
-        rm -f "$TMP_FILE"
+download() {
+    local url="$1"
+    if command -v curl &> /dev/null; then
+        curl -fsSL -o "$TMP_FILE" "$url"
+    elif command -v wget &> /dev/null; then
+        wget -q -O "$TMP_FILE" "$url"
+    else
+        echo -e "${RED}Error: curl or wget required.${NC}"
         exit 1
     fi
-elif command -v wget &> /dev/null; then
-    wget -q -O "$TMP_FILE" "$DOWNLOAD_URL"
-else
-    echo -e "${RED}Error: curl or wget required.${NC}"
+}
+
+DOWNLOADED=false
+for ASSET in "${ASSET_CANDIDATES[@]}"; do
+    DOWNLOAD_URL="https://github.com/${GITHUB_REPO}/releases/latest/download/${ASSET}"
+    echo -e "⬇️  Downloading from: ${DOWNLOAD_URL}"
+    if download "$DOWNLOAD_URL" && [ -s "$TMP_FILE" ]; then
+        DOWNLOADED=true
+        break
+    fi
+    echo -e "${BLUE}Not published under that name, trying the next one...${NC}"
+done
+
+if [ "$DOWNLOADED" != true ]; then
+    echo -e "${RED}Error: no release asset found for ${SUFFIX}.${NC}"
+    echo "Looked for: ${ASSET_CANDIDATES[*]}"
+    echo "See https://github.com/${GITHUB_REPO}/releases/latest"
     exit 1
 fi
 

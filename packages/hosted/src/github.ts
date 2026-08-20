@@ -333,6 +333,15 @@ export class GitHubClient {
         });
     }
 
+    /**
+     * Diff two refs in a repository.
+     *
+     * `upstreamRefs` overrides what goes into the compare URL. Cross-fork specs
+     * (`contributor:feature`) must be sent to GitHub verbatim: the fork's commits
+     * are not reachable by SHA through the base repository, so substituting the
+     * resolved SHA turns a valid comparison into a 404. The cache identity stays
+     * the resolved SHA pair either way, so a new push still produces a new key.
+     */
     async getCompareDiff(
         owner: string,
         repo: string,
@@ -341,8 +350,11 @@ export class GitHubClient {
         headSha: string,
         separator: '...' | '..',
         scope: CacheScope = PUBLIC_SCOPE,
+        upstreamRefs?: { base: string; head: string },
     ): Promise<DiffResult> {
-        const spec = `${baseSha}${separator}${headSha}`;
+        const spec = upstreamRefs
+            ? `${encodeRef(upstreamRefs.base)}${separator}${encodeRef(upstreamRefs.head)}`
+            : `${baseSha}${separator}${headSha}`;
         return this.fetchDiff({
             path: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${spec}`,
             identity: { repoId, kind: 'compare', baseSha, headSha, options: separator },

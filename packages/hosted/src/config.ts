@@ -19,6 +19,7 @@ import {
     type Config,
     type LLMProvider,
 } from '@diffstudy/shared/config';
+import { readEnv } from '@diffstudy/shared/env';
 
 /** Providers the hosted server may use. Spawn-based CLI providers are excluded. */
 const HOSTED_ALLOWED_PROVIDERS = new Set<LLMProvider>([
@@ -83,8 +84,24 @@ export interface HostedConfig {
     port: number;
     bindHost: string;
     isProduction: boolean;
-    /** Trust `X-Forwarded-For` for client identity. Required behind Fly/Render. */
+    /**
+     * Trust forwarded client-address headers. Must be enabled explicitly: it is
+     * only safe when every request reaches this server through a proxy that
+     * rewrites or appends those headers.
+     */
     trustProxy: boolean;
+    /**
+     * Headers the hosting platform sets to the verified client address, tried
+     * before the forwarded chain. Fly sets `fly-client-ip`, Cloudflare sets
+     * `cf-connecting-ip`.
+     */
+    clientIpHeaders: string[];
+    /**
+     * How many trusted proxies sit in front of this server. The forwarded chain
+     * is read this many entries from the right, so entries a client injected on
+     * the left are never used as an identity.
+     */
+    trustedProxyHops: number;
     githubToken?: string;
     /** Resolved LLM settings, or undefined when AI is disabled. */
     ai?: {
@@ -129,8 +146,14 @@ export const DEFAULT_CACHE_TTLS: HostedCacheTtls = {
     aiMs: 30 * 24 * 60 * 60 * 1000,
 };
 
+/**
+ * Every setting here is read through `readEnv`, so a deployment configured under
+ * the pre-rename `DIFFLEARN_*` names keeps its limits, cache TTLs, and AI switch.
+ * Falling back to the defaults on upgrade would quietly re-enable AI spending and
+ * relax guardrails an operator had deliberately tightened.
+ */
 function envInt(name: string, fallback: number, min: number, max: number): number {
-    const raw = process.env[name];
+    const raw = readEnv(name);
     if (raw === undefined || raw.trim() === '') return fallback;
 
     const value = Number(raw.trim());
@@ -141,7 +164,7 @@ function envInt(name: string, fallback: number, min: number, max: number): numbe
 }
 
 function envNumber(name: string, fallback: number, min: number, max: number): number {
-    const raw = process.env[name];
+    const raw = readEnv(name);
     if (raw === undefined || raw.trim() === '') return fallback;
 
     const value = Number(raw.trim());
@@ -151,8 +174,38 @@ function envNumber(name: string, fallback: number, min: number, max: number): nu
     return value;
 }
 
+/** Read a trimmed string setting, honoring the pre-rename alias. */
+function envString(name: string): string | undefined {
+    const raw = readEnv(name)?.trim();
+    return raw ? raw : undefined;
+}
+
+/**
+ * Headers a hosting platform sets to the verified client address.
+ *
+ * These are safe to prefer over the forwarded chain only because the platform
+ * overwrites whatever the client sent. An operator who lists a header their
+ * platform does not set would be trusting client input, so the list is
+ * conservative and explicit.
+ */
+export const DEFAULT_CLIENT_IP_HEADERS = ['fly-client-ip', 'cf-connecting-ip', 'true-client-ip'];
+
+function parseHeaderList(raw: string | undefined, fallback: string[]): string[] {
+    if (raw === undefined || raw.trim() === '') return fallback;
+
+    const headers = raw
+        .split(',')
+        .map((header) => header.trim().toLowerCase())
+        .filter(Boolean);
+
+    if (headers.length === 0) {
+        throw new Error('Invalid DIFFSTUDY_CLIENT_IP_HEADERS: expected a comma-separated list of header names.');
+    }
+    return headers;
+}
+
 function envBool(name: string, fallback: boolean): boolean {
-    const raw = process.env[name]?.trim().toLowerCase();
+    const raw = readEnv(name)?.trim().toLowerCase();
     if (raw === undefined || raw === '') return fallback;
     if (['1', 'true', 'yes', 'on'].includes(raw)) return true;
     if (['0', 'false', 'no', 'off'].includes(raw)) return false;
@@ -209,7 +262,7 @@ function resolveHostedAi(): Pick<HostedConfig, 'ai' | 'aiDisabledReason'> {
         return { aiDisabledReason: error instanceof Error ? error.message : 'could not load LLM config' };
     }
 
-    const provider = (process.env.DIFFSTUDY_HOSTED_PROVIDER?.trim() || config.provider) as LLMProvider;
+    const provider = (envString('DIFFSTUDY_HOSTED_PROVIDER') || config.provider) as LLMProvider;
 
     if (!HOSTED_ALLOWED_PROVIDERS.has(provider)) {
         return {
@@ -231,14 +284,14 @@ function resolveHostedAi(): Pick<HostedConfig, 'ai' | 'aiDisabledReason'> {
         return { aiDisabledReason: `${keyEnv} is not set` };
     }
 
-    const model = process.env.DIFFSTUDY_HOSTED_MODEL?.trim() || defaultHostedModel(provider);
+    const model = envString('DIFFSTUDY_HOSTED_MODEL') || defaultHostedModel(provider);
 
     // The base URL must follow the provider chosen *here*, not the one
     // `loadConfig()` auto-detected: carrying the detected provider's URL over
     // would leave a local provider with no endpoint, and the OpenAI-compatible
     // client would then quietly fall back to api.openai.com and send prompts to
     // a vendor the operator never configured.
-    const baseUrl = process.env.DIFFSTUDY_BASE_URL?.trim() || providerDefaultBaseUrl(provider);
+    const baseUrl = envString('DIFFSTUDY_BASE_URL') || providerDefaultBaseUrl(provider);
 
     if (isLocalProvider(provider) && !baseUrl) {
         return { aiDisabledReason: `no base URL for local provider "${provider}"` };
@@ -278,14 +331,14 @@ function defaultHostedModel(provider: LLMProvider): string {
 
 export function loadHostedConfig(): HostedConfig {
     const isProduction = (process.env.NODE_ENV || '').toLowerCase() === 'production';
-    const publicHost = process.env.DIFFSTUDY_PUBLIC_HOST?.trim() || 'localhost:8080';
-    const scheme = process.env.DIFFSTUDY_PUBLIC_SCHEME?.trim().toLowerCase();
+    const publicHost = envString('DIFFSTUDY_PUBLIC_HOST') || 'localhost:8080';
+    const scheme = envString('DIFFSTUDY_PUBLIC_SCHEME')?.toLowerCase();
 
     if (scheme && scheme !== 'http' && scheme !== 'https') {
         throw new Error(`Invalid DIFFSTUDY_PUBLIC_SCHEME: expected http or https, got "${scheme}".`);
     }
 
-    const logLevel = (process.env.DIFFSTUDY_LOG_LEVEL?.trim().toLowerCase() || 'info');
+    const logLevel = (envString('DIFFSTUDY_LOG_LEVEL')?.toLowerCase() || 'info');
     if (!['debug', 'info', 'warn', 'error'].includes(logLevel)) {
         throw new Error(`Invalid DIFFSTUDY_LOG_LEVEL: got "${logLevel}".`);
     }
@@ -294,9 +347,18 @@ export function loadHostedConfig(): HostedConfig {
         publicHost,
         publicScheme: (scheme as 'http' | 'https') || (isProduction ? 'https' : 'http'),
         port: envInt('PORT', 8080, 1, 65535),
-        bindHost: process.env.DIFFSTUDY_BIND_HOST?.trim() || '0.0.0.0',
+        bindHost: envString('DIFFSTUDY_BIND_HOST') || '0.0.0.0',
         isProduction,
-        trustProxy: envBool('DIFFSTUDY_TRUST_PROXY', isProduction),
+        // Deliberately not derived from NODE_ENV. A production build is not
+        // evidence that a proxy is in front of this server, and trusting the
+        // forwarded chain without one lets any client mint identities and walk
+        // straight through the HTTP, AI, and concurrency limits.
+        trustProxy: envBool('DIFFSTUDY_TRUST_PROXY', false),
+        clientIpHeaders: parseHeaderList(
+            envString('DIFFSTUDY_CLIENT_IP_HEADERS'),
+            DEFAULT_CLIENT_IP_HEADERS,
+        ),
+        trustedProxyHops: envInt('DIFFSTUDY_TRUSTED_PROXY_HOPS', 1, 1, 16),
         githubToken: process.env.GITHUB_TOKEN?.trim() || undefined,
         ...resolveHostedAi(),
         limits: loadHostedLimits(),

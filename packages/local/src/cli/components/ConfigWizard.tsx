@@ -7,12 +7,16 @@ import {
     getCLIAuthCommand,
     getCLIAuthHint,
     getCLIAuthStatusCommand,
+    configFilePaths,
+    migrateLegacyConfigFile,
+    needsConfigMigration,
+    LEGACY_CONFIG_FILE_NAME,
+    CONFIG_FILE_NAME,
     LLMProvider,
 } from '@diffstudy/shared/config';
 import { spawn } from 'child_process';
 import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'fs';
 import { join } from 'path';
-import { homedir } from 'os';
 
 interface ProviderInfo {
     id: LLMProvider;
@@ -147,11 +151,14 @@ async function isLocalProviderRunning(provider: ProviderInfo): Promise<boolean> 
     return false;
 }
 
-type Screen = 'main' | 'select' | 'api-setup' | 'cli-auth' | 'model-select' | 'status' | 'success';
+type Screen = 'main' | 'select' | 'api-setup' | 'cli-auth' | 'model-select' | 'status' | 'success' | 'migrate';
 
 export function ConfigWizard() {
     const { exit } = useApp();
-    const [screen, setScreen] = useState<Screen>('main');
+    // A user upgrading from DiffLearn is asked before anything is written, so the
+    // wizard never silently starts from an empty config while their old settings
+    // sit next to it.
+    const [screen, setScreen] = useState<Screen>(() => (needsConfigMigration() ? 'migrate' : 'main'));
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [providers, setProviders] = useState<ProviderInfo[]>(PROVIDERS);
     const [currentProvider, setCurrentProvider] = useState<ProviderInfo | null>(null);
@@ -218,7 +225,19 @@ export function ConfigWizard() {
             return;
         }
 
-        if (screen === 'main') {
+        if (screen === 'migrate') {
+            if (input === 'y' || input === 'Y' || key.return) {
+                const result = migrateLegacyConfigFile();
+                setMessage(result.migrated
+                    ? `✅ Copied ~/${LEGACY_CONFIG_FILE_NAME} to ~/${CONFIG_FILE_NAME} (the original was left in place).`
+                    : `⚠️ Could not copy ~/${LEGACY_CONFIG_FILE_NAME}. Your old settings are still read as a fallback.`);
+            } else if (input === 'n' || input === 'N') {
+                setMessage(`Keeping ~/${LEGACY_CONFIG_FILE_NAME}. It is still read as a fallback for now.`);
+            } else {
+                return;
+            }
+            setScreen('main');
+        } else if (screen === 'main') {
             if (input === '1' || input === 's') {
                 setScreen('status');
             } else if (input === '2' || input === 'c') {
@@ -300,7 +319,7 @@ export function ConfigWizard() {
 
     function saveApiKey(provider: ProviderInfo, key: string) {
         const envFile = join(process.cwd(), '.env');
-        const globalEnvFile = join(homedir(), '.diffstudy');
+        const globalEnvFile = configFilePaths().file;
 
         const envLine = `${provider.envKey}=${key}`;
         const providerLine = `DIFFSTUDY_LLM_PROVIDER=${provider.id}`;
@@ -329,7 +348,7 @@ export function ConfigWizard() {
     }
 
     function saveLocalProvider(provider: ProviderInfo, model: string) {
-        const globalEnvFile = join(homedir(), '.diffstudy');
+        const globalEnvFile = configFilePaths().file;
 
         try {
             let content = '';
@@ -390,7 +409,7 @@ export function ConfigWizard() {
         if (!provider.authCommand) return;
 
         // Save provider preference
-        const globalEnvFile = join(homedir(), '.diffstudy');
+        const globalEnvFile = configFilePaths().file;
         try {
             let content = '';
             if (existsSync(globalEnvFile)) {
@@ -435,6 +454,25 @@ export function ConfigWizard() {
                 process.exit(0);
             })();
         });
+    }
+
+    // Rendered ahead of the loading state so the prompt cannot be dismissed by a
+    // keypress aimed at a screen the user never saw.
+    if (screen === 'migrate') {
+        return (
+            <Box flexDirection="column" padding={1}>
+                <Box marginBottom={1}>
+                    <Text bold color="cyan">📦 DiffLearn settings found</Text>
+                </Box>
+
+                <Text>DiffStudy now reads <Text bold>~/{CONFIG_FILE_NAME}</Text>, but only <Text bold>~/{LEGACY_CONFIG_FILE_NAME}</Text> exists.</Text>
+                <Text dimColor>Copying keeps your provider, model, and keys. The original file is left untouched.</Text>
+
+                <Box marginTop={1}>
+                    <Text>Copy it now? <Text bold>[Y/n]</Text></Text>
+                </Box>
+            </Box>
+        );
     }
 
     if (isLoading) {

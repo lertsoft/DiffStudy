@@ -4,6 +4,7 @@ import { createMCPHandlers } from './server';
 import { getGitExtractor, resolveAllowedRepoDir } from '@diffstudy/shared/git';
 import { VERSION } from '@diffstudy/shared/version';
 import { defaultAllowedOrigins, isOriginAllowed, parsePort, resolveBindHost } from '@diffstudy/shared/net';
+import { readEnv } from '@diffstudy/shared/env';
 
 /**
  * DiffStudy MCP over stateless Streamable HTTP, following the 2026-07-28 spec
@@ -253,7 +254,7 @@ async function dispatch(
 
                 try {
                     const result = await handlers.callTool(name, params.arguments);
-                    return ok(result as unknown as Record<string, unknown>);
+                    return ok(result);
                 } catch (error) {
                     // Tool failures are reported in the result so the model can
                     // see and react to them, not as protocol-level errors.
@@ -425,6 +426,6 @@ export async function startMCPHttpServer(port: number = 3333, options: MCPHttpOp
 
 if (import.meta.main) {
     startMCPHttpServer(parsePort(process.env.PORT, 3333), {
-        defaultRepo: process.env.DIFFSTUDY_REPO,
+        defaultRepo: readEnv('DIFFSTUDY_REPO'),
     }).catch(console.error);
 }

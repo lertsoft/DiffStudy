@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import { GitHubClient, type CommitSummary, type PullSummary } from '../src/github';
-import { MemoryCache } from '../src/cache';
+import { MemoryCache, PUBLIC_SCOPE } from '../src/cache';
 import { DEFAULT_CACHE_TTLS } from '../src/config';
 import { HostedError } from '../src/errors';
 
@@ -532,5 +532,76 @@ describe('cache identity for diffs', () => {
         const { impl, calls } = stubFetch([{ body: SIMPLE_DIFF }]);
         await makeClient(impl).getCompareDiff('owner', 'repo', 1, SHA_BASE, SHA_HEAD, '...');
         expect(calls[0].url).toBe(`https://api.github.com/repos/owner/repo/compare/${SHA_BASE}...${SHA_HEAD}`);
+    });
+});
+
+/**
+ * A fork's commits are not reachable by SHA through the base repository, so a
+ * cross-fork comparison has to keep the `owner:ref` form GitHub understands.
+ * Substituting the resolved SHA turns a working comparison into a 404.
+ */
+describe('cross-fork comparisons', () => {
+    test('qualified refs are sent to GitHub verbatim', async () => {
+        const { impl, calls } = stubFetch([{ body: SIMPLE_DIFF }]);
+
+        await makeClient(impl).getCompareDiff(
+            'owner',
+            'repo',
+            1,
+            SHA_BASE,
+            SHA_HEAD,
+            '...',
+            PUBLIC_SCOPE,
+            { base: 'main', head: 'contributor:feature' },
+        );
+
+        expect(calls[0].url).toBe(
+            'https://api.github.com/repos/owner/repo/compare/main...contributor:feature',
+        );
+    });
+
+    test('slashes in a fork ref survive, but the owner separator is preserved', async () => {
+        const { impl, calls } = stubFetch([{ body: SIMPLE_DIFF }]);
+
+        await makeClient(impl).getCompareDiff(
+            'owner',
+            'repo',
+            1,
+            SHA_BASE,
+            SHA_HEAD,
+            '...',
+            PUBLIC_SCOPE,
+            { base: 'release/v1', head: 'contributor:feature/new thing' },
+        );
+
+        expect(calls[0].url).toBe(
+            'https://api.github.com/repos/owner/repo/compare/release/v1...contributor:feature/new%20thing',
+        );
+    });
+
+    /**
+     * The URL carries mutable refs, so the cache has to key on the resolved SHA
+     * pair or a new push on the fork would serve the previous diff.
+     */
+    test('the cache still keys on the resolved sha pair', async () => {
+        const updatedDiff = SIMPLE_DIFF.replace('also added', 'pushed again');
+        const { impl, calls } = stubFetch([{ body: SIMPLE_DIFF }, { body: updatedDiff }]);
+        const client = makeClient(impl);
+        const refs = { base: 'main', head: 'contributor:feature' };
+
+        const first = await client.getCompareDiff(
+            'owner', 'repo', 1, SHA_BASE, SHA_HEAD, '...', PUBLIC_SCOPE, refs,
+        );
+        const repeat = await client.getCompareDiff(
+            'owner', 'repo', 1, SHA_BASE, SHA_HEAD, '...', PUBLIC_SCOPE, refs,
+        );
+        expect(calls).toHaveLength(1);
+        expect(repeat.files[0].hunks[0].lines).toEqual(first.files[0].hunks[0].lines);
+
+        const afterPush = await client.getCompareDiff(
+            'owner', 'repo', 1, SHA_BASE, 'd'.repeat(40), '...', PUBLIC_SCOPE, refs,
+        );
+        expect(calls).toHaveLength(2);
+        expect(afterPush.files[0].hunks[0].lines).not.toEqual(first.files[0].hunks[0].lines);
     });
 });

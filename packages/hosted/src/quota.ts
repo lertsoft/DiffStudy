@@ -229,29 +229,60 @@ export class SpendTracker {
     }
 }
 
+export interface ClientIdentityOptions {
+    /** Whether forwarded headers may be consulted at all. */
+    trustProxy: boolean;
+    /** Platform headers holding a verified client address, tried in order. */
+    clientIpHeaders?: string[];
+    /** Number of trusted proxies in front of this server. */
+    trustedProxyHops?: number;
+}
+
 /**
  * Derive a client identity for metering.
  *
- * `X-Forwarded-For` is only consulted when the operator has declared that the
- * server sits behind a trusted proxy; otherwise any client could set the header
- * and mint unlimited identities. The left-most entry is the original client as
- * appended by the trusted proxy chain.
+ * Forwarded headers are only consulted when the operator has declared that the
+ * server sits behind a trusted proxy; otherwise any client could set them and
+ * mint unlimited identities.
+ *
+ * Even then, the left-most `X-Forwarded-For` entry is *not* used. A proxy that
+ * preserves the inbound header and appends to it leaves attacker-controlled
+ * values on the left, so a rotating forgery would defeat every per-client limit
+ * at once. The chain is read from the right instead: with `trustedProxyHops`
+ * proxies in front, each appending the address it saw, the real client sits
+ * exactly that many entries from the end.
  */
 export function clientKey(
     headers: Headers,
     directIp: string | undefined,
-    trustProxy: boolean,
+    options: ClientIdentityOptions,
 ): string {
-    if (trustProxy) {
-        const forwarded = headers.get('x-forwarded-for');
-        if (forwarded) {
-            const first = forwarded.split(',')[0]?.trim();
-            if (first) return normalizeIp(first);
-        }
-        const real = headers.get('fly-client-ip') ?? headers.get('x-real-ip');
-        if (real) return normalizeIp(real.trim());
+    const fallback = directIp ? normalizeIp(directIp) : 'unknown';
+    if (!options.trustProxy) return fallback;
+
+    // A platform header is authoritative because the platform overwrites it,
+    // which is what makes it preferable to reasoning about chain length.
+    for (const header of options.clientIpHeaders ?? []) {
+        const value = headers.get(header)?.trim();
+        if (!value) continue;
+        // A comma means something appended to it, so it is not the single
+        // verified value this header is supposed to carry.
+        if (value.includes(',')) continue;
+        return normalizeIp(value);
     }
-    return directIp ? normalizeIp(directIp) : 'unknown';
+
+    const forwarded = headers.get('x-forwarded-for');
+    if (forwarded) {
+        const entries = forwarded
+            .split(',')
+            .map((entry) => entry.trim())
+            .filter(Boolean);
+        const hops = Math.max(1, options.trustedProxyHops ?? 1);
+        const index = entries.length - hops;
+        if (index >= 0 && entries[index]) return normalizeIp(entries[index]);
+    }
+
+    return fallback;
 }
 
 function normalizeIp(value: string): string {

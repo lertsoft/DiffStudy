@@ -30,6 +30,9 @@ export interface Highlights {
 
 const MAX_SIGNAL_LINES = 200;
 
+// Compared against a lower-cased basename, so every entry is lower-cased too.
+// Mixed-case manifests (`Cargo.toml`, `Gemfile`) would otherwise never match and
+// would be scored as ordinary source files.
 const LOCKFILE_NAMES = new Set([
     'package-lock.json',
     'yarn.lock',
@@ -37,10 +40,21 @@ const LOCKFILE_NAMES = new Set([
     'bun.lock',
     'bun.lockb',
     'go.sum',
-    'Cargo.lock',
-    'Gemfile.lock',
+    'cargo.lock',
+    'gemfile.lock',
     'poetry.lock',
     'composer.lock',
+]);
+
+const MANIFEST_NAMES = new Set([
+    'package.json',
+    'go.mod',
+    'cargo.toml',
+    'pyproject.toml',
+    'requirements.txt',
+    'gemfile',
+    'build.gradle',
+    'pom.xml',
 ]);
 
 const GENERATED_DIRS = ['dist/', 'build/', 'vendor/', 'node_modules/', '__generated__/'];
@@ -88,7 +102,7 @@ function classifyPath(path: string): FileCategory {
     if (DOCS_EXTENSIONS.some((ext) => lower.endsWith(ext))) return 'docs';
     if (CI_PATHS.some((ci) => lower.includes(ci.toLowerCase()))) return 'ci';
     if (lower.includes('migration') || lower.endsWith('.sql')) return 'source';
-    if (['package.json', 'go.mod', 'Cargo.toml', 'pyproject.toml', 'requirements.txt', 'Gemfile'].includes(basename)) return 'config';
+    if (MANIFEST_NAMES.has(basename)) return 'config';
     if (basename.endsWith('.json') || basename.endsWith('.yaml') || basename.endsWith('.yml') || basename.endsWith('.toml')) return 'config';
 
     return 'source';

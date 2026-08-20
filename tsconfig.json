@@ -5,7 +5,8 @@
     },
     "include": [
         "packages/*/src/**/*",
-        "packages/*/tests/**/*"
+        "packages/*/tests/**/*",
+        "scripts/**/*.ts"
     ],
     "exclude": [
         "node_modules",

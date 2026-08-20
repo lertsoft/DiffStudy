@@ -7,7 +7,7 @@ import {
     formatHighlightsAnswer,
 } from '../src/ai';
 import { MemoryCache } from '../src/cache';
-import { DEFAULT_CACHE_TTLS, DEFAULT_LIMITS, type HostedConfig, type HostedLimits } from '../src/config';
+import { DEFAULT_CACHE_TTLS, DEFAULT_CLIENT_IP_HEADERS, DEFAULT_LIMITS, type HostedConfig, type HostedLimits } from '../src/config';
 import { HostedError } from '../src/errors';
 import { Metrics, createLogger } from '../src/telemetry';
 import type { ParsedDiff } from '@diffstudy/shared/git/parser';
@@ -41,6 +41,8 @@ function makeConfig(limits: Partial<HostedLimits> = {}, aiEnabled = true): Hoste
         bindHost: '127.0.0.1',
         isProduction: false,
         trustProxy: false,
+        clientIpHeaders: DEFAULT_CLIENT_IP_HEADERS,
+        trustedProxyHops: 1,
         limits: { ...DEFAULT_LIMITS, ...limits },
         cacheTtls: DEFAULT_CACHE_TTLS,
         metricsEnabled: false,
@@ -546,6 +548,171 @@ describe('AiService', () => {
 
         expect(service.enabled).toBe(false);
         await expect(service.run(baseRequest)).rejects.toMatchObject({ code: 'ai_unavailable' });
+    });
+});
+
+/**
+ * A visitor who closes the tab should stop costing tokens. But identical
+ * requests share one model call, so cancellation has to be counted: aborting on
+ * the first disconnect would fail everyone else waiting on the same answer.
+ */
+describe('client disconnect', () => {
+    const baseRequest = {
+        action: 'explain' as const,
+        diffs: [makeFile('a.ts', 5)],
+        contentKey: 'repo:commit:abc',
+        clientKey: '1.2.3.4',
+    };
+
+    /**
+     * Attach a handler immediately so a rejection that lands while the test is
+     * still arranging aborts is not reported as unhandled.
+     */
+    function settled(promise: Promise<unknown>): Promise<unknown> {
+        return promise.then((value) => value, (error: unknown) => error);
+    }
+
+    /** A client that reports when the model call starts and holds it open. */
+    function hangingClient() {
+        const signals: AbortSignal[] = [];
+        const calls: ChatMessage[][] = [];
+        let announce!: () => void;
+        const started = new Promise<void>((resolve) => { announce = resolve; });
+        let settle!: (value: LLMResponse) => void;
+        const pending = new Promise<LLMResponse>((resolve) => { settle = resolve; });
+
+        const client: StubClient = {
+            calls,
+            chat: (messages, options) => {
+                calls.push(messages);
+                if (options?.signal) signals.push(options.signal);
+                announce();
+                return pending;
+            },
+        };
+
+        return { client, signals, started, resolve: (content: string) => settle({ content }) };
+    }
+
+    test('a request that is already gone never reaches the model', async () => {
+        const controller = new AbortController();
+        controller.abort();
+        const client = stubClient({ content: 'ok' });
+        const service = makeService(client, { aiRequestsPerDayPerIp: 3 });
+
+        await expect(service.run({ ...baseRequest, signal: controller.signal }))
+            .rejects.toMatchObject({ code: 'timeout' });
+
+        expect(client.calls).toHaveLength(0);
+        expect(service.quotaFor(baseRequest.clientKey).remaining).toBe(3);
+    });
+
+    test('disconnecting mid-call aborts the provider request', async () => {
+        const { client, signals, started } = hangingClient();
+        const service = makeService(client, { llmTimeoutMs: 60_000 });
+        const controller = new AbortController();
+
+        const outcome = settled(service.run({ ...baseRequest, signal: controller.signal }));
+        await started;
+        expect(signals[0].aborted).toBe(false);
+
+        controller.abort();
+        expect(signals[0].aborted).toBe(true);
+        expect(await outcome).toMatchObject({ code: 'timeout' });
+    });
+
+    test('an abandoned call does not consume the daily quota', async () => {
+        const { client, started } = hangingClient();
+        const service = makeService(client, { aiRequestsPerDayPerIp: 4, llmTimeoutMs: 60_000 });
+        const controller = new AbortController();
+
+        const outcome = settled(service.run({ ...baseRequest, signal: controller.signal }));
+        await started;
+        controller.abort();
+        expect(await outcome).toBeInstanceOf(HostedError);
+
+        expect(service.quotaFor(baseRequest.clientKey).remaining).toBe(4);
+    });
+
+    test('one visitor leaving does not cancel the answer another is waiting for', async () => {
+        const { client, signals, started, resolve } = hangingClient();
+        const service = makeService(client, { llmTimeoutMs: 60_000 });
+        const leaving = new AbortController();
+        const staying = new AbortController();
+
+        const first = settled(service.run({ ...baseRequest, signal: leaving.signal }));
+        await started;
+        const second = settled(service.run({ ...baseRequest, signal: staying.signal }));
+        await Promise.resolve();
+
+        leaving.abort();
+        expect(signals[0].aborted).toBe(false);
+
+        resolve('shared answer');
+        expect(await second).toMatchObject({ answer: 'shared answer' });
+        expect(await first).toMatchObject({ answer: 'shared answer' });
+        expect(client.calls).toHaveLength(1);
+    });
+
+    test('the call is abandoned once every waiting visitor has gone', async () => {
+        const { client, signals, started } = hangingClient();
+        const service = makeService(client, { llmTimeoutMs: 60_000 });
+        const first = new AbortController();
+        const second = new AbortController();
+
+        const firstOutcome = settled(service.run({ ...baseRequest, signal: first.signal }));
+        await started;
+        const secondOutcome = settled(service.run({ ...baseRequest, signal: second.signal }));
+        await Promise.resolve();
+
+        first.abort();
+        expect(signals[0].aborted).toBe(false);
+        second.abort();
+        expect(signals[0].aborted).toBe(true);
+
+        expect(await firstOutcome).toMatchObject({ code: 'timeout' });
+        expect(await secondOutcome).toBeInstanceOf(HostedError);
+    });
+
+    /**
+     * A request with no signal — an MCP call, or a client whose disconnect the
+     * runtime does not surface — can never depart, so the call must run to
+     * completion rather than being cancelled by the browser tab next to it.
+     */
+    test('a request without a signal keeps the shared call alive', async () => {
+        const { client, signals, started, resolve } = hangingClient();
+        const service = makeService(client, { llmTimeoutMs: 60_000 });
+        const controller = new AbortController();
+
+        const withSignal = settled(service.run({ ...baseRequest, signal: controller.signal }));
+        await started;
+        const withoutSignal = settled(service.run(baseRequest));
+        await Promise.resolve();
+
+        controller.abort();
+        expect(signals[0].aborted).toBe(false);
+
+        resolve('kept going');
+        expect(await withoutSignal).toMatchObject({ answer: 'kept going' });
+        expect(await withSignal).toMatchObject({ answer: 'kept going' });
+    });
+
+    test('a later request starts a fresh call after an abandoned one', async () => {
+        const { client, started } = hangingClient();
+        const service = makeService(client, { llmTimeoutMs: 60_000 });
+        const controller = new AbortController();
+
+        const abandoned = settled(service.run({ ...baseRequest, signal: controller.signal }));
+        await started;
+        controller.abort();
+        expect(await abandoned).toBeInstanceOf(HostedError);
+
+        const retryClient = stubClient({ content: 'second attempt' });
+        // A new service shares nothing but the request shape; the point is that the
+        // abandoned attempt left no cached answer behind to serve.
+        await expect(makeService(retryClient).run(baseRequest))
+            .resolves.toMatchObject({ answer: 'second attempt', cached: false });
+        expect(client.calls).toHaveLength(1);
     });
 });
 

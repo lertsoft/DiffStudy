@@ -8,6 +8,7 @@ import {
     isValidRepoName,
     isValidRef,
     isValidSha,
+    splitQualifiedRef,
 } from '../src/routes';
 
 describe('supported URL shapes', () => {
@@ -212,6 +213,53 @@ describe('compare spec parsing', () => {
 
     test('rejects more than one separator', () => {
         expect(parseCompareSpec('a...b...c')).toEqual({ error: 'ambiguous_compare' });
+    });
+
+    test('keeps the fork qualifier on a cross-fork spec', () => {
+        expect(parseCompareSpec('main...contributor:feature')).toEqual({
+            base: 'main',
+            head: 'contributor:feature',
+            separator: '...',
+        });
+    });
+});
+
+/**
+ * The owner qualifier decides which repository a ref is resolved against, so it
+ * has to survive parsing and be validated as an owner rather than as part of the
+ * branch name.
+ */
+describe('cross-fork ref qualifiers', () => {
+    test('splits an owner-qualified ref', () => {
+        expect(splitQualifiedRef('contributor:feature')).toEqual({
+            owner: 'contributor',
+            ref: 'feature',
+        });
+    });
+
+    test('a plain ref is not qualified, even with slashes', () => {
+        expect(splitQualifiedRef('main')).toBeNull();
+        expect(splitQualifiedRef('feature/thing')).toBeNull();
+    });
+
+    test('the branch part keeps its slashes', () => {
+        expect(splitQualifiedRef('contributor:feature/thing')).toEqual({
+            owner: 'contributor',
+            ref: 'feature/thing',
+        });
+        expect(isValidRef('contributor:feature/thing')).toBe(true);
+    });
+
+    test('an invalid owner rejects the whole ref', () => {
+        expect(isValidRef('bad owner:feature')).toBe(false);
+        expect(isValidRef('.hidden:feature')).toBe(false);
+        expect(isValidRef(':feature')).toBe(false);
+    });
+
+    test('an invalid branch rejects the whole ref', () => {
+        expect(isValidRef('contributor:')).toBe(false);
+        expect(isValidRef('contributor:-delete')).toBe(false);
+        expect(isValidRef('contributor:has..dots')).toBe(false);
     });
 });
 

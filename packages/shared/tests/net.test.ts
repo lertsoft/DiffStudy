@@ -1,12 +1,14 @@
-import { describe, test, expect, afterEach } from 'bun:test';
+import { describe, test, expect, afterEach, beforeEach } from 'bun:test';
 import {
     DEFAULT_BIND_HOST,
+    defaultAllowedOrigins,
     isLoopbackHostname,
     isOriginAllowed,
     parseAllowedOrigins,
     parsePort,
     resolveBindHost,
 } from '../src/net';
+import { resetLegacyEnvState, setLegacyNoticeSuppressed } from '../src/env';
 
 describe('parsePort', () => {
     test('falls back when no port is given', () => {
@@ -114,5 +116,56 @@ describe('resolveBindHost', () => {
         process.env.DIFFSTUDY_HOST = '0.0.0.0';
         expect(resolveBindHost()).toBe('0.0.0.0');
         expect(resolveBindHost('127.0.0.1')).toBe('127.0.0.1');
+    });
+});
+
+/**
+ * An upgrade must not silently narrow a deployment. Losing DIFFLEARN_HOST would
+ * pull a network-visible server back to loopback, and losing the origin
+ * allowlist would start rejecting browsers that previously worked.
+ */
+describe('deprecated DiffLearn server variables', () => {
+    const MANAGED = [
+        'DIFFSTUDY_HOST',
+        'DIFFLEARN_HOST',
+        'DIFFSTUDY_ALLOWED_ORIGINS',
+        'DIFFLEARN_ALLOWED_ORIGINS',
+    ];
+
+    beforeEach(() => {
+        for (const name of MANAGED) delete process.env[name];
+        resetLegacyEnvState();
+        setLegacyNoticeSuppressed(true);
+    });
+
+    afterEach(() => {
+        for (const name of MANAGED) delete process.env[name];
+        resetLegacyEnvState();
+    });
+
+    test('DIFFLEARN_HOST still widens the bind address', () => {
+        process.env.DIFFLEARN_HOST = '0.0.0.0';
+        expect(resolveBindHost()).toBe('0.0.0.0');
+    });
+
+    test('DIFFSTUDY_HOST wins when both are set', () => {
+        process.env.DIFFLEARN_HOST = '0.0.0.0';
+        process.env.DIFFSTUDY_HOST = '127.0.0.1';
+        expect(resolveBindHost()).toBe('127.0.0.1');
+    });
+
+    test('DIFFLEARN_ALLOWED_ORIGINS still allows its origins', () => {
+        process.env.DIFFLEARN_ALLOWED_ORIGINS = 'https://studio.example, https://other.example';
+        const allowed = defaultAllowedOrigins();
+
+        expect(allowed).toEqual(['https://studio.example', 'https://other.example']);
+        expect(isOriginAllowed('https://studio.example', allowed)).toBe(true);
+        expect(isOriginAllowed('https://attacker.example', allowed)).toBe(false);
+    });
+
+    test('DIFFSTUDY_ALLOWED_ORIGINS wins when both are set', () => {
+        process.env.DIFFLEARN_ALLOWED_ORIGINS = 'https://old.example';
+        process.env.DIFFSTUDY_ALLOWED_ORIGINS = 'https://new.example';
+        expect(defaultAllowedOrigins()).toEqual(['https://new.example']);
     });
 });

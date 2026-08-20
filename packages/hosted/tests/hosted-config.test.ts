@@ -7,7 +7,9 @@ import {
     publicOrigin,
     DEFAULT_LIMITS,
     DEFAULT_CACHE_TTLS,
+    DEFAULT_CLIENT_IP_HEADERS,
 } from '../src/config';
+import { resetLegacyEnvState, setLegacyNoticeSuppressed } from '@diffstudy/shared/env';
 
 /**
  * Every variable this module reads. Cleared before each test so one case cannot
@@ -21,6 +23,8 @@ const MANAGED_ENV = [
     'DIFFSTUDY_PUBLIC_SCHEME',
     'DIFFSTUDY_BIND_HOST',
     'DIFFSTUDY_TRUST_PROXY',
+    'DIFFSTUDY_CLIENT_IP_HEADERS',
+    'DIFFSTUDY_TRUSTED_PROXY_HOPS',
     'DIFFSTUDY_LOG_LEVEL',
     'DIFFSTUDY_METRICS_ENABLED',
     'DIFFSTUDY_AI_ENABLED',
@@ -186,13 +190,126 @@ describe('public origin', () => {
         }
     });
 
-    // Forwarded headers are only trustworthy behind a proxy that sets them.
-    test('proxy trust follows the deployment environment by default', () => {
+    // A production build is not evidence that a proxy is in front of the server,
+    // and trusting the forwarded chain without one hands out free identities.
+    test('proxy trust is off in production unless it is opted into', () => {
         process.env.NODE_ENV = 'production';
-        expect(loadHostedConfig().trustProxy).toBe(true);
-
-        delete process.env.NODE_ENV;
         expect(loadHostedConfig().trustProxy).toBe(false);
+
+        process.env.DIFFSTUDY_TRUST_PROXY = 'true';
+        expect(loadHostedConfig().trustProxy).toBe(true);
+    });
+
+    test('client ip headers default to verified platform headers', () => {
+        expect(loadHostedConfig().clientIpHeaders).toEqual(DEFAULT_CLIENT_IP_HEADERS);
+    });
+
+    test('client ip headers are overridable and normalized', () => {
+        process.env.DIFFSTUDY_CLIENT_IP_HEADERS = ' X-Real-IP , CF-Connecting-IP ';
+        expect(loadHostedConfig().clientIpHeaders).toEqual(['x-real-ip', 'cf-connecting-ip']);
+    });
+
+    test('trusted proxy hops default to one and are bounded', () => {
+        expect(loadHostedConfig().trustedProxyHops).toBe(1);
+
+        process.env.DIFFSTUDY_TRUSTED_PROXY_HOPS = '3';
+        expect(loadHostedConfig().trustedProxyHops).toBe(3);
+
+        process.env.DIFFSTUDY_TRUSTED_PROXY_HOPS = '0';
+        expect(() => loadHostedConfig()).toThrow(/DIFFSTUDY_TRUSTED_PROXY_HOPS/);
+    });
+});
+
+/**
+ * The whole hosted surface was configured with `DIFFLEARN_*` before the rename.
+ * Ignoring those names on upgrade would relax every guardrail an operator had
+ * tightened and re-enable AI spending they had switched off.
+ */
+describe('deprecated DiffLearn deployment variables', () => {
+    const LEGACY_ENV = [
+        'DIFFLEARN_PUBLIC_HOST',
+        'DIFFLEARN_PUBLIC_SCHEME',
+        'DIFFLEARN_LOG_LEVEL',
+        'DIFFLEARN_METRICS_ENABLED',
+        'DIFFLEARN_AI_ENABLED',
+        'DIFFLEARN_MAX_FILES',
+        'DIFFLEARN_RPM_PER_IP',
+        'DIFFLEARN_DAILY_AI_SPEND_USD',
+        'DIFFLEARN_CACHE_LISTING_MS',
+        'DIFFLEARN_TRUST_PROXY',
+    ];
+
+    beforeEach(() => {
+        for (const name of LEGACY_ENV) delete process.env[name];
+        setLegacyNoticeSuppressed(true);
+    });
+
+    afterAll(() => {
+        for (const name of LEGACY_ENV) delete process.env[name];
+        resetLegacyEnvState();
+    });
+
+    test('legacy limits still apply', () => {
+        process.env.DIFFLEARN_MAX_FILES = '42';
+        process.env.DIFFLEARN_RPM_PER_IP = '17';
+        process.env.DIFFLEARN_DAILY_AI_SPEND_USD = '2.5';
+
+        const limits = loadHostedLimits();
+        expect(limits.maxFiles).toBe(42);
+        expect(limits.requestsPerMinutePerIp).toBe(17);
+        expect(limits.dailyAiSpendUsd).toBe(2.5);
+    });
+
+    test('legacy cache TTLs still apply', () => {
+        process.env.DIFFLEARN_CACHE_LISTING_MS = '5000';
+        expect(loadHostedCacheTtls().listingMs).toBe(5_000);
+    });
+
+    // Re-enabling AI on upgrade would spend the operator's money without asking.
+    test('a legacy AI kill switch is still honored', () => {
+        process.env.DIFFLEARN_AI_ENABLED = 'false';
+        const config = loadHostedConfig();
+
+        expect(config.ai).toBeUndefined();
+        expect(config.aiDisabledReason).toBeTruthy();
+    });
+
+    test('legacy host, scheme, and log level still apply', () => {
+        process.env.DIFFLEARN_PUBLIC_HOST = 'legacy.example';
+        process.env.DIFFLEARN_PUBLIC_SCHEME = 'https';
+        process.env.DIFFLEARN_LOG_LEVEL = 'warn';
+
+        const config = loadHostedConfig();
+        expect(publicOrigin(config)).toBe('https://legacy.example');
+        expect(config.logLevel).toBe('warn');
+    });
+
+    test('a legacy boolean still applies', () => {
+        process.env.DIFFLEARN_METRICS_ENABLED = 'true';
+        process.env.DIFFLEARN_TRUST_PROXY = 'true';
+
+        const config = loadHostedConfig();
+        expect(config.metricsEnabled).toBe(true);
+        expect(config.trustProxy).toBe(true);
+    });
+
+    test('the current name wins over the legacy one', () => {
+        process.env.DIFFLEARN_MAX_FILES = '42';
+        process.env.DIFFSTUDY_MAX_FILES = '77';
+        expect(loadHostedLimits().maxFiles).toBe(77);
+    });
+
+    // An exported-but-empty variable is a common deploy accident.
+    test('an empty current value does not mask the legacy one', () => {
+        process.env.DIFFSTUDY_MAX_FILES = '';
+        process.env.DIFFLEARN_MAX_FILES = '42';
+        expect(loadHostedLimits().maxFiles).toBe(42);
+    });
+
+    // Validation must not be bypassed just because the value came from the alias.
+    test('an invalid legacy value still fails loudly', () => {
+        process.env.DIFFLEARN_MAX_FILES = 'lots';
+        expect(() => loadHostedLimits()).toThrow('DIFFSTUDY_MAX_FILES');
     });
 });
 

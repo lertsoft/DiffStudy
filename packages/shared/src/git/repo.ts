@@ -1,16 +1,18 @@
 import { existsSync, realpathSync, statSync } from 'fs';
 import { resolve, isAbsolute, relative, delimiter, join, dirname } from 'path';
+import { readEnv } from '../env';
 import { GitExtractor } from './extractor';
 
 /**
  * Resolve a repository directory from an explicit path, the DIFFSTUDY_REPO
- * environment variable, or the current working directory (in that order).
+ * environment variable (or its deprecated DIFFLEARN_REPO alias), or the current
+ * working directory (in that order).
  *
  * This is what makes DiffStudy seamless across many downloaded repos: point it
  * at any local clone without having to `cd` into it first.
  */
 export function resolveRepoDir(input?: string): string {
-    const candidate = (input && input.trim()) || process.env.DIFFSTUDY_REPO || process.cwd();
+    const candidate = (input && input.trim()) || readEnv('DIFFSTUDY_REPO') || process.cwd();
     const abs = isAbsolute(candidate) ? candidate : resolve(process.cwd(), candidate);
 
     if (!existsSync(abs)) {
@@ -68,7 +70,7 @@ export function resolveAllowedRepoDir(
     const defaultDir = realpathSync(resolveRepoDir(defaultRepo));
     const candidate = realpathSync(resolveRepoDir(input ?? defaultDir));
     const configuredRoots = allowedRoots
-        ?? (process.env.DIFFSTUDY_ALLOWED_REPO_ROOTS || '')
+        ?? (readEnv('DIFFSTUDY_ALLOWED_REPO_ROOTS') || '')
             .split(delimiter)
             .map((root) => root.trim())
             .filter(Boolean);

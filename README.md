@@ -50,9 +50,12 @@ bun install
 # Run directly
 bun run dev
 
-# Or install globally
+# Or expose the `diffstudy` command globally (run from the repository root)
 bun link
 ```
+
+Verify a manual install with `bun run smoke:install`, which links the repository
+in a throwaway directory and runs `diffstudy --version`.
 
 ### Development
 
@@ -218,9 +221,11 @@ fly secrets set GITHUB_TOKEN=ghp_... OPENAI_API_KEY=sk-...
 fly deploy
 ```
 
-Set `NODE_ENV=production`, which turns on HSTS and trusts the proxy's forwarded
-client address for rate limiting. Set `DIFFSTUDY_PUBLIC_HOST` to your real
-domain so canonical URLs and the CORS origin match what visitors use.
+Set `NODE_ENV=production`, which turns on HSTS. Set `DIFFSTUDY_PUBLIC_HOST` to
+your real domain so canonical URLs and the CORS origin match what visitors use.
+Behind Fly or Render, also set `DIFFSTUDY_TRUST_PROXY=true` so per-client limits
+key on the visitor rather than the proxy; see
+[Client identity](#configuration) for the hop count.
 
 ### Configuration
 
@@ -234,10 +239,22 @@ quietly ignored.
 | `DIFFSTUDY_BIND_HOST` | `0.0.0.0` | Bind address. Containers need all interfaces. |
 | `DIFFSTUDY_PUBLIC_HOST` | `localhost:8080` | Public host used for canonical URLs and same-origin checks. |
 | `DIFFSTUDY_PUBLIC_SCHEME` | `https` in production | Scheme for canonical URLs. |
-| `DIFFSTUDY_TRUST_PROXY` | on in production | Trust `x-forwarded-for` for client identity. Only enable behind a proxy that sets it. |
+| `DIFFSTUDY_TRUST_PROXY` | `false` | Trust forwarded client-address headers. Enable **only** when every request arrives through your proxy. |
+| `DIFFSTUDY_CLIENT_IP_HEADERS` | `fly-client-ip,cf-connecting-ip,true-client-ip` | Platform headers holding a verified client address, tried before the forwarded chain. |
+| `DIFFSTUDY_TRUSTED_PROXY_HOPS` | `1` | Number of proxies in front of the server. `x-forwarded-for` is read this many entries from the right. |
 | `GITHUB_TOKEN` | — | GitHub token. Without one you get 60 requests/hour, which is unusable in public. |
 | `DIFFSTUDY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. |
 | `DIFFSTUDY_METRICS_ENABLED` | `false` | Serve counters and timings at `/metrics`. |
+
+**Client identity.** Rate, AI-quota, and concurrency limits are all keyed on the
+client address, so getting this wrong makes every one of them bypassable. With
+`DIFFSTUDY_TRUST_PROXY=false` (the default) the socket address is used. When you
+enable it, a verified platform header is preferred, and `x-forwarded-for` is read
+from the *right* using `DIFFSTUDY_TRUSTED_PROXY_HOPS` — never the left-most
+entry, which a client can forge when a proxy appends to the inbound header. Set
+the hop count to the number of proxies you actually run: too high and the server
+safely falls back to the socket address, too low and a forged entry can be read
+as the client.
 
 Limits, all overridable:
 
@@ -434,6 +451,23 @@ Environment variables override the config file.
 
 > **Note:** DiffStudy works without an API key! When no LLM is configured, it outputs formatted prompts you can use with any AI tool.
 
+### Upgrading from DiffLearn
+
+DiffStudy was previously called DiffLearn. Nothing needs to change immediately:
+
+- `~/.difflearn` is still read when a setting is missing from `~/.diffstudy`.
+- Every `DIFFSTUDY_*` variable falls back to its `DIFFLEARN_*` name — including
+  the server variables `DIFFLEARN_HOST`, `DIFFLEARN_ALLOWED_ORIGINS`,
+  `DIFFLEARN_REPO`, and `DIFFLEARN_ALLOWED_REPO_ROOTS`, and every hosted-mode
+  setting in the tables below (`DIFFLEARN_AI_ENABLED`, `DIFFLEARN_MAX_FILES`,
+  `DIFFLEARN_DAILY_AI_SPEND_USD`, and the rest).
+- The new name always wins when both are set, and one deprecation notice is
+  printed per run. An empty value counts as unset, so `DIFFSTUDY_MAX_FILES=`
+  does not mask a still-configured `DIFFLEARN_MAX_FILES`.
+
+Run `diffstudy config` to copy `~/.difflearn` to `~/.diffstudy`; the original is
+left untouched. The legacy names will stop working in a future release.
+
 ## MCP Integration
 
 DiffStudy ships two MCP transports:
@@ -443,14 +477,28 @@ DiffStudy ships two MCP transports:
 
 ### Cursor / Claude Code (stdio)
 
-Add to your MCP configuration:
+If you installed DiffStudy (one-line installer or `bun link`), point your MCP
+configuration at the command so it does not depend on the repository layout:
+
+```json
+{
+  "mcpServers": {
+    "diffstudy": {
+      "command": "diffstudy",
+      "args": ["serve", "--mcp"]
+    }
+  }
+}
+```
+
+Running from a clone instead:
 
 ```json
 {
   "mcpServers": {
     "diffstudy": {
       "command": "bun",
-      "args": ["run", "/path/to/DiffStudy/src/mcp/server.ts"]
+      "args": ["run", "/path/to/DiffStudy/packages/local/src/mcp/server.ts"]
     }
   }
 }
@@ -531,28 +579,50 @@ POST /summary                       # Quick summary (supports commit/staged/comp
 
 ## Architecture
 
+Three workspace packages. `shared` has no dependency on the other two, and
+`local` and `hosted` never import from each other — the isolation is what keeps
+working-tree access and branch switching out of the public service.
+
 ```
-src/
-├── cli/
-│   ├── index.tsx         # CLI entry point
-│   └── components/
-│       ├── App.tsx       # Main app component
-│       ├── DiffViewer.tsx # Interactive diff viewer
-│       └── ChatPanel.tsx  # Q&A chat panel
-├── git/
-│   ├── extractor.ts      # Git operations
-│   ├── parser.ts         # Diff parsing
-│   ├── formatter.ts      # Output formatting
-│   └── repo.ts           # Multi-repo path resolution + cached extractors
-├── llm/
-│   ├── client.ts         # LLM providers
-│   └── prompts.ts        # Prompt templates
-├── mcp/
-│   ├── server.ts         # MCP server (stdio, official SDK)
-│   └── http.ts           # Stateless Streamable-HTTP MCP server (spec 2026-07-28)
-└── api/
-    └── server.ts         # REST API
+packages/
+├── shared/src/               # @diffstudy/shared — no runtime entrypoint
+│   ├── config.ts             # Provider/model resolution, ~/.diffstudy loading
+│   ├── env.ts                # DIFFSTUDY_* reads with DIFFLEARN_* fallback
+│   ├── net.ts                # Bind host, origin allowlist, port parsing
+│   ├── version.ts            # Single source of the version string
+│   ├── git/
+│   │   ├── extractor.ts      # Git operations
+│   │   ├── parser.ts         # Diff parsing
+│   │   ├── formatter.ts      # Output formatting
+│   │   └── repo.ts           # Multi-repo path resolution + cached extractors
+│   └── llm/
+│       ├── client.ts         # LLM providers
+│       └── prompts.ts        # Prompt templates
+│
+├── local/src/                # @diffstudy/local — your machine
+│   ├── cli/index.tsx         # ENTRYPOINT: the `diffstudy` command
+│   ├── cli/components/       # Ink TUI (dashboard, diff viewer, chat, wizard)
+│   ├── api/server.ts         # ENTRYPOINT: REST API + web UI (loopback)
+│   ├── mcp/server.ts         # ENTRYPOINT: MCP over stdio (official SDK)
+│   ├── mcp/http.ts           # ENTRYPOINT: stateless Streamable-HTTP MCP
+│   ├── update.ts             # GitHub release check
+│   └── web/                  # Local web UI assets
+│
+└── hosted/src/               # @diffstudy/hosted — public web service
+    ├── index.ts              # ENTRYPOINT: starts the hosted server
+    ├── server.ts             # Routes, middleware, SPA shell
+    ├── routes.ts             # URL parsing and ref/owner validation
+    ├── github.ts             # Bounded GitHub REST client
+    ├── ai.ts                 # Pinned-model AI with caching and budgets
+    ├── quota.ts              # Rate, concurrency, spend, client identity
+    ├── highlights.ts         # Deterministic file ranking
+    ├── neighbors.ts          # Prev/next navigation
+    ├── cache.ts              # TTL cache with scoped keys
+    └── web/                  # Hosted client (no innerHTML, CSP-strict)
 ```
+
+The Go port lives in [`go-source/`](go-source) and mirrors the local CLI, API,
+and MCP surface.
 
 ## License
 

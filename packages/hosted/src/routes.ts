@@ -116,6 +116,19 @@ export function isValidSha(value: string): boolean {
 }
 
 /**
+ * Split a cross-fork compare ref (`owner:branch`) into its parts, or return
+ * `null` for a plain ref.
+ *
+ * Callers use this to decide which repository a ref should be resolved against:
+ * a contributor's branch usually exists only in their fork.
+ */
+export function splitQualifiedRef(value: string): { owner: string; ref: string } | null {
+    const colon = value.indexOf(':');
+    if (colon === -1) return null;
+    return { owner: value.slice(0, colon), ref: value.slice(colon + 1) };
+}
+
+/**
  * Validate a git ref the way `git check-ref-format` does, plus two extra rules
  * that matter for a hosted service: no leading `-` (which git would read as an
  * option) and a length cap.
@@ -127,11 +140,10 @@ export function isValidRef(value: string): boolean {
     if (!value || value.length > MAX_REF_LENGTH) return false;
 
     let ref = value;
-    const colon = value.indexOf(':');
-    if (colon !== -1) {
-        const owner = value.slice(0, colon);
-        ref = value.slice(colon + 1);
-        if (!isValidOwner(owner)) return false;
+    const qualified = splitQualifiedRef(value);
+    if (qualified) {
+        ref = qualified.ref;
+        if (!isValidOwner(qualified.owner)) return false;
         // Only one `owner:` qualifier is meaningful.
         if (ref.includes(':')) return false;
     }

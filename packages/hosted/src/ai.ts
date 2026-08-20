@@ -44,14 +44,6 @@ export interface DiffBudget {
     bytes: number;
 }
 
-/**
- * Trim a diff down to a byte budget.
- *
- * Files are considered in their original order so the result still reads like
- * the change under review, but no single file may claim more than a quarter of
- * the budget: otherwise one generated lockfile crowds out every file a reviewer
- * actually cares about.
- */
 export interface SelectDiffOptions {
     /** Reorder files before budgeting; indices refer to the original array. */
     order?: number[];
@@ -246,6 +238,51 @@ export interface AiServiceOptions {
     now?: () => number;
 }
 
+/**
+ * One model call, shared by every request asking the same question.
+ *
+ * Cancellation has to be reference-counted rather than taken from whichever
+ * request happened to start the call. Aborting on the first disconnect would
+ * fail the other visitors who joined the same in-flight answer, so the provider
+ * call is only aborted once *every* participant has gone away.
+ */
+class SharedRun {
+    private readonly controller = new AbortController();
+    private participants = 0;
+    /** Participants that carry a signal, and so are able to leave. */
+    private abortable = 0;
+    private departed = 0;
+
+    get signal(): AbortSignal {
+        return this.controller.signal;
+    }
+
+    /**
+     * Attach a request to this run. Returns false when the run has already been
+     * abandoned, in which case the caller should start a fresh one.
+     */
+    join(signal?: AbortSignal): boolean {
+        if (this.controller.signal.aborted) return false;
+
+        this.participants++;
+        if (!signal) return true;
+
+        this.abortable++;
+        if (signal.aborted) this.depart();
+        else signal.addEventListener('abort', () => this.depart(), { once: true });
+        return true;
+    }
+
+    private depart(): void {
+        this.departed++;
+        // A participant without a signal can never leave, so a run with one is
+        // always carried to completion.
+        if (this.abortable === this.participants && this.departed === this.participants) {
+            this.controller.abort();
+        }
+    }
+}
+
 export class AiService {
     private readonly dailyLimiter: RateLimiter;
     private readonly concurrency: ConcurrencyLimiter;
@@ -253,7 +290,7 @@ export class AiService {
     private readonly client: Pick<LLMClient, 'chat'> | null;
     private readonly model: string;
     private readonly provider: string;
-    private readonly inFlight = new Map<string, Promise<AiResult>>();
+    private readonly inFlight = new Map<string, { run: SharedRun; promise: Promise<AiResult> }>();
 
     constructor(private readonly options: AiServiceOptions) {
         const limits = options.config.limits;
@@ -305,6 +342,11 @@ export class AiService {
             });
         }
 
+        // The client can already be gone by the time the diff has been fetched.
+        // Bailing out here keeps a disconnected request from taking a quota unit,
+        // a concurrency slot, and a provider call that nobody will read.
+        this.assertNotAborted(request.signal);
+
         const limits = this.options.config.limits;
         const scope = request.scope ?? PUBLIC_SCOPE;
 
@@ -339,18 +381,21 @@ export class AiService {
         this.options.metrics.increment('ai_cache_miss');
 
         const existing = this.inFlight.get(cacheKey);
-        if (existing) {
+        if (existing?.run.join(request.signal)) {
             this.options.metrics.increment('ai_inflight_hit');
-            const result = await existing;
+            const result = await existing.promise;
             return { ...result, cached: true };
         }
 
-        const execution = this.executeUncached(request, prompt, cacheKey, budget);
-        this.inFlight.set(cacheKey, execution);
+        const run = new SharedRun();
+        run.join(request.signal);
+        const promise = this.executeUncached(request, prompt, cacheKey, budget, run.signal);
+        const entry = { run, promise };
+        this.inFlight.set(cacheKey, entry);
         try {
-            return await execution;
+            return await promise;
         } finally {
-            if (this.inFlight.get(cacheKey) === execution) this.inFlight.delete(cacheKey);
+            if (this.inFlight.get(cacheKey) === entry) this.inFlight.delete(cacheKey);
         }
     }
 
@@ -359,6 +404,7 @@ export class AiService {
         prompt: string,
         cacheKey: string,
         budget: DiffBudget,
+        signal: AbortSignal,
     ): Promise<AiResult> {
         // Money first: a spend ceiling that is checked after admission is not a
         // ceiling.
@@ -386,7 +432,10 @@ export class AiService {
 
         const startedAt = Date.now();
         try {
-            const response = await this.callModel(prompt, request.signal);
+            // Re-checked with the slot held: the disconnect may have landed while
+            // waiting on the quota and spend checks above.
+            this.assertNotAborted(signal);
+            const response = await this.callModel(prompt, signal);
             let answer = response.content.trim();
 
             if (!answer) {
@@ -456,6 +505,18 @@ export class AiService {
             case 'highlights':
                 return createHighlightsPrompt(files);
         }
+    }
+
+    /**
+     * Refuse work for a client that has already gone away.
+     *
+     * Reported as a timeout because the response never reaches anyone: the code
+     * only shapes the log line and the metric.
+     */
+    private assertNotAborted(signal?: AbortSignal): void {
+        if (!signal?.aborted) return;
+        this.options.metrics.increment('ai_client_aborted');
+        throw new HostedError('timeout', { logDetail: 'client disconnected before the model call' });
     }
 
     /**

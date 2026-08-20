@@ -134,17 +134,26 @@ export async function isCursorAgentAvailable(): Promise<boolean> {
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { noteLegacySetting, readEnv, setLegacyNoticeSuppressed } from './env';
+
+export const CONFIG_FILE_NAME = '.diffstudy';
+/** Pre-rename config file, still read so an upgrade keeps existing settings. */
+export const LEGACY_CONFIG_FILE_NAME = '.difflearn';
 
 export interface ConfigFileSource {
     /** Absolute path of the config file. */
     file: string;
+    /** Absolute path of the pre-rename config file. */
+    legacyFile: string;
     exists: (file: string) => boolean;
     read: (file: string) => string;
 }
 
 function defaultConfigFileSource(): ConfigFileSource {
+    const home = os.homedir();
     return {
-        file: path.join(os.homedir(), '.diffstudy'),
+        file: path.join(home, CONFIG_FILE_NAME),
+        legacyFile: path.join(home, LEGACY_CONFIG_FILE_NAME),
         exists: (file) => fs.existsSync(file),
         read: (file) => fs.readFileSync(file, 'utf-8'),
     };
@@ -165,34 +174,103 @@ export function setConfigFileSource(source: Partial<ConfigFileSource> | null): v
 }
 
 /**
- * Load configuration from ~/.diffstudy file
+ * Resolve the effective config file locations.
+ *
+ * A caller that overrides only `file` gets a legacy path alongside it, so
+ * redirecting config loading never accidentally leaves the legacy lookup
+ * pointing at the real home directory.
+ */
+export function configFilePaths(): { file: string; legacyFile: string } {
+    const defaults = defaultConfigFileSource();
+    const file = configFileSource?.file ?? defaults.file;
+    const legacyFile = configFileSource?.legacyFile
+        ?? (configFileSource?.file
+            ? path.join(path.dirname(configFileSource.file), LEGACY_CONFIG_FILE_NAME)
+            : defaults.legacyFile);
+
+    return { file, legacyFile };
+}
+
+function parseConfigFile(content: string): Record<string, string> {
+    const config: Record<string, string> = {};
+
+    for (const line of content.split('\n')) {
+        const trimmed = line.trim();
+        if (trimmed && !trimmed.startsWith('#')) {
+            const [key, ...valueParts] = trimmed.split('=');
+            if (key && valueParts.length > 0) {
+                config[key.trim()] = valueParts.join('=').trim();
+            }
+        }
+    }
+
+    return config;
+}
+
+/**
+ * Load configuration from `~/.diffstudy`, falling back per key to `~/.difflearn`.
+ *
+ * Both files are read rather than just the first one found: a fresh wizard run
+ * writes only the settings it asked about, so a user who has both files would
+ * otherwise lose whichever keys only the legacy file carries.
  */
 function loadConfigFromFile(): Record<string, string> {
     const source = { ...defaultConfigFileSource(), ...configFileSource };
-    const configFile = source.file;
+    const { file, legacyFile } = configFilePaths();
 
-    if (!source.exists(configFile)) {
-        return {};
+    const readFile = (candidate: string): Record<string, string> => {
+        if (!source.exists(candidate)) return {};
+        try {
+            return parseConfigFile(source.read(candidate));
+        } catch {
+            return {};
+        }
+    };
+
+    const legacy = readFile(legacyFile);
+    const current = readFile(file);
+
+    if (Object.keys(legacy).some((key) => !(key in current))) {
+        noteLegacySetting(LEGACY_CONFIG_FILE_NAME);
     }
+
+    return { ...legacy, ...current };
+}
+
+export interface ConfigMigration {
+    migrated: boolean;
+    from?: string;
+    to?: string;
+    reason?: 'no_legacy_file' | 'already_migrated' | 'copy_failed';
+}
+
+/**
+ * Copy the legacy config file to its new location.
+ *
+ * The original is left in place so downgrading still works, and the file mode is
+ * carried over because this file can hold API keys and must not become
+ * world-readable on the way across.
+ */
+export function migrateLegacyConfigFile(): ConfigMigration {
+    const { file, legacyFile } = configFilePaths();
+
+    if (!fs.existsSync(legacyFile)) return { migrated: false, reason: 'no_legacy_file' };
+    if (fs.existsSync(file)) return { migrated: false, reason: 'already_migrated' };
 
     try {
-        const content = source.read(configFile);
-        const config: Record<string, string> = {};
-
-        for (const line of content.split('\n')) {
-            const trimmed = line.trim();
-            if (trimmed && !trimmed.startsWith('#')) {
-                const [key, ...valueParts] = trimmed.split('=');
-                if (key && valueParts.length > 0) {
-                    config[key.trim()] = valueParts.join('=').trim();
-                }
-            }
-        }
-
-        return config;
+        const mode = fs.statSync(legacyFile).mode & 0o777;
+        fs.copyFileSync(legacyFile, file);
+        fs.chmodSync(file, mode);
+        return { migrated: true, from: legacyFile, to: file };
     } catch {
-        return {};
+        return { migrated: false, reason: 'copy_failed' };
     }
+}
+
+/** True when a legacy config file exists and has not been migrated yet. */
+export function needsConfigMigration(): boolean {
+    const { file, legacyFile } = configFilePaths();
+    return fs.existsSync(legacyFile) && !fs.existsSync(file);
 }
 
 /**
@@ -224,6 +302,10 @@ export interface LoadConfigOptions {
  * Load configuration from environment variables and config file
  */
 export function loadConfig(options: LoadConfigOptions = {}): Config {
+    // A quiet caller wants no advisory output at all, including the rename
+    // deprecation notice, which it reports through its own structured logger.
+    if (options.quiet) setLegacyNoticeSuppressed(true);
+
     // Load from config file first, then overlay env vars
     const fileConfig = loadConfigFromFile();
 
@@ -234,7 +316,7 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
         }
     }
 
-    const provider = (process.env.DIFFSTUDY_LLM_PROVIDER || detectProvider() || 'openai') as LLMProvider;
+    const provider = (readEnv('DIFFSTUDY_LLM_PROVIDER') || detectProvider() || 'openai') as LLMProvider;
 
     if (!PROVIDER_DEFAULTS[provider]) {
         throw new Error(
@@ -251,7 +333,7 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     const apiKey = needsApiKey ? (process.env[defaults.envKey] || '') : 'local';
 
     // Get base URL (custom or default)
-    const baseUrl = process.env.DIFFSTUDY_BASE_URL || defaults.baseUrl;
+    const baseUrl = readEnv('DIFFSTUDY_BASE_URL') || defaults.baseUrl;
 
     if (needsApiKey && !apiKey && !options.quiet) {
         console.warn(`Warning: ${defaults.envKey} not set. LLM features will be unavailable.`);
@@ -260,11 +342,11 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
 
     return {
         provider,
-        model: process.env.DIFFSTUDY_MODEL || defaults.model,
+        model: readEnv('DIFFSTUDY_MODEL') || defaults.model,
         apiKey,
         baseUrl,
-        temperature: parseFloat(process.env.DIFFSTUDY_TEMPERATURE || '0.3'),
-        maxTokens: parseInt(process.env.DIFFSTUDY_MAX_TOKENS || '4096', 10),
+        temperature: parseFloat(readEnv('DIFFSTUDY_TEMPERATURE') || '0.3'),
+        maxTokens: parseInt(readEnv('DIFFSTUDY_MAX_TOKENS') || '4096', 10),
         useCLI,
     };
 }

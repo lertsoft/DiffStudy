@@ -31,6 +31,10 @@ interface DiffRequestBody {
     repo?: string;
 }
 
+interface AskRequestBody extends DiffRequestBody {
+    question?: string;
+}
+
 interface BranchComparisonMetadata {
     baseResolved: string;
     targetResolved: string;
@@ -352,7 +356,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
     });
 
     app.post('/branch/switch', async (c) => {
-        const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+        const body = await c.req.json<Record<string, unknown>>().catch((): Record<string, unknown> => ({}));
         const branch = typeof body.branch === 'string' ? body.branch : '';
         const autoStash = body.autoStash !== false;
 
@@ -390,7 +394,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
     });
 
     app.post('/explain', async (c) => {
-        const body = await c.req.json().catch(() => ({} as DiffRequestBody));
+        const body = await c.req.json<DiffRequestBody>().catch((): DiffRequestBody => ({}));
 
         try {
             const config = loadConfig();
@@ -431,7 +435,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
     });
 
     app.post('/review', async (c) => {
-        const body = await c.req.json().catch(() => ({} as DiffRequestBody));
+        const body = await c.req.json<DiffRequestBody>().catch((): DiffRequestBody => ({}));
 
         try {
             const config = loadConfig();
@@ -472,7 +476,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
     });
 
     app.post('/ask', async (c) => {
-        const body = await c.req.json().catch(() => ({} as DiffRequestBody & { question?: string }));
+        const body = await c.req.json<AskRequestBody>().catch((): AskRequestBody => ({}));
         const question = body.question;
 
         if (!question) {
@@ -518,7 +522,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
     });
 
     app.post('/summary', async (c) => {
-        const body = await c.req.json().catch(() => ({} as DiffRequestBody));
+        const body = await c.req.json<DiffRequestBody>().catch((): DiffRequestBody => ({}));
 
         try {
             const config = loadConfig();

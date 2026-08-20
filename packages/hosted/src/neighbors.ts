@@ -91,7 +91,10 @@ export function defaultPullListState(pull: Pick<PullSummary, 'state' | 'isMerged
  * Resolve prev/next for a commit within the default-branch listing.
  *
  * Commits are newest-first. When the current commit is outside the fetched
- * window, `next` falls back to `parents[0]` (one step toward the root).
+ * window, or is its last entry, `next` falls back to `parents[0]` (one step
+ * toward the root). The list is bounded by `maxNeighborScan`, so its last entry
+ * is a scan boundary rather than the end of history: stopping there would strand
+ * the visitor even though the parent SHA names exactly where to go next.
  */
 export function resolveCommitNeighbors(
     owner: string,
@@ -110,10 +113,12 @@ export function resolveCommitNeighbors(
         title: commit.title || (commit.message.split('\n', 1)[0] ?? ''),
     });
 
+    const atScanBoundary = index >= 0 && index === commits.length - 1;
+
     let next: NeighborLink | null = null;
     if (index >= 0 && index < commits.length - 1) {
         next = makeLink(commits[index + 1]);
-    } else if (index < 0 && parents.length > 0) {
+    } else if ((index < 0 || atScanBoundary) && parents.length > 0) {
         const parentSha = parents[0];
         next = {
             path: commitPath({ owner, repo, sha: parentSha }),

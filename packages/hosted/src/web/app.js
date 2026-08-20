@@ -21,8 +21,13 @@ const repoInput = document.getElementById('repoInput');
 const themeToggle = document.getElementById('themeToggle');
 const githubLink = document.getElementById('githubLink');
 
-const RECENT_REPOS_KEY = 'diffstudy.recentRepos';
-const THEME_KEY = 'diffstudy.theme';
+export const RECENT_REPOS_KEY = 'diffstudy.recentRepos';
+export const THEME_KEY = 'diffstudy.theme';
+/** Pre-rename keys, read once so returning visitors keep their preferences. */
+const LEGACY_KEYS = {
+    [RECENT_REPOS_KEY]: 'difflearn.recentRepos',
+    [THEME_KEY]: 'difflearn.theme',
+};
 const MAX_RECENT_REPOS = 8;
 
 /** Files with more changed lines than this start collapsed. */
@@ -63,6 +68,38 @@ function el(tag, props = {}, children = []) {
 
 function clear(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+/**
+ * Read a stored preference, adopting the pre-rename key when the current one is
+ * absent.
+ *
+ * The legacy entry is only removed after the value has been written back under
+ * the new key, so a storage quota failure leaves the old value recoverable
+ * instead of dropping it.
+ */
+export function readStored(key) {
+    let value = null;
+    try {
+        value = localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+    if (value !== null) return value;
+
+    const legacyKey = LEGACY_KEYS[key];
+    if (!legacyKey) return null;
+
+    try {
+        const legacy = localStorage.getItem(legacyKey);
+        if (legacy === null) return null;
+
+        localStorage.setItem(key, legacy);
+        localStorage.removeItem(legacyKey);
+        return legacy;
+    } catch {
+        return null;
+    }
 }
 
 function formatNumber(value) {
@@ -135,9 +172,9 @@ async function api(path, options = {}) {
 
 // -------------------------------------------------------------- recent repos
 
-function readRecentRepos() {
+export function readRecentRepos() {
     try {
-        const raw = localStorage.getItem(RECENT_REPOS_KEY);
+        const raw = readStored(RECENT_REPOS_KEY);
         const parsed = raw ? JSON.parse(raw) : [];
         return Array.isArray(parsed) ? parsed.filter((entry) => typeof entry?.fullName === 'string') : [];
     } catch {
@@ -1364,7 +1401,7 @@ async function start() {
     }
 
     try {
-        applyTheme(localStorage.getItem(THEME_KEY) || 'dark');
+        applyTheme(readStored(THEME_KEY) || 'dark');
     } catch {
         applyTheme('dark');
     }

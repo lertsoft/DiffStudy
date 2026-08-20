@@ -40,6 +40,7 @@ import {
     parseHostedPath,
     resolveUserInput,
     routeToPath,
+    splitQualifiedRef,
     type HostedRoute,
 } from './routes';
 import { Metrics, createLogger, normalizeRequestId, type Logger } from './telemetry';
@@ -189,7 +190,11 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
     app.use('*', async (c, next) => {
         const requestId = normalizeRequestId(c.req.header('x-request-id'));
         const directIp = c.env?.server?.requestIP?.(c.req.raw)?.address;
-        const key = clientKey(c.req.raw.headers, directIp, config.trustProxy);
+        const key = clientKey(c.req.raw.headers, directIp, {
+            trustProxy: config.trustProxy,
+            clientIpHeaders: config.clientIpHeaders,
+            trustedProxyHops: config.trustedProxyHops,
+        });
 
         c.set('requestId', requestId);
         c.set('clientKey', key);
@@ -398,10 +403,13 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         const separator = c.req.query('separator') === '..' ? '..' : '...';
 
         const summary = await github.getRepo(owner, repo);
-        const [baseCommit, headCommit] = await Promise.all([
-            github.resolveCommit(owner, repo, base),
-            github.resolveCommit(owner, repo, head),
-        ]);
+        const { baseCommit, headCommit, upstreamRefs } = await resolveComparePair(
+            github,
+            owner,
+            repo,
+            base,
+            head,
+        );
 
         const diff = await github.getCompareDiff(
             owner,
@@ -410,6 +418,8 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
             baseCommit.sha,
             headCommit.sha,
             separator,
+            undefined,
+            upstreamRefs,
         );
 
         return c.json({
@@ -489,6 +499,10 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
             contentKey,
             clientKey: c.get('clientKey'),
             fileOrder,
+            // A visitor who navigates away should release the global AI slot and
+            // stop spending the operator's budget immediately, rather than at the
+            // 90-second provider timeout.
+            signal: c.req.raw.signal,
         });
 
         return c.json({
@@ -717,6 +731,65 @@ async function readBoundedRequestBody(request: Request, maxBytes: number): Promi
 }
 
 /**
+ * Resolve a possibly fork-qualified ref to a commit.
+ *
+ * `contributor:feature` is resolved against the contributor's fork, because that
+ * is commonly the only repository the branch exists in. Resolving it against the
+ * base repository — as a plain ref — fails before GitHub's compare endpoint ever
+ * gets a chance to handle the cross-fork pair.
+ *
+ * The base repository is still tried as a fallback: a qualifier can name the base
+ * owner, and a fork can have been renamed, in which case the ref is more likely
+ * to resolve here than under the fork's assumed name.
+ */
+async function resolveRefCommit(
+    github: GitHubClient,
+    owner: string,
+    repo: string,
+    ref: string,
+) {
+    const qualified = splitQualifiedRef(ref);
+    if (!qualified) return github.resolveCommit(owner, repo, ref);
+
+    try {
+        return await github.resolveCommit(qualified.owner, repo, qualified.ref);
+    } catch (error) {
+        if (!(error instanceof HostedError) || error.code !== 'not_found') throw error;
+        return github.resolveCommit(owner, repo, qualified.ref);
+    }
+}
+
+/**
+ * Resolve both sides of a comparison, and report the refs the compare request
+ * itself has to carry.
+ *
+ * When either side is fork-qualified the resolved SHAs cannot be used in the
+ * compare URL: a fork's commits are not addressable through the base
+ * repository. The original refs are passed upstream instead, while the SHAs
+ * still provide the immutable cache identity.
+ */
+async function resolveComparePair(
+    github: GitHubClient,
+    owner: string,
+    repo: string,
+    base: string,
+    head: string,
+) {
+    const [baseCommit, headCommit] = await Promise.all([
+        resolveRefCommit(github, owner, repo, base),
+        resolveRefCommit(github, owner, repo, head),
+    ]);
+
+    const isCrossFork = Boolean(splitQualifiedRef(base) || splitQualifiedRef(head));
+
+    return {
+        baseCommit,
+        headCommit,
+        upstreamRefs: isCrossFork ? { base, head } : undefined,
+    };
+}
+
+/**
  * Turn an AI target descriptor into a diff plus a stable content key.
  *
  * The content key is built from resolved SHAs so a cached answer is bound to the
@@ -756,10 +829,13 @@ async function resolveAiTarget(
             throw new HostedError('invalid_request', { logDetail: 'invalid target refs' });
         }
         const separator = target.separator === '..' ? '..' : '...';
-        const [baseCommit, headCommit] = await Promise.all([
-            github.resolveCommit(owner, repo, base),
-            github.resolveCommit(owner, repo, head),
-        ]);
+        const { baseCommit, headCommit, upstreamRefs } = await resolveComparePair(
+            github,
+            owner,
+            repo,
+            base,
+            head,
+        );
         const diff = await github.getCompareDiff(
             owner,
             repo,
@@ -767,6 +843,8 @@ async function resolveAiTarget(
             baseCommit.sha,
             headCommit.sha,
             separator,
+            undefined,
+            upstreamRefs,
         );
         return {
             diff,

@@ -7,6 +7,8 @@
  * page the user merely visits could reach the server via DNS rebinding.
  */
 
+import { readEnv } from './env';
+
 /** Loopback bind address used unless the operator opts into something wider. */
 export const DEFAULT_BIND_HOST = '127.0.0.1';
 
@@ -20,12 +22,13 @@ export function isLoopbackHostname(hostname: string): boolean {
 }
 
 /**
- * Resolve the address to bind to: an explicit argument, then `$DIFFSTUDY_HOST`,
- * then loopback. Set `DIFFSTUDY_HOST=0.0.0.0` to expose a server on the
- * network, which also requires listing the origins that may call it.
+ * Resolve the address to bind to: an explicit argument, then `$DIFFSTUDY_HOST`
+ * (or its deprecated `$DIFFLEARN_HOST` alias), then loopback. Set
+ * `DIFFSTUDY_HOST=0.0.0.0` to expose a server on the network, which also
+ * requires listing the origins that may call it.
  */
 export function resolveBindHost(explicit?: string): string {
-    return explicit?.trim() || process.env.DIFFSTUDY_HOST?.trim() || DEFAULT_BIND_HOST;
+    return explicit?.trim() || readEnv('DIFFSTUDY_HOST')?.trim() || DEFAULT_BIND_HOST;
 }
 
 /**
@@ -61,9 +64,12 @@ export function isOriginAllowed(origin: string | undefined | null, allowed: stri
     }
 }
 
-/** Origins allowed by default, from `$DIFFSTUDY_ALLOWED_ORIGINS`. */
+/**
+ * Origins allowed by default, from `$DIFFSTUDY_ALLOWED_ORIGINS` or its
+ * deprecated `$DIFFLEARN_ALLOWED_ORIGINS` alias.
+ */
 export function defaultAllowedOrigins(): string[] {
-    return parseAllowedOrigins(process.env.DIFFSTUDY_ALLOWED_ORIGINS);
+    return parseAllowedOrigins(readEnv('DIFFSTUDY_ALLOWED_ORIGINS'));
 }
 
 /**
