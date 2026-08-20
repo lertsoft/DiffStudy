@@ -206,6 +206,9 @@ The repository ships a multi-stage Docker image at
 3. Set secrets in the Render dashboard:
    - `GITHUB_TOKEN` — raises GitHub API quota from 60/hr to 5000/hr
    - One of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GOOGLE_AI_API_KEY` for AI features
+   - Optional auth (see [Authentication](#authentication-workos-authkit--pipes) below):
+     `DIFFSTUDY_AUTH_ENABLED=true`, `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`,
+     `WORKOS_COOKIE_PASSWORD`, and optionally `DIFFSTUDY_GITHUB_PIPE_SLUG`
 4. Set `DIFFSTUDY_PUBLIC_HOST` to your custom domain (for example `diffstudy.com`).
 5. Add the domain under **Settings → Custom Domains** and point DNS (CNAME) at Render.
 
@@ -245,6 +248,39 @@ quietly ignored.
 | `GITHUB_TOKEN` | — | GitHub token. Without one you get 60 requests/hour, which is unusable in public. |
 | `DIFFSTUDY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. |
 | `DIFFSTUDY_METRICS_ENABLED` | `false` | Serve counters and timings at `/metrics`. |
+| `DIFFSTUDY_AUTH_ENABLED` | `false` | Enable WorkOS AuthKit sign-in and private-repo browsing. |
+| `WORKOS_API_KEY` | — | WorkOS API key (required when auth is enabled). |
+| `WORKOS_CLIENT_ID` | — | WorkOS AuthKit client ID (required when auth is enabled). |
+| `WORKOS_COOKIE_PASSWORD` | — | Seals session cookies; must be at least 32 characters. |
+| `DIFFSTUDY_GITHUB_PIPE_SLUG` | `github` | WorkOS Pipes slug for the GitHub data integration. |
+
+### Authentication (WorkOS AuthKit + Pipes)
+
+Authentication is **off by default**. When disabled, the hosted service behaves exactly as
+before: anonymous visitors can browse public repositories, and private repositories return
+404. Enabling auth adds:
+
+- A marketing landing page at `/` for signed-out visitors
+- WorkOS AuthKit sign-in via `/auth/login`
+- Opt-in GitHub connection via WorkOS Pipes for private repository access
+
+**WorkOS dashboard setup**
+
+1. Create a [WorkOS](https://workos.com/) account and enable **AuthKit**.
+2. Add a redirect URI: `https://your-host/auth/callback` (and `http://localhost:8080/auth/callback` for local dev).
+3. Generate a cookie password (32+ random characters) and set `WORKOS_COOKIE_PASSWORD`.
+4. Set `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, and `DIFFSTUDY_AUTH_ENABLED=true`.
+
+**GitHub Pipes setup (private repos)**
+
+1. In WorkOS, create a **Pipes** data integration for GitHub (default slug: `github`).
+2. Register a GitHub OAuth app with the **`repo`** scope so users can grant access to private repositories.
+3. Set the Pipes redirect URI from the WorkOS dashboard on your GitHub OAuth app.
+4. Set `DIFFSTUDY_GITHUB_PIPE_SLUG` if you used a non-default slug.
+
+Sign-in and GitHub connection are separate steps: visitors sign in with AuthKit first, then
+choose **Connect GitHub** to authorize Pipes. Tokens are stored and refreshed by WorkOS —
+this service never persists credentials in a database.
 
 **Client identity.** Rate, AI-quota, and concurrency limits are all keyed on the
 client address, so getting this wrong makes every one of them bypassable. With

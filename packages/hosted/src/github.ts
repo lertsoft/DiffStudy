@@ -32,6 +32,23 @@ import type { Logger, Metrics } from './telemetry';
 const GITHUB_API = 'https://api.github.com';
 const API_VERSION = '2022-11-28';
 
+/**
+ * Credentials and cache visibility for one GitHub request chain.
+ *
+ * Public browsing uses the deployment token with shared cache entries. Private
+ * repository access must carry a viewer token and a user-scoped cache entry.
+ */
+export interface AccessContext {
+    scope: CacheScope;
+    token?: string;
+    allowPrivate: boolean;
+}
+
+export const PUBLIC_ACCESS: AccessContext = {
+    scope: PUBLIC_SCOPE,
+    allowPrivate: false,
+};
+
 export interface RepoSummary {
     /** Numeric id; stable across renames and the basis for cache identity. */
     id: number;
@@ -139,7 +156,7 @@ export interface GitHubClientOptions {
 
 interface RequestOptions {
     accept?: string;
-    scope?: CacheScope;
+    access?: AccessContext;
     signal?: AbortSignal;
     /** Cache the body under its ETag and revalidate on later calls. */
     conditional?: boolean;
@@ -175,17 +192,17 @@ export class GitHubClient {
 
     // ---------------------------------------------------------------- metadata
 
-    async getRepo(owner: string, repo: string, scope: CacheScope = PUBLIC_SCOPE): Promise<RepoSummary> {
-        const key = listingCacheKey('repo', { owner: owner.toLowerCase(), repo: repo.toLowerCase() }, scope);
+    async getRepo(owner: string, repo: string, access: AccessContext = PUBLIC_ACCESS): Promise<RepoSummary> {
+        const key = listingCacheKey('repo', { owner: owner.toLowerCase(), repo: repo.toLowerCase() }, access.scope);
         const cached = await this.options.cache.get<RepoSummary>(key);
         if (cached) {
-            this.assertPublicRepo(cached);
+            this.assertVisible(cached, access);
             return cached;
         }
 
         const json = await this.getJson<Json>(
             `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
-            { scope },
+            { access },
         );
 
         const summary = toRepoSummary(json, owner, repo);
@@ -198,14 +215,14 @@ export class GitHubClient {
         // A deployment token may have access to private repositories. Hosted
         // mode has no user authentication, so serving one would expose it to
         // every visitor who can guess its owner/name.
-        this.assertPublicRepo(summary);
+        this.assertVisible(summary, access);
 
         await this.options.cache.set(key, summary, this.options.cacheTtls.repoMetaMs);
         return summary;
     }
 
-    private assertPublicRepo(summary: RepoSummary): void {
-        if (summary.isPrivate) {
+    private assertVisible(summary: RepoSummary, access: AccessContext): void {
+        if (summary.isPrivate && !access.allowPrivate) {
             throw new HostedError('not_found', { logDetail: 'private repository refused in public hosted mode' });
         }
     }
@@ -220,11 +237,11 @@ export class GitHubClient {
         owner: string,
         repo: string,
         ref: string,
-        scope: CacheScope = PUBLIC_SCOPE,
+        access: AccessContext = PUBLIC_ACCESS,
     ): Promise<CommitSummary> {
         const json = await this.getJson<Json>(
             `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeRef(ref)}`,
-            { scope, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
+            { access, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
         );
         return toCommitSummary(json);
     }
@@ -234,12 +251,12 @@ export class GitHubClient {
         repo: string,
         ref: string,
         limit: number,
-        scope: CacheScope = PUBLIC_SCOPE,
+        access: AccessContext = PUBLIC_ACCESS,
     ): Promise<CommitSummary[]> {
         const query = new URLSearchParams({ sha: ref, per_page: String(limit) });
         const json = await this.getJson<Json>(
             `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits?${query.toString()}`,
-            { scope, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
+            { access, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
         );
         return array(json).map(toCommitSummary);
     }
@@ -249,12 +266,12 @@ export class GitHubClient {
         repo: string,
         limit: number,
         defaultBranch: string,
-        scope: CacheScope = PUBLIC_SCOPE,
+        access: AccessContext = PUBLIC_ACCESS,
     ): Promise<BranchSummary[]> {
         const query = new URLSearchParams({ per_page: String(limit) });
         const json = await this.getJson<Json>(
             `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches?${query.toString()}`,
-            { scope, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
+            { access, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
         );
 
         return array(json).map((entry) => ({
@@ -269,7 +286,7 @@ export class GitHubClient {
         owner: string,
         repo: string,
         params: { state?: 'open' | 'closed' | 'all'; limit: number },
-        scope: CacheScope = PUBLIC_SCOPE,
+        access: AccessContext = PUBLIC_ACCESS,
     ): Promise<PullSummary[]> {
         const query = new URLSearchParams({
             state: params.state ?? 'open',
@@ -279,7 +296,7 @@ export class GitHubClient {
         });
         const json = await this.getJson<Json>(
             `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?${query.toString()}`,
-            { scope, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
+            { access, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
         );
         return array(json).map(toPullSummary);
     }
@@ -288,11 +305,11 @@ export class GitHubClient {
         owner: string,
         repo: string,
         number: number,
-        scope: CacheScope = PUBLIC_SCOPE,
+        access: AccessContext = PUBLIC_ACCESS,
     ): Promise<PullSummary> {
         const json = await this.getJson<Json>(
             `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}`,
-            { scope, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
+            { access, conditional: true, ttlMs: this.options.cacheTtls.listingMs },
         );
         return toPullSummary(json);
     }
@@ -304,7 +321,7 @@ export class GitHubClient {
         repo: string,
         repoId: number,
         commit: CommitSummary,
-        scope: CacheScope = PUBLIC_SCOPE,
+        access: AccessContext = PUBLIC_ACCESS,
     ): Promise<DiffResult> {
         // A root commit has no parent to diff against; GitHub still returns the
         // full introduction of every file, so treat the commit as its own base.
@@ -312,7 +329,7 @@ export class GitHubClient {
         return this.fetchDiff({
             path: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${commit.sha}`,
             identity: { repoId, kind: 'commit', baseSha, headSha: commit.sha },
-            scope,
+            access,
         });
     }
 
@@ -321,7 +338,7 @@ export class GitHubClient {
         repo: string,
         repoId: number,
         pull: PullSummary,
-        scope: CacheScope = PUBLIC_SCOPE,
+        access: AccessContext = PUBLIC_ACCESS,
     ): Promise<DiffResult> {
         // The URL carries the mutable PR number because that endpoint produces
         // the canonical PR diff, but the cache identity is the resolved SHA
@@ -329,7 +346,7 @@ export class GitHubClient {
         return this.fetchDiff({
             path: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${pull.number}`,
             identity: { repoId, kind: 'pull', baseSha: pull.baseSha, headSha: pull.headSha },
-            scope,
+            access,
         });
     }
 
@@ -349,7 +366,7 @@ export class GitHubClient {
         baseSha: string,
         headSha: string,
         separator: '...' | '..',
-        scope: CacheScope = PUBLIC_SCOPE,
+        access: AccessContext = PUBLIC_ACCESS,
         upstreamRefs?: { base: string; head: string },
     ): Promise<DiffResult> {
         const spec = upstreamRefs
@@ -358,17 +375,17 @@ export class GitHubClient {
         return this.fetchDiff({
             path: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/compare/${spec}`,
             identity: { repoId, kind: 'compare', baseSha, headSha, options: separator },
-            scope,
+            access,
         });
     }
 
     private async fetchDiff(args: {
         path: string;
         identity: { repoId: number; kind: DiffKind; baseSha: string; headSha: string; options?: string };
-        scope: CacheScope;
+        access: AccessContext;
         signal?: AbortSignal;
     }): Promise<DiffResult> {
-        const key = diffCacheKey(args.identity, args.scope);
+        const key = diffCacheKey(args.identity, args.access.scope);
         const cached = await this.options.cache.get<DiffResult>(key);
         if (cached) {
             this.options.metrics?.increment('diff_cache_hit');
@@ -378,7 +395,7 @@ export class GitHubClient {
 
         const response = await this.request(args.path, {
             accept: 'application/vnd.github.diff',
-            scope: args.scope,
+            access: args.access,
             signal: args.signal,
         });
 
@@ -505,8 +522,8 @@ export class GitHubClient {
     // ------------------------------------------------------------------ plumbing
 
     private async getJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
-        const scope = options.scope ?? PUBLIC_SCOPE;
-        const cacheKey = options.conditional ? etagCacheKey(path, scope) : null;
+        const access = options.access ?? PUBLIC_ACCESS;
+        const cacheKey = options.conditional ? etagCacheKey(path, access.scope) : null;
         const stored = cacheKey
             ? await this.options.cache.get<{ etag: string; body: string }>(cacheKey)
             : undefined;
@@ -562,7 +579,9 @@ export class GitHubClient {
             'user-agent': this.options.userAgent ?? 'DiffStudy',
         });
 
-        if (this.options.token) headers.set('authorization', `Bearer ${this.options.token}`);
+        const access = options.access ?? PUBLIC_ACCESS;
+        const token = access.token ?? this.options.token;
+        if (token) headers.set('authorization', `Bearer ${token}`);
         if (options.etag) headers.set('if-none-match', options.etag);
 
         const signal = combineSignals(this.options.timeoutMs, options.signal);
@@ -583,7 +602,8 @@ export class GitHubClient {
             this.options.metrics?.observe('github_request_ms', Date.now() - startedAt);
         }
 
-        this.recordRateLimit(response.headers);
+        // User tokens have their own GitHub quota; only track the deployment token.
+        if (!access.token) this.recordRateLimit(response.headers);
         this.options.metrics?.increment(`github_status_${response.status}`);
 
         const bodyLimit = options.accept === 'application/vnd.github.diff'

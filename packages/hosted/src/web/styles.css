@@ -267,7 +267,76 @@ a:hover {
 
 .header-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+
+.auth-chrome {
+  display: flex;
+  align-items: center;
+}
+
+.button-small {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.button-ghost {
+  background: transparent;
+}
+
+.auth-menu {
+  position: relative;
+}
+
+.auth-menu summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.auth-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.auth-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.auth-menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  min-width: 220px;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.auth-menu-name {
+  margin: 0;
+  font-weight: 600;
+}
+
+.auth-menu-email {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  word-break: break-all;
 }
 
 .icon-button {

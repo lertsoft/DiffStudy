@@ -52,6 +52,11 @@ const MANAGED_ENV = [
     'OPENAI_API_KEY',
     'ANTHROPIC_API_KEY',
     'GOOGLE_AI_API_KEY',
+    'DIFFSTUDY_AUTH_ENABLED',
+    'WORKOS_API_KEY',
+    'WORKOS_CLIENT_ID',
+    'WORKOS_COOKIE_PASSWORD',
+    'DIFFSTUDY_GITHUB_PIPE_SLUG',
 ];
 
 const ORIGINAL = Object.fromEntries(MANAGED_ENV.map((name) => [name, process.env[name]]));
@@ -501,5 +506,51 @@ describe('GitHub token', () => {
 
         process.env.GITHUB_TOKEN = '   ';
         expect(loadHostedConfig().githubToken).toBeUndefined();
+    });
+});
+
+describe('WorkOS authentication', () => {
+    test('is disabled by default', () => {
+        const config = loadHostedConfig();
+        expect(config.auth).toBeUndefined();
+        expect(config.authDisabledReason).toContain('DIFFSTUDY_AUTH_ENABLED');
+    });
+
+    test('requires all WorkOS credentials when enabled', () => {
+        process.env.DIFFSTUDY_AUTH_ENABLED = 'true';
+        expect(loadHostedConfig().authDisabledReason).toContain('WORKOS_API_KEY');
+
+        process.env.WORKOS_API_KEY = 'sk_test';
+        expect(loadHostedConfig().authDisabledReason).toContain('WORKOS_CLIENT_ID');
+
+        process.env.WORKOS_CLIENT_ID = 'client_test';
+        expect(loadHostedConfig().authDisabledReason).toContain('WORKOS_COOKIE_PASSWORD');
+    });
+
+    test('rejects a cookie password shorter than 32 characters', () => {
+        process.env.DIFFSTUDY_AUTH_ENABLED = 'true';
+        process.env.WORKOS_API_KEY = 'sk_test';
+        process.env.WORKOS_CLIENT_ID = 'client_test';
+        process.env.WORKOS_COOKIE_PASSWORD = 'too-short';
+
+        expect(loadHostedConfig().authDisabledReason).toContain('32 characters');
+    });
+
+    test('enables auth when fully configured', () => {
+        process.env.DIFFSTUDY_AUTH_ENABLED = 'true';
+        process.env.WORKOS_API_KEY = 'sk_test';
+        process.env.WORKOS_CLIENT_ID = 'client_test';
+        process.env.WORKOS_COOKIE_PASSWORD = 'x'.repeat(32);
+        process.env.DIFFSTUDY_GITHUB_PIPE_SLUG = 'github-custom';
+
+        const config = loadHostedConfig();
+        expect(config.auth).toMatchObject({
+            enabled: true,
+            apiKey: 'sk_test',
+            clientId: 'client_test',
+            cookiePassword: 'x'.repeat(32),
+            githubPipeSlug: 'github-custom',
+        });
+        expect(config.authDisabledReason).toBeUndefined();
     });
 });

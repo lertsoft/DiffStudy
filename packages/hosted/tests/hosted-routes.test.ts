@@ -113,6 +113,7 @@ describe('unsupported URL shapes are refused, not guessed', () => {
         ['/api/v1/meta', 'reserved_path'],
         ['/assets/app.js', 'reserved_path'],
         ['/healthz', 'reserved_path'],
+        ['/auth/callback', 'reserved_path'],
     ];
 
     for (const [path, reason] of cases) {

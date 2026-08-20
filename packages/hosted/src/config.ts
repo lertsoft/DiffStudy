@@ -76,6 +76,14 @@ export interface HostedCacheTtls {
     aiMs: number;
 }
 
+export interface HostedAuthConfig {
+    enabled: boolean;
+    apiKey: string;
+    clientId: string;
+    cookiePassword: string;
+    githubPipeSlug: string;
+}
+
 export interface HostedConfig {
     /** Public hostname, used for canonical links and the CORS allowlist. */
     publicHost: string;
@@ -110,6 +118,8 @@ export interface HostedConfig {
         model: string;
     };
     aiDisabledReason?: string;
+    auth?: HostedAuthConfig;
+    authDisabledReason?: string;
     limits: HostedLimits;
     cacheTtls: HostedCacheTtls;
     /** Emit a `/metrics` endpoint. Off by default so counters are not public. */
@@ -329,6 +339,41 @@ function defaultHostedModel(provider: LLMProvider): string {
     }
 }
 
+function resolveHostedAuth(): Pick<HostedConfig, 'auth' | 'authDisabledReason'> {
+    if (!envBool('DIFFSTUDY_AUTH_ENABLED', false)) {
+        return { authDisabledReason: 'disabled by DIFFSTUDY_AUTH_ENABLED' };
+    }
+
+    const apiKey = envString('WORKOS_API_KEY');
+    const clientId = envString('WORKOS_CLIENT_ID');
+    const cookiePassword = envString('WORKOS_COOKIE_PASSWORD');
+
+    if (!apiKey) {
+        return { authDisabledReason: 'WORKOS_API_KEY is not set' };
+    }
+    if (!clientId) {
+        return { authDisabledReason: 'WORKOS_CLIENT_ID is not set' };
+    }
+    if (!cookiePassword) {
+        return { authDisabledReason: 'WORKOS_COOKIE_PASSWORD is not set' };
+    }
+    if (cookiePassword.length < 32) {
+        return {
+            authDisabledReason: 'WORKOS_COOKIE_PASSWORD must be at least 32 characters',
+        };
+    }
+
+    return {
+        auth: {
+            enabled: true,
+            apiKey,
+            clientId,
+            cookiePassword,
+            githubPipeSlug: envString('DIFFSTUDY_GITHUB_PIPE_SLUG') || 'github',
+        },
+    };
+}
+
 export function loadHostedConfig(): HostedConfig {
     const isProduction = (process.env.NODE_ENV || '').toLowerCase() === 'production';
     const publicHost = envString('DIFFSTUDY_PUBLIC_HOST') || 'localhost:8080';
@@ -361,6 +406,7 @@ export function loadHostedConfig(): HostedConfig {
         trustedProxyHops: envInt('DIFFSTUDY_TRUSTED_PROXY_HOPS', 1, 1, 16),
         githubToken: process.env.GITHUB_TOKEN?.trim() || undefined,
         ...resolveHostedAi(),
+        ...resolveHostedAuth(),
         limits: loadHostedLimits(),
         cacheTtls: loadHostedCacheTtls(),
         metricsEnabled: envBool('DIFFSTUDY_METRICS_ENABLED', false),

@@ -29,3 +29,13 @@ services:
         sync: false
       - key: GOOGLE_AI_API_KEY
         sync: false
+      - key: DIFFSTUDY_AUTH_ENABLED
+        sync: false
+      - key: WORKOS_API_KEY
+        sync: false
+      - key: WORKOS_CLIENT_ID
+        sync: false
+      - key: WORKOS_COOKIE_PASSWORD
+        sync: false
+      - key: DIFFSTUDY_GITHUB_PIPE_SLUG
+        sync: false

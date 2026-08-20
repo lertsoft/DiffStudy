@@ -11,6 +11,7 @@
 export type HostedErrorCode =
     | 'invalid_request'
     | 'unsupported_url'
+    | 'unauthorized'
     | 'not_found'
     | 'upstream_unauthorized'
     | 'upstream_rate_limited'
@@ -39,6 +40,10 @@ const ERROR_SPECS: Record<HostedErrorCode, ErrorSpec> = {
     unsupported_url: {
         status: 404,
         message: 'That URL shape is not supported yet.',
+    },
+    unauthorized: {
+        status: 401,
+        message: 'Sign in to continue.',
     },
     not_found: {
         status: 404,

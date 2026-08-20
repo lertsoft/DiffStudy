@@ -13,16 +13,30 @@
  */
 
 import { Hono, type Context } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createHash } from 'crypto';
 import { readFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 import { AiService, type AiAction } from './ai';
+import {
+    createAuthService,
+    sanitizeReturnPath,
+    SESSION_COOKIE_NAME,
+    sessionCookieOptions,
+    toPublicViewer,
+    verifyState,
+    quotaSubject,
+    type AuthService,
+    type PublicViewer,
+    type Viewer,
+} from './auth';
 import { MemoryCache, type HostedCache } from './cache';
 import { loadHostedConfig, publicOrigin, type HostedConfig } from './config';
 import { HostedError, toHostedError } from './errors';
-import { GitHubClient, type DiffResult, type RepoSummary } from './github';
+import { withGitHubFallback } from './github-access';
+import { GitHubClient, type AccessContext, type DiffResult, type RepoSummary } from './github';
 import { rankFiles } from './highlights';
 import {
     defaultPullListState,
@@ -51,7 +65,9 @@ interface AppBindings {
     Variables: {
         requestId: string;
         clientKey: string;
+        quotaKey: string;
         logger: Logger;
+        viewer: Viewer | null;
     };
     Bindings: {
         /** Bun server handle, used for the direct socket address. */
@@ -66,6 +82,7 @@ export interface HostedServerDeps {
     metrics?: Metrics;
     github?: GitHubClient;
     ai?: AiService;
+    auth?: AuthService;
     /** Injection point for tests that do not want to touch the filesystem. */
     assets?: AssetBundle;
 }
@@ -77,10 +94,12 @@ export interface HostedApp {
     cache: HostedCache;
     github: GitHubClient;
     ai: AiService;
+    auth: AuthService;
 }
 
 interface AssetBundle {
     indexHtml: string;
+    landingHtml: string;
     files: Map<string, { body: string; contentType: string }>;
 }
 
@@ -123,12 +142,15 @@ function loadAssets(): AssetBundle {
     for (const dir of candidates) {
         try {
             const rawIndex = readFileSync(join(dir, 'index.html'), 'utf-8');
+            const rawLanding = readFileSync(join(dir, 'landing.html'), 'utf-8');
             const raw = new Map<string, { body: string; contentType: string }>();
             for (const [name, contentType] of [
                 ['app.js', 'text/javascript; charset=utf-8'],
+                ['landing.js', 'text/javascript; charset=utf-8'],
                 ['markdown.js', 'text/javascript; charset=utf-8'],
                 ['rendering.js', 'text/javascript; charset=utf-8'],
                 ['styles.css', 'text/css; charset=utf-8'],
+                ['landing.css', 'text/css; charset=utf-8'],
             ] as const) {
                 raw.set(name, { body: readFileSync(join(dir, name), 'utf-8'), contentType });
             }
@@ -144,7 +166,7 @@ function loadAssets(): AssetBundle {
             ]));
             const servedVersions = new Map([...files].map(([name, a]) => [name, assetVersion(a.body)]));
 
-            return { indexHtml: versionAssetRefs(rawIndex, servedVersions), files };
+            return { indexHtml: versionAssetRefs(rawIndex, servedVersions), landingHtml: versionAssetRefs(rawLanding, servedVersions), files };
         } catch {
             continue;
         }
@@ -176,6 +198,7 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
     });
 
     const ai = deps.ai ?? new AiService({ config, cache, logger, metrics });
+    const auth = deps.auth ?? createAuthService({ config });
 
     const requestLimiter = new RateLimiter({
         limit: config.limits.requestsPerMinutePerIp,
@@ -215,6 +238,23 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
             status: c.res.status,
             durationMs,
         });
+    });
+
+    app.use('*', async (c, next) => {
+        const session = await auth.resolveSession(c.req.header('cookie'));
+        c.set('viewer', session.viewer);
+        c.set('quotaKey', quotaSubject(c.get('clientKey'), session.viewer));
+
+        if (session.refreshedSession) {
+            setCookie(
+                c,
+                SESSION_COOKIE_NAME,
+                session.refreshedSession,
+                sessionCookieOptions(config.isProduction),
+            );
+        }
+
+        await next();
     });
 
     app.use('*', async (c, next) => {
@@ -260,13 +300,59 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
     });
 
     app.use('/api/*', async (c, next) => {
-        const decision = requestLimiter.check(c.get('clientKey'));
+        const decision = requestLimiter.check(c.get('quotaKey'));
         c.header('x-ratelimit-remaining', String(decision.remaining));
         if (!decision.allowed) {
             metrics.increment('http_rate_limited');
             throw rateLimitError(decision);
         }
         await next();
+    });
+
+    // -------------------------------------------------------------- auth routes
+
+    app.get('/auth/login', (c) => {
+        if (!auth.enabled) throw new HostedError('not_found');
+        const returnTo = sanitizeReturnPath(c.req.query('return_to'));
+        const hint = c.req.query('screen') === 'sign-up' ? 'sign-up' : 'sign-in';
+        return c.redirect(auth.loginUrl(returnTo, hint), 302);
+    });
+
+    app.get('/auth/callback', async (c) => {
+        if (!auth.enabled) throw new HostedError('not_found');
+
+        const code = c.req.query('code');
+        if (!code) throw new HostedError('invalid_request', { logDetail: 'missing oauth code' });
+
+        const state = verifyState(c.req.query('state'), config.auth!.cookiePassword);
+        const sealedSession = await auth.authenticateCallback(code);
+
+        setCookie(c, SESSION_COOKIE_NAME, sealedSession, sessionCookieOptions(config.isProduction));
+        return c.redirect(sanitizeReturnPath(state?.returnTo), 302);
+    });
+
+    app.post('/auth/logout', async (c) => {
+        if (!auth.enabled) throw new HostedError('not_found');
+
+        const sessionData = getCookie(c, SESSION_COOKIE_NAME);
+        deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
+
+        if (!sessionData) return c.redirect('/', 302);
+
+        const returnTo = sanitizeReturnPath(c.req.query('return_to'));
+        const logoutUrl = await auth.logoutUrl(sessionData, returnTo);
+        return c.redirect(logoutUrl, 302);
+    });
+
+    app.get('/auth/github/connect', async (c) => {
+        if (!auth.enabled) throw new HostedError('not_found');
+
+        const viewer = c.get('viewer');
+        if (!viewer) throw new HostedError('unauthorized');
+
+        const returnTo = sanitizeReturnPath(c.req.query('return_to'));
+        const url = await auth.githubConnectUrl(viewer.userId, returnTo);
+        return c.redirect(url, 302);
     });
 
     // ------------------------------------------------------------- operational
@@ -277,6 +363,8 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
             status: 'ok',
             version: 1,
             aiEnabled: ai.enabled,
+            authEnabled: auth.enabled,
+            authDisabledReason: auth.enabled ? null : auth.disabledReason,
             github: {
                 authenticated: Boolean(config.githubToken),
                 rateLimitRemaining: rateLimit.remaining,
@@ -296,9 +384,14 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
     const api = new Hono<AppBindings>();
 
     api.get('/meta', (c) => {
-        const quota = ai.enabled ? ai.quotaFor(c.get('clientKey')) : null;
+        const quota = ai.enabled ? ai.quotaFor(c.get('quotaKey')) : null;
+        const viewer = c.get('viewer');
         return c.json({
             publicOrigin: origin,
+            auth: {
+                enabled: auth.enabled,
+                signedIn: Boolean(viewer),
+            },
             ai: {
                 enabled: ai.enabled,
                 ...(ai.enabled ? { quota } : { reason: 'AI is not configured on this server' }),
@@ -310,6 +403,36 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
                 maxListLimit: config.limits.maxListLimit,
             },
         });
+    });
+
+    api.get('/session', async (c) => {
+        const viewer = c.get('viewer');
+        if (!viewer) {
+            return c.json({
+                signedIn: false,
+                authEnabled: auth.enabled,
+            });
+        }
+
+        const githubStatus = auth.enabled
+            ? await auth.githubStatus(viewer.userId)
+            : { connected: false, missingScopes: ['repo'], needsReauthorization: false };
+
+        return c.json({
+            signedIn: true,
+            authEnabled: auth.enabled,
+            viewer: toPublicViewer(viewer),
+            github: githubStatus,
+        });
+    });
+
+    api.get('/me/repos', async (c) => {
+        const viewer = c.get('viewer');
+        if (!viewer) throw new HostedError('unauthorized');
+        if (!auth.enabled) throw new HostedError('not_found');
+
+        const repos = await auth.listUserRepos(viewer.userId);
+        return c.json({ repos });
     });
 
     api.get('/resolve', (c) => {
@@ -330,26 +453,51 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
 
     api.get('/repos/:owner/:repo', async (c) => {
         const { owner, repo } = repoParams(c);
-        const summary = await github.getRepo(owner, repo);
+        const { result: summary } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
         return c.json({ repo: toPublicRepo(summary) });
     });
 
     api.get('/repos/:owner/:repo/commits', async (c) => {
         const { owner, repo } = repoParams(c);
-        const summary = await github.getRepo(owner, repo);
+        const { result: summary } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
         const ref = optionalRef(c.req.query('ref')) ?? summary.defaultBranch;
         const limit = parseLimit(c.req.query('limit'), 30, config.limits.maxListLimit);
 
-        const commits = await github.listCommits(owner, repo, ref, limit);
+        const { result: commits } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.listCommits(owner, repo, ref, limit, access),
+        );
         return c.json({ ref, commits });
     });
 
     api.get('/repos/:owner/:repo/branches', async (c) => {
         const { owner, repo } = repoParams(c);
-        const summary = await github.getRepo(owner, repo);
+        const { result: summary } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
         const limit = parseLimit(c.req.query('limit'), 100, config.limits.maxListLimit);
 
-        const branches = await github.listBranches(owner, repo, limit, summary.defaultBranch);
+        const { result: branches } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.listBranches(owner, repo, limit, summary.defaultBranch, access),
+        );
         return c.json({ defaultBranch: summary.defaultBranch, branches });
     });
 
@@ -358,28 +506,61 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         const limit = parseLimit(c.req.query('limit'), 30, config.limits.maxListLimit);
         const state = parseState(c.req.query('state'));
 
-        await github.getRepo(owner, repo);
-        const pulls = await github.listPulls(owner, repo, { state, limit });
+        await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
+        const { result: pulls } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.listPulls(owner, repo, { state, limit }, access),
+        );
         return c.json({ state, pulls });
     });
 
     api.get('/repos/:owner/:repo/pulls/:number', async (c) => {
         const { owner, repo } = repoParams(c);
         const number = parsePullNumberParam(c.req.param('number'));
-        await github.getRepo(owner, repo);
-        const pull = await github.getPull(owner, repo, number);
+        await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
+        const { result: pull } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getPull(owner, repo, number, access),
+        );
         return c.json({ pull });
     });
 
     api.get('/repos/:owner/:repo/pulls/:number/diff', async (c) => {
         const { owner, repo } = repoParams(c);
         const number = parsePullNumberParam(c.req.param('number'));
-        // Confirm the repository is public before fetching or caching any pull
-        // request metadata with the server's token.
-        const summary = await github.getRepo(owner, repo);
-        const pull = await github.getPull(owner, repo, number);
+        const { result: summary } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
+        const { result: pull } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getPull(owner, repo, number, access),
+        );
 
-        const diff = await github.getPullDiff(owner, repo, summary.id, pull);
+        const { result: diff } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getPullDiff(owner, repo, summary.id, pull, access),
+        );
         return c.json({ pull, ...toPublicDiff(diff) });
     });
 
@@ -388,11 +569,24 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         const sha = c.req.param('sha');
         if (!isValidSha(sha)) throw new HostedError('invalid_request', { logDetail: 'invalid sha parameter' });
 
-        const summary = await github.getRepo(owner, repo);
-        // Resolve first: a short SHA is a mutable-looking handle onto immutable
-        // content, and the cache must key on the full value.
-        const commit = await github.resolveCommit(owner, repo, sha);
-        const diff = await github.getCommitDiff(owner, repo, summary.id, commit);
+        const { result: summary } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
+        const { result: commit } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.resolveCommit(owner, repo, sha, access),
+        );
+        const { result: diff } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getCommitDiff(owner, repo, summary.id, commit, access),
+        );
         return c.json({ commit, ...toPublicDiff(diff) });
     });
 
@@ -402,8 +596,15 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         const head = requiredRef(c.req.query('head'));
         const separator = c.req.query('separator') === '..' ? '..' : '...';
 
-        const summary = await github.getRepo(owner, repo);
+        const { result: summary } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
         const { baseCommit, headCommit, upstreamRefs } = await resolveComparePair(
+            auth,
+            c.get('viewer'),
             github,
             owner,
             repo,
@@ -411,15 +612,20 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
             head,
         );
 
-        const diff = await github.getCompareDiff(
-            owner,
-            repo,
-            summary.id,
-            baseCommit.sha,
-            headCommit.sha,
-            separator,
-            undefined,
-            upstreamRefs,
+        const { result: diff } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, compareAccess) => client.getCompareDiff(
+                owner,
+                repo,
+                summary.id,
+                baseCommit.sha,
+                headCommit.sha,
+                separator,
+                compareAccess,
+                upstreamRefs,
+            ),
         );
 
         return c.json({
@@ -434,15 +640,30 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         const { owner, repo } = repoParams(c);
         const kind = parseNeighborKind(c.req.query('kind'));
         const scanLimit = Math.min(config.limits.maxNeighborScan, config.limits.maxListLimit);
-        const summary = await github.getRepo(owner, repo);
+        const { result: summary } = await withGitHubFallback(
+            auth,
+            c.get('viewer'),
+            github,
+            (client, access) => client.getRepo(owner, repo, access),
+        );
 
         if (kind === 'pull') {
             const number = parsePullNumberParam(c.req.query('number') ?? undefined);
-            const pull = await github.getPull(owner, repo, number);
+            const { result: pull } = await withGitHubFallback(
+                auth,
+                c.get('viewer'),
+                github,
+                (client, access) => client.getPull(owner, repo, number, access),
+            );
             const state = c.req.query('state')
                 ? parseState(c.req.query('state'))
                 : defaultPullListState(pull);
-            const pulls = await github.listPulls(owner, repo, { state, limit: scanLimit });
+            const { result: pulls } = await withGitHubFallback(
+                auth,
+                c.get('viewer'),
+                github,
+                (client, access) => client.listPulls(owner, repo, { state, limit: scanLimit }, access),
+            );
             return c.json(resolvePullNeighbors(owner, repo, number, pulls));
         }
 
@@ -452,8 +673,18 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
                 throw new HostedError('invalid_request', { logDetail: 'invalid sha parameter' });
             }
             const ref = optionalRef(c.req.query('ref')) ?? summary.defaultBranch;
-            const commit = await github.resolveCommit(owner, repo, sha);
-            const commits = await github.listCommits(owner, repo, ref, scanLimit);
+            const { result: commit } = await withGitHubFallback(
+                auth,
+                c.get('viewer'),
+                github,
+                (client, access) => client.resolveCommit(owner, repo, sha, access),
+            );
+            const { result: commits } = await withGitHubFallback(
+                auth,
+                c.get('viewer'),
+                github,
+                (client, access) => client.listCommits(owner, repo, ref, scanLimit, access),
+            );
             return c.json(resolveCommitNeighbors(owner, repo, commit.sha, commits, commit.parents));
         }
 
@@ -461,7 +692,12 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
             const base = requiredRef(c.req.query('base'));
             const head = requiredRef(c.req.query('head'));
             const separator = c.req.query('separator') === '..' ? '..' : '...';
-            const branches = await github.listBranches(owner, repo, scanLimit, summary.defaultBranch);
+            const { result: branches } = await withGitHubFallback(
+                auth,
+                c.get('viewer'),
+                github,
+                (client, access) => client.listBranches(owner, repo, scanLimit, summary.defaultBranch, access),
+            );
             return c.json(resolveBranchNeighbors(owner, repo, base, head, branches, separator));
         }
 
@@ -489,7 +725,14 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         // The diff is re-fetched server-side from the identifiers rather than
         // accepted from the request body. Trusting client-supplied diff text
         // would turn this endpoint into an open, operator-funded LLM proxy.
-        const { diff, contentKey } = await resolveAiTarget(github, owner, repo, target);
+        const { diff, contentKey, access } = await resolveAiTarget(
+            auth,
+            c.get('viewer'),
+            github,
+            owner,
+            repo,
+            target,
+        );
         const fileOrder = rankFiles(diff.files).order;
 
         const result = await ai.run({
@@ -497,8 +740,9 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
             diffs: diff.files,
             question: typeof body.question === 'string' ? body.question : undefined,
             contentKey,
-            clientKey: c.get('clientKey'),
+            clientKey: c.get('quotaKey'),
             fileOrder,
+            scope: access.scope,
             // A visitor who navigates away should release the global AI slot and
             // stop spending the operator's budget immediately, rather than at the
             // 90-second provider timeout.
@@ -507,7 +751,7 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
 
         return c.json({
             ...result,
-            quota: ai.quotaFor(c.get('clientKey')),
+            quota: ai.quotaFor(c.get('quotaKey')),
             diffTruncation: diff.truncation,
         });
     });
@@ -554,20 +798,28 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
 
     app.get('*', (c) => {
         const pathname = new URL(c.req.url).pathname;
+        const viewer = c.get('viewer');
+
+        if (pathname === '/' && !viewer) {
+            return htmlResponse(c, renderLanding(assets.landingHtml, config, auth.enabled), 200);
+        }
+
         const resolved = parseHostedPath(pathname);
 
         if (!resolved.ok) {
-            // Unsupported shapes still render the app so the visitor gets an
-            // explanation and a paste box rather than a bare 404 body.
             return htmlResponse(c, renderIndex(assets.indexHtml, config, {
                 kind: 'unsupported',
                 reason: resolved.reason,
+                viewer: viewer ? toPublicViewer(viewer) : null,
+                authEnabled: auth.enabled,
             }), 404);
         }
 
         return htmlResponse(c, renderIndex(assets.indexHtml, config, {
             kind: 'route',
             route: resolved.route,
+            viewer: viewer ? toPublicViewer(viewer) : null,
+            authEnabled: auth.enabled,
         }), 200);
     });
 
@@ -596,7 +848,7 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         return c.json(hosted.toBody(requestId), hosted.status as 400);
     });
 
-    return { app, config, metrics, cache, github, ai };
+    return { app, config, metrics, cache, github, ai, auth };
 }
 
 // ------------------------------------------------------------------- helpers
@@ -743,19 +995,45 @@ async function readBoundedRequestBody(request: Request, maxBytes: number): Promi
  * to resolve here than under the fork's assumed name.
  */
 async function resolveRefCommit(
+    auth: AuthService,
+    viewer: Viewer | null,
     github: GitHubClient,
     owner: string,
     repo: string,
     ref: string,
+    access?: AccessContext,
 ) {
     const qualified = splitQualifiedRef(ref);
-    if (!qualified) return github.resolveCommit(owner, repo, ref);
+    if (!qualified) {
+        if (access) return github.resolveCommit(owner, repo, ref, access);
+        const { result } = await withGitHubFallback(
+            auth,
+            viewer,
+            github,
+            (client, resolvedAccess) => client.resolveCommit(owner, repo, ref, resolvedAccess),
+        );
+        return result;
+    }
 
     try {
-        return await github.resolveCommit(qualified.owner, repo, qualified.ref);
+        if (access) return await github.resolveCommit(qualified.owner, repo, qualified.ref, access);
+        const { result } = await withGitHubFallback(
+            auth,
+            viewer,
+            github,
+            (client, resolvedAccess) => client.resolveCommit(qualified.owner, repo, qualified.ref, resolvedAccess),
+        );
+        return result;
     } catch (error) {
         if (!(error instanceof HostedError) || error.code !== 'not_found') throw error;
-        return github.resolveCommit(owner, repo, qualified.ref);
+        if (access) return github.resolveCommit(owner, repo, qualified.ref, access);
+        const { result } = await withGitHubFallback(
+            auth,
+            viewer,
+            github,
+            (client, resolvedAccess) => client.resolveCommit(owner, repo, qualified.ref, resolvedAccess),
+        );
+        return result;
     }
 }
 
@@ -769,6 +1047,8 @@ async function resolveRefCommit(
  * still provide the immutable cache identity.
  */
 async function resolveComparePair(
+    auth: AuthService,
+    viewer: Viewer | null,
     github: GitHubClient,
     owner: string,
     repo: string,
@@ -776,8 +1056,8 @@ async function resolveComparePair(
     head: string,
 ) {
     const [baseCommit, headCommit] = await Promise.all([
-        resolveRefCommit(github, owner, repo, base),
-        resolveRefCommit(github, owner, repo, head),
+        resolveRefCommit(auth, viewer, github, owner, repo, base),
+        resolveRefCommit(auth, viewer, github, owner, repo, head),
     ]);
 
     const isCrossFork = Boolean(splitQualifiedRef(base) || splitQualifiedRef(head));
@@ -796,20 +1076,37 @@ async function resolveComparePair(
  * exact content it described.
  */
 async function resolveAiTarget(
+    auth: AuthService,
+    viewer: Viewer | null,
     github: GitHubClient,
     owner: string,
     repo: string,
     target: Record<string, unknown>,
-): Promise<{ diff: DiffResult; contentKey: string }> {
-    const summary = await github.getRepo(owner, repo);
+): Promise<{ diff: DiffResult; contentKey: string; access: AccessContext }> {
+    const { result: summary } = await withGitHubFallback(
+        auth,
+        viewer,
+        github,
+        (client, access) => client.getRepo(owner, repo, access),
+    );
     const kind = target.kind;
 
     if (kind === 'commit') {
         const sha = stringField(target.sha);
         if (!isValidSha(sha)) throw new HostedError('invalid_request', { logDetail: 'invalid target sha' });
-        const commit = await github.resolveCommit(owner, repo, sha);
-        const diff = await github.getCommitDiff(owner, repo, summary.id, commit);
-        return { diff, contentKey: `${summary.id}:commit:${commit.sha}` };
+        const { result: commit, access } = await withGitHubFallback(
+            auth,
+            viewer,
+            github,
+            (client, resolvedAccess) => client.resolveCommit(owner, repo, sha, resolvedAccess),
+        );
+        const { result: diff } = await withGitHubFallback(
+            auth,
+            viewer,
+            github,
+            (client, resolvedAccess) => client.getCommitDiff(owner, repo, summary.id, commit, resolvedAccess),
+        );
+        return { diff, contentKey: `${summary.id}:commit:${commit.sha}`, access };
     }
 
     if (kind === 'pull') {
@@ -817,9 +1114,19 @@ async function resolveAiTarget(
         if (!Number.isInteger(number) || number < 1) {
             throw new HostedError('invalid_request', { logDetail: 'invalid target pull number' });
         }
-        const pull = await github.getPull(owner, repo, number);
-        const diff = await github.getPullDiff(owner, repo, summary.id, pull);
-        return { diff, contentKey: `${summary.id}:pull:${pull.baseSha}:${pull.headSha}` };
+        const { result: pull, access } = await withGitHubFallback(
+            auth,
+            viewer,
+            github,
+            (client, resolvedAccess) => client.getPull(owner, repo, number, resolvedAccess),
+        );
+        const { result: diff } = await withGitHubFallback(
+            auth,
+            viewer,
+            github,
+            (client, resolvedAccess) => client.getPullDiff(owner, repo, summary.id, pull, resolvedAccess),
+        );
+        return { diff, contentKey: `${summary.id}:pull:${pull.baseSha}:${pull.headSha}`, access };
     }
 
     if (kind === 'compare') {
@@ -830,25 +1137,33 @@ async function resolveAiTarget(
         }
         const separator = target.separator === '..' ? '..' : '...';
         const { baseCommit, headCommit, upstreamRefs } = await resolveComparePair(
+            auth,
+            viewer,
             github,
             owner,
             repo,
             base,
             head,
         );
-        const diff = await github.getCompareDiff(
-            owner,
-            repo,
-            summary.id,
-            baseCommit.sha,
-            headCommit.sha,
-            separator,
-            undefined,
-            upstreamRefs,
+        const { result: diff, access } = await withGitHubFallback(
+            auth,
+            viewer,
+            github,
+            (client, resolvedAccess) => client.getCompareDiff(
+                owner,
+                repo,
+                summary.id,
+                baseCommit.sha,
+                headCommit.sha,
+                separator,
+                resolvedAccess,
+                upstreamRefs,
+            ),
         );
         return {
             diff,
             contentKey: `${summary.id}:compare:${baseCommit.sha}${separator}${headCommit.sha}`,
+            access,
         };
     }
 
@@ -882,8 +1197,22 @@ function toPublicDiff(diff: DiffResult) {
 }
 
 type IndexState =
-    | { kind: 'route'; route: HostedRoute }
-    | { kind: 'unsupported'; reason: string };
+    | { kind: 'route'; route: HostedRoute; viewer: PublicViewer | null; authEnabled: boolean }
+    | { kind: 'unsupported'; reason: string; viewer: PublicViewer | null; authEnabled: boolean };
+
+function renderLanding(template: string, config: HostedConfig, authEnabled: boolean): string {
+    const origin = publicOrigin(config);
+    const bootstrap = JSON.stringify({ authEnabled }).replace(/</g, '\\u003c');
+
+    return template
+        .replaceAll('{{TITLE}}', escapeHtml('DiffStudy — Understand any GitHub change'))
+        .replaceAll('{{DESCRIPTION}}', escapeHtml(
+            'Browse GitHub pull requests, commits, and comparisons with AI-powered explanations. Sign in to access private repositories.',
+        ))
+        .replaceAll('{{CANONICAL}}', escapeHtml(`${origin}/`))
+        .replaceAll('{{BOOTSTRAP}}', escapeHtml(bootstrap))
+        .replaceAll('{{AUTH_ENABLED}}', authEnabled ? 'true' : 'false');
+}
 
 function escapeHtml(value: string): string {
     return value
@@ -942,7 +1271,11 @@ function renderIndex(template: string, config: HostedConfig, state: IndexState):
         }
     }
 
-    const bootstrap = JSON.stringify(state).replace(/</g, '\\u003c');
+    const bootstrap = JSON.stringify({
+        ...state,
+        viewer: state.viewer,
+        authEnabled: state.authEnabled,
+    }).replace(/</g, '\\u003c');
 
     return template
         .replaceAll('{{TITLE}}', escapeHtml(title))
@@ -974,6 +1307,7 @@ export function startHostedServer(deps: HostedServerDeps = {}) {
         publicOrigin: publicOrigin(config),
         aiEnabled: hosted.ai.enabled,
         aiDisabledReason: config.aiDisabledReason,
+        authEnabled: hosted.auth.enabled,
         githubAuthenticated: Boolean(config.githubToken),
     });
 

@@ -89,6 +89,7 @@ const MAX_REF_LENGTH = 255;
 const RESERVED_SEGMENTS = new Set([
     'api',
     'assets',
+    'auth',
     'healthz',
     'metrics',
     'favicon.ico',

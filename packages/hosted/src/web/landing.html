@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL}}">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:url" content="{{CANONICAL}}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESCRIPTION}}">
+
+  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/landing.css">
+</head>
+
+<body data-bootstrap="{{BOOTSTRAP}}">
+  <header class="landing-header">
+    <a class="brand" href="/">
+      <span class="brand-mark" aria-hidden="true">◧</span>
+      <span class="brand-name">DiffStudy</span>
+    </a>
+    <nav class="landing-nav" aria-label="Account">
+      <a class="button button-ghost" href="/auth/login">Sign in</a>
+      <a class="button" href="/auth/login?screen=sign-up">Get started</a>
+    </nav>
+  </header>
+
+  <main class="landing-main">
+    <section class="landing-hero">
+      <p class="landing-eyebrow">Hosted diff browser</p>
+      <h1>Understand any GitHub change</h1>
+      <p class="landing-lead">
+        Take any GitHub URL and replace <code>github.com</code> with this host.
+        Pull requests, commits, and comparisons all work — with optional AI explanations.
+      </p>
+
+      <form class="landing-switcher" id="landingSwitcher" role="search">
+        <label class="visually-hidden" for="landingInput">GitHub URL or owner/repo</label>
+        <input id="landingInput" name="url" type="text" autocomplete="off" spellcheck="false"
+          placeholder="Paste a GitHub URL or owner/repo">
+        <button type="submit" class="button">Open</button>
+      </form>
+      <p class="landing-hint" id="landingHint" hidden></p>
+
+      <div class="landing-examples">
+        <p>Try a public repository:</p>
+        <ul>
+          <li><a href="/facebook/react">facebook/react</a></li>
+          <li><a href="/vercel/next.js">vercel/next.js</a></li>
+          <li><a href="/oven-sh/bun">oven-sh/bun</a></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="landing-features">
+      <article>
+        <h2>Swap the host</h2>
+        <p>Paste a pull request, commit, or compare URL. DiffStudy keeps the same path grammar as GitHub.</p>
+      </article>
+      <article>
+        <h2>AI explanations</h2>
+        <p>Summarise a change, ask questions, and get highlights on the files that matter most.</p>
+      </article>
+      <article>
+        <h2>Private repositories</h2>
+        <p>Sign in and connect GitHub to browse repositories only you can access. Tokens stay with WorkOS — not on this server.</p>
+      </article>
+    </section>
+
+    <section class="landing-cli">
+      <h2>Prefer local?</h2>
+      <p>Install the CLI for terminal diffs, MCP, and your own machine's git repositories.</p>
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/lertsoft/DiffLearn/main/install.sh | bash</code></pre>
+    </section>
+  </main>
+
+  <footer class="landing-footer">
+    <p>DiffStudy helps developers understand code changes through interactive diffs and AI-powered explanations.</p>
+  </footer>
+
+  <script type="module" src="/assets/landing.js"></script>
+</body>
+
+</html>

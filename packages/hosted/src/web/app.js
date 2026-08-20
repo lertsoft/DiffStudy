@@ -20,6 +20,7 @@ const repoSwitcher = document.getElementById('repoSwitcher');
 const repoInput = document.getElementById('repoInput');
 const themeToggle = document.getElementById('themeToggle');
 const githubLink = document.getElementById('githubLink');
+const authChrome = document.getElementById('authChrome');
 
 export const RECENT_REPOS_KEY = 'diffstudy.recentRepos';
 export const THEME_KEY = 'diffstudy.theme';
@@ -36,6 +37,7 @@ const AUTO_COLLAPSE_LINES = 300;
 const EAGER_FILE_COUNT = 5;
 
 let meta = null;
+let session = null;
 let currentRequest = null;
 /** Latest neighbor payload for keyboard stepper shortcuts. */
 let currentNeighbors = null;
@@ -297,6 +299,66 @@ function applyTheme(theme) {
 themeToggle.addEventListener('click', () => {
     applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
 });
+
+async function loadSession() {
+    try {
+        session = await api('/api/v1/session');
+    } catch {
+        session = { signedIn: false, authEnabled: false };
+    }
+    renderAuthChrome();
+}
+
+function renderAuthChrome() {
+    if (!authChrome) return;
+    clear(authChrome);
+
+    if (!session?.authEnabled) {
+        authChrome.hidden = true;
+        return;
+    }
+
+    authChrome.hidden = false;
+
+    if (!session.signedIn) {
+        authChrome.appendChild(el('a', {
+            class: 'button button-small',
+            href: `/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`,
+            text: 'Sign in',
+        }));
+        return;
+    }
+
+    const menu = el('details', { class: 'auth-menu' });
+    const summary = el('summary', {
+        class: 'auth-avatar',
+        text: session.viewer?.initials ?? '?',
+        aria: { label: `Signed in as ${session.viewer?.displayName ?? 'user'}` },
+    });
+    const panel = el('div', { class: 'auth-menu-panel' }, [
+        el('p', { class: 'auth-menu-name', text: session.viewer?.displayName ?? 'Signed in' }),
+        el('p', { class: 'auth-menu-email', text: session.viewer?.email ?? '' }),
+    ]);
+
+    if (!session.github?.connected || session.github?.needsReauthorization) {
+        panel.appendChild(el('a', {
+            class: 'button button-small',
+            href: `/auth/github/connect?return_to=${encodeURIComponent(location.pathname + location.search)}`,
+            text: session.github?.needsReauthorization ? 'Reconnect GitHub' : 'Connect GitHub',
+        }));
+    }
+
+    const logoutButton = el('button', { type: 'button', class: 'button button-small button-ghost', text: 'Sign out' });
+    logoutButton.addEventListener('click', async () => {
+        await fetch(`/auth/logout?return_to=${encodeURIComponent('/')}`, { method: 'POST' });
+        location.assign('/');
+    });
+    panel.appendChild(logoutButton);
+
+    menu.appendChild(summary);
+    menu.appendChild(panel);
+    authChrome.appendChild(menu);
+}
 
 // ------------------------------------------------------------- shared pieces
 
@@ -1307,11 +1369,53 @@ function setGitHubLink(url) {
 
 function renderError(error) {
     if (error instanceof ApiError && error.code === 'not_found') {
+        const actions = [el('a', { class: 'button', href: '/', text: 'Start over', 'data-route': '' })];
+        let body = 'That repository, pull request, or commit is not available.';
+
+        if (session?.authEnabled && !session.signedIn) {
+            body = 'This repository may be private. Sign in and connect GitHub to browse repositories you can access.';
+            actions.unshift(el('a', {
+                class: 'button',
+                href: `/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`,
+                text: 'Sign in',
+            }));
+        } else if (session?.authEnabled && session.signedIn && !session.github?.connected) {
+            body = 'Connect GitHub to browse private repositories you can access.';
+            actions.unshift(el('a', {
+                class: 'button',
+                href: `/auth/github/connect?return_to=${encodeURIComponent(location.pathname + location.search)}`,
+                text: 'Connect GitHub',
+            }));
+        } else if (session?.authEnabled && session.signedIn && session.github?.needsReauthorization) {
+            body = 'Your GitHub connection needs the repo scope. Reconnect to browse private repositories.';
+            actions.unshift(el('a', {
+                class: 'button',
+                href: `/auth/github/connect?return_to=${encodeURIComponent(location.pathname + location.search)}`,
+                text: 'Reconnect GitHub',
+            }));
+        } else if (session?.authEnabled && session.signedIn) {
+            body = 'That repository, pull request, or commit is not available with your current GitHub access.';
+        }
+
         setContent([stateBlock({
             title: 'Not found',
-            body: 'That repository, pull request, or commit is not available. Private repositories need authentication, which is not enabled yet.',
+            body,
             tone: 'error',
-            actions: [el('a', { class: 'button', href: '/', text: 'Start over', 'data-route': '' })],
+            actions,
+        })]);
+        return;
+    }
+
+    if (error instanceof ApiError && error.code === 'unauthorized') {
+        setContent([stateBlock({
+            title: 'Sign in required',
+            body: 'Sign in to continue.',
+            tone: 'warning',
+            actions: [el('a', {
+                class: 'button',
+                href: `/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`,
+                text: 'Sign in',
+            })],
         })]);
         return;
     }
@@ -1409,8 +1513,20 @@ async function start() {
     try {
         meta = await api('/api/v1/meta');
     } catch {
-        // The app still works without metadata; the AI panel just stays hidden.
-        meta = { ai: { enabled: false }, limits: {} };
+        meta = { ai: { enabled: false }, limits: {}, auth: { enabled: false } };
+    }
+
+    if (bootstrap?.viewer) {
+        session = {
+            signedIn: true,
+            authEnabled: Boolean(bootstrap.authEnabled),
+            viewer: bootstrap.viewer,
+            github: { connected: false, missingScopes: ['repo'], needsReauthorization: false },
+        };
+        renderAuthChrome();
+        void loadSession();
+    } else {
+        await loadSession();
     }
 
     if (bootstrap?.kind === 'unsupported') {

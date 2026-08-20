@@ -104,9 +104,17 @@ const ASSETS = {
         '<link rel="canonical" href="{{CANONICAL}}">',
         '</head><body data-bootstrap="{{BOOTSTRAP}}"></body></html>',
     ].join(''),
+    landingHtml: [
+        '<!DOCTYPE html><html><head><title>{{TITLE}}</title>',
+        '<meta name="description" content="{{DESCRIPTION}}">',
+        '<link rel="canonical" href="{{CANONICAL}}">',
+        '</head><body data-bootstrap="{{BOOTSTRAP}}">{{AUTH_ENABLED}}</body></html>',
+    ].join(''),
     files: new Map([
         ['app.js', { body: 'export const x = 1;', contentType: 'text/javascript; charset=utf-8' }],
+        ['landing.js', { body: 'export const l = 1;', contentType: 'text/javascript; charset=utf-8' }],
         ['styles.css', { body: 'body { color: red; }', contentType: 'text/css; charset=utf-8' }],
+        ['landing.css', { body: 'body { color: blue; }', contentType: 'text/css; charset=utf-8' }],
         ['markdown.js', { body: 'export const y = 2;', contentType: 'text/javascript; charset=utf-8' }],
         ['rendering.js', { body: 'export const z = 3;', contentType: 'text/javascript; charset=utf-8' }],
     ]),
@@ -959,7 +967,8 @@ describe('SPA shell', () => {
         expect(commit).toContain(`<link rel="canonical" href="${ORIGIN}/owner/repo/commit/${SHA_HEAD}">`);
 
         const home = await (await get(makeApp(), '/')).text();
-        expect(home).toContain('<title>DiffStudy</title>');
+        expect(home).toContain('Understand any GitHub change');
+        expect(home).toContain('authEnabled');
     });
 
     test('an unsupported route returns 404 but still renders the app', async () => {
@@ -1045,7 +1054,7 @@ describe('asset versioning', () => {
         app.app.request(new Request(`${ORIGIN}${path}`));
 
     test('the HTML references a versioned script and stylesheet', async () => {
-        const html = await (await request(realApp(), '/')).text();
+        const html = await (await request(realApp(), '/facebook/react')).text();
 
         expect(html).toMatch(/\/assets\/app\.js\?v=[0-9a-f]{12}/);
         expect(html).toMatch(/\/assets\/styles\.css\?v=[0-9a-f]{12}/);
@@ -1060,8 +1069,8 @@ describe('asset versioning', () => {
     });
 
     test('the version changes only when the bytes change', async () => {
-        const first = await (await request(realApp(), '/')).text();
-        const second = await (await request(realApp(), '/')).text();
+        const first = await (await request(realApp(), '/facebook/react')).text();
+        const second = await (await request(realApp(), '/facebook/react')).text();
 
         const version = (html: string) => html.match(/\/assets\/app\.js\?v=([0-9a-f]{12})/)?.[1];
         expect(version(first)).toBe(version(second));
