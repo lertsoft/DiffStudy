@@ -7,11 +7,11 @@ import (
 )
 
 func TestLoadConfigFromEnv(t *testing.T) {
-	t.Setenv("DIFFLEARN_LLM_PROVIDER", "openai")
+	t.Setenv("DIFFSTUDY_LLM_PROVIDER", "openai")
 	t.Setenv("OPENAI_API_KEY", "test-key")
-	t.Setenv("DIFFLEARN_MODEL", "gpt-test")
-	t.Setenv("DIFFLEARN_TEMPERATURE", "0.7")
-	t.Setenv("DIFFLEARN_MAX_TOKENS", "1024")
+	t.Setenv("DIFFSTUDY_MODEL", "gpt-test")
+	t.Setenv("DIFFSTUDY_TEMPERATURE", "0.7")
+	t.Setenv("DIFFSTUDY_MAX_TOKENS", "1024")
 
 	cfg := LoadConfig()
 	if cfg.Provider != ProviderOpenAI {
@@ -31,15 +31,15 @@ func TestLoadConfigFromEnv(t *testing.T) {
 func TestLoadConfigFromDotfile(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
-	t.Setenv("DIFFLEARN_LLM_PROVIDER", "")
+	t.Setenv("DIFFSTUDY_LLM_PROVIDER", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("ANTHROPIC_API_KEY", "")
 	t.Setenv("GOOGLE_AI_API_KEY", "")
-	t.Setenv("DIFFLEARN_MODEL", "")
+	t.Setenv("DIFFSTUDY_MODEL", "")
 
-	content := "DIFFLEARN_LLM_PROVIDER=ollama\nDIFFLEARN_MODEL=llama3.2\n"
-	if err := os.WriteFile(filepath.Join(tmpHome, ".difflearn"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write .difflearn: %v", err)
+	content := "DIFFSTUDY_LLM_PROVIDER=ollama\nDIFFSTUDY_MODEL=llama3.2\n"
+	if err := os.WriteFile(filepath.Join(tmpHome, ".diffstudy"), []byte(content), 0o644); err != nil {
+		t.Fatalf("write .diffstudy: %v", err)
 	}
 
 	cfg := LoadConfig()

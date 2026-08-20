@@ -1,4 +1,4 @@
-module difflearn-go
+module diffstudy-go
 
 go 1.22
 

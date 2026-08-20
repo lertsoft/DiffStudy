@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 
-	"difflearn-go/internal/config"
-	"difflearn-go/internal/git"
-	"difflearn-go/internal/llm"
+	"diffstudy-go/internal/config"
+	"diffstudy-go/internal/git"
+	"diffstudy-go/internal/llm"
 )
 
 type rpcReq struct {

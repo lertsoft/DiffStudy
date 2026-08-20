@@ -1,12 +1,12 @@
 #!/bin/bash
-# DiffLearn Binary Installer
+# DiffStudy Binary Installer
 # Downloads and installs the correct binary for your OS/Arch from GitHub Releases.
 
 set -e
 
 # Configuration
-GITHUB_REPO="lertsoft/DiffLearn" # Default based on local user, change if different!
-BINARY_NAME="difflearn"
+GITHUB_REPO="lertsoft/DiffStudy" # Default based on local user, change if different!
+BINARY_NAME="diffstudy"
 INSTALL_DIR="/usr/local/bin"
 
 # Colors
@@ -15,7 +15,7 @@ BLUE='\033[0;34m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-echo -e "${BLUE}=== DiffLearn Installer ===${NC}"
+echo -e "${BLUE}=== DiffStudy Installer ===${NC}"
 
 # 1. Detect OS & Arch
 OS="$(uname -s)"
@@ -37,8 +37,8 @@ case "${ARCH}" in
 esac
 
 # Construct binary name matching package.json build scripts
-# difflearn-macos-arm64, difflearn-linux-x64, etc.
-TARGET_ASSET="difflearn-${OS_TYPE}-${ARCH_TYPE}"
+# diffstudy-macos-arm64, diffstudy-linux-x64, etc.
+TARGET_ASSET="diffstudy-${OS_TYPE}-${ARCH_TYPE}"
 if [ "$OS_TYPE" == "windows" ]; then
     TARGET_ASSET="${TARGET_ASSET}.exe"
 fi
@@ -91,9 +91,9 @@ else
 fi
 
 # 5. Verify
-if command -v difflearn &> /dev/null; then
+if command -v diffstudy &> /dev/null; then
     echo -e "${GREEN}=== Installation Complete! ===${NC}"
-    echo -e "Run '${GREEN}difflearn web${NC}' to start."
+    echo -e "Run '${GREEN}diffstudy web${NC}' to start."
 else
     echo -e "${RED}Warning: Installed but not in PATH?${NC}"
     echo "Location: ${INSTALL_DIR}/${BINARY_NAME}"

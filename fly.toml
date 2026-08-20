@@ -1,4 +1,4 @@
-# Fly.io configuration for the hosted DiffLearn web service.
+# Fly.io configuration for the hosted DiffStudy web service.
 #
 # Secrets are never listed here. Set them with `fly secrets set`:
 #
@@ -9,25 +9,25 @@
 # machine; a bare clone cache or durable SQLite would need one, and both are
 # deliberately deferred until telemetry shows they are necessary.
 
-app = "difflearn"
+app = "diffstudy"
 primary_region = "iad"
 
 [build]
-dockerfile = "Dockerfile"
+dockerfile = "packages/hosted/Dockerfile"
 
 [env]
 NODE_ENV = "production"
 PORT = "8080"
-DIFFLEARN_BIND_HOST = "0.0.0.0"
-DIFFLEARN_PUBLIC_SCHEME = "https"
+DIFFSTUDY_BIND_HOST = "0.0.0.0"
+DIFFSTUDY_PUBLIC_SCHEME = "https"
 # Replace with the real hostname once the domain is registered. Everything reads
 # this value, so nothing else has to change.
-DIFFLEARN_PUBLIC_HOST = "difflearn.fly.dev"
+DIFFSTUDY_PUBLIC_HOST = "diffstudy.fly.dev"
 # Fly terminates TLS and appends the client address, so forwarded headers are
 # trustworthy here and are what per-IP metering keys on.
-DIFFLEARN_TRUST_PROXY = "true"
-DIFFLEARN_LOG_LEVEL = "info"
-DIFFLEARN_DAILY_AI_SPEND_USD = "5"
+DIFFSTUDY_TRUST_PROXY = "true"
+DIFFSTUDY_LOG_LEVEL = "info"
+DIFFSTUDY_DAILY_AI_SPEND_USD = "5"
 
 [http_service]
 internal_port = 8080

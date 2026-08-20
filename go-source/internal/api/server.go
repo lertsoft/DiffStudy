@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"difflearn-go/internal/config"
-	"difflearn-go/internal/git"
-	"difflearn-go/internal/llm"
-	webassets "difflearn-go/web"
+	"diffstudy-go/internal/config"
+	"diffstudy-go/internal/git"
+	"diffstudy-go/internal/llm"
+	webassets "diffstudy-go/web"
 )
 
 type diffRequestBody struct {
@@ -133,7 +133,7 @@ func StartAPIServer(port int, repoPath string) error {
 		}
 		cfg := config.LoadConfig()
 		writeJSON(w, 200, map[string]any{
-			"name":         "difflearn",
+			"name":         "diffstudy",
 			"version":      "0.3.0",
 			"status":       "running",
 			"llmAvailable": config.IsLLMAvailable(cfg),
@@ -371,7 +371,7 @@ func StartAPIServer(port int, repoPath string) error {
 	mux.HandleFunc("/summary", aiHandler("summary"))
 
 	addr := fmt.Sprintf(":%d", port)
-	fmt.Printf("\n🔍 DiffLearn Web UI running at http://localhost:%d\n", port)
+	fmt.Printf("\n🔍 DiffStudy Web UI running at http://localhost:%d\n", port)
 	fmt.Printf("   API available at http://localhost:%d/diff/local\n\n", port)
 	return http.ListenAndServe(addr, mux)
 }

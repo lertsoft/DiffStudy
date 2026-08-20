@@ -1,0 +1,17 @@
+{
+  "name": "@diffstudy/hosted",
+  "version": "0.4.0",
+  "description": "DiffStudy hosted web service",
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "dev": "bun --watch run src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@diffstudy/shared": "workspace:*",
+    "hono": "^4.6.0"
+  },
+  "license": "MIT"
+}

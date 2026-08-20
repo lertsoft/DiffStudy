@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"difflearn-go/internal/config"
+	"diffstudy-go/internal/config"
 )
 
 type ChatMessage struct {

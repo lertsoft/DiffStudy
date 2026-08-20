@@ -62,7 +62,7 @@ func loadConfigFromFile() map[string]string {
 	if err != nil {
 		return map[string]string{}
 	}
-	p := filepath.Join(home, ".difflearn")
+	p := filepath.Join(home, ".diffstudy")
 	f, err := os.Open(p)
 	if err != nil {
 		return map[string]string{}
@@ -92,7 +92,7 @@ func LoadConfig() Config {
 		}
 	}
 
-	provider := LLMProvider(os.Getenv("DIFFLEARN_LLM_PROVIDER"))
+	provider := LLMProvider(os.Getenv("DIFFSTUDY_LLM_PROVIDER"))
 	if provider == "" {
 		provider = DetectProvider()
 	}
@@ -112,16 +112,16 @@ func LoadConfig() Config {
 		apiKey = os.Getenv(d.envKey)
 	}
 
-	temp, _ := strconv.ParseFloat(defaultStr(os.Getenv("DIFFLEARN_TEMPERATURE"), "0.3"), 64)
-	maxTokens, _ := strconv.Atoi(defaultStr(os.Getenv("DIFFLEARN_MAX_TOKENS"), "4096"))
-	baseURL := os.Getenv("DIFFLEARN_BASE_URL")
+	temp, _ := strconv.ParseFloat(defaultStr(os.Getenv("DIFFSTUDY_TEMPERATURE"), "0.3"), 64)
+	maxTokens, _ := strconv.Atoi(defaultStr(os.Getenv("DIFFSTUDY_MAX_TOKENS"), "4096"))
+	baseURL := os.Getenv("DIFFSTUDY_BASE_URL")
 	if baseURL == "" {
 		baseURL = d.baseURL
 	}
 
 	return Config{
 		Provider:    provider,
-		Model:       defaultStr(os.Getenv("DIFFLEARN_MODEL"), d.model),
+		Model:       defaultStr(os.Getenv("DIFFSTUDY_MODEL"), d.model),
 		APIKey:      apiKey,
 		BaseURL:     baseURL,
 		Temperature: temp,

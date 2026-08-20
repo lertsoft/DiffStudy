@@ -1,47 +1,28 @@
 {
-  "name": "difflearn",
+  "name": "diffstudy",
   "author": "lertsoft",
   "version": "0.4.0",
   "description": "Interactive git diff learning tool with LLM-powered explanations",
+  "private": true,
   "type": "module",
-  "bin": {
-    "difflearn": "./src/cli/index.tsx"
-  },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "bun run src/cli/index.tsx",
-    "web": "bun run src/cli/index.tsx web",
-    "build": "bun build src/cli/index.tsx --outdir dist/cli --target node",
-    "build:macos": "bun build src/cli/index.tsx --compile --outfile dist/difflearn-macos",
-    "build:macos-arm": "bun build src/cli/index.tsx --compile --target=bun-darwin-arm64 --outfile dist/difflearn-macos-arm64",
-    "build:macos-x64": "bun build src/cli/index.tsx --compile --target=bun-darwin-x64 --outfile dist/difflearn-macos-x64",
-    "build:linux": "bun build src/cli/index.tsx --compile --target=bun-linux-x64 --outfile dist/difflearn-linux-x64",
-    "build:linux-arm": "bun build src/cli/index.tsx --compile --target=bun-linux-arm64 --outfile dist/difflearn-linux-arm64",
-    "build:windows": "bun build src/cli/index.tsx --compile --target=bun-windows-x64 --outfile dist/difflearn-windows-x64.exe",
-    "build:all": "bun run build:macos-arm && bun run build:macos-x64 && bun run build:linux && bun run build:linux-arm && bun run build:windows",
+    "dev": "bun run --filter @diffstudy/local dev",
+    "web": "bun run --filter @diffstudy/local web",
+    "build": "bun run --filter @diffstudy/local build",
+    "build:all": "bun run --filter @diffstudy/local build:all",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test",
-    "serve:mcp": "bun run src/mcp/server.ts",
-    "serve:mcp-http": "bun run src/mcp/http.ts",
-    "serve:api": "bun run src/api/server.ts",
-    "serve:web": "bun run src/cli/index.tsx serve --api",
-    "hosted": "bun run src/hosted/index.ts",
-    "hosted:dev": "bun --watch run src/hosted/index.ts"
-  },
-  "dependencies": {
-    "ink": "^5.0.1",
-    "ink-text-input": "^6.0.0",
-    "react": "^18.3.1",
-    "simple-git": "^3.27.0",
-    "chalk": "^5.3.0",
-    "commander": "^12.1.0",
-    "@modelcontextprotocol/sdk": "^1.30.0",
-    "openai": "^4.77.0",
-    "@anthropic-ai/sdk": "^0.32.1",
-    "@google/generative-ai": "^0.21.0",
-    "diff": "^7.0.0",
-    "hono": "^4.6.0"
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun run --filter '*' test",
+    "serve:mcp": "bun run --filter @diffstudy/local serve:mcp",
+    "serve:mcp-http": "bun run --filter @diffstudy/local serve:mcp-http",
+    "serve:api": "bun run --filter @diffstudy/local serve:api",
+    "serve:web": "bun run --filter @diffstudy/local serve:web",
+    "hosted": "bun run --filter @diffstudy/hosted start",
+    "hosted:dev": "bun run --filter @diffstudy/hosted dev"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.11.2",
@@ -68,7 +49,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/lertsoft/DiffLearn"
+    "url": "https://github.com/lertsoft/DiffStudy"
   },
   "engines": {
     "bun": ">=1.0.0"

@@ -15,7 +15,7 @@ const reactRules = {
 
 export default [
     {
-        ignores: ['dist/**', 'node_modules/**'],
+        ignores: ['dist/**', 'node_modules/**', 'go-source/**'],
     },
     {
         files: ['**/*.{ts,tsx}'],
@@ -81,7 +81,7 @@ export default [
         },
     },
     {
-        files: ['tests/**/*.{ts,tsx}'],
+        files: ['packages/*/tests/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],
         rules: {
             '@typescript-eslint/await-thenable': 'off',
             '@typescript-eslint/no-explicit-any': 'off',

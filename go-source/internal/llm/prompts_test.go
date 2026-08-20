@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"difflearn-go/internal/git"
+	"diffstudy-go/internal/git"
 )
 
 func sampleDiff() git.ParsedDiff {

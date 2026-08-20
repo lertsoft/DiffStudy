@@ -1,13 +1,13 @@
-# DiffLearn Go Port
+# DiffStudy Go Port
 
-This folder contains a Go port of DiffLearn, designed to run alongside the original Bun/TypeScript source.
+This folder contains a Go port of DiffStudy, designed to run alongside the original Bun/TypeScript source.
 
 ## Run
 
 ```bash
 cd go-source
 go mod tidy
-go run ./cmd/difflearn
+go run ./cmd/diffstudy
 ```
 
 ## Test
@@ -19,18 +19,18 @@ go test ./...
 
 ## Commands
 
-- `difflearn` (interactive dashboard)
-- `difflearn local [--staged]`
-- `difflearn commit <sha> [--compare <sha2>]`
-- `difflearn branch <branch1> <branch2>`
-- `difflearn explain [--staged]`
-- `difflearn review [--staged]`
-- `difflearn summary [--staged]`
-- `difflearn export --format markdown|json|terminal [--staged]`
-- `difflearn history [-n 10]`
-- `difflearn web [-p 3000]`
-- `difflearn config`
-- `difflearn serve-mcp`
-- `difflearn update`
+- `diffstudy` (interactive dashboard)
+- `diffstudy local [--staged]`
+- `diffstudy commit <sha> [--compare <sha2>]`
+- `diffstudy branch <branch1> <branch2>`
+- `diffstudy explain [--staged]`
+- `diffstudy review [--staged]`
+- `diffstudy summary [--staged]`
+- `diffstudy export --format markdown|json|terminal [--staged]`
+- `diffstudy history [-n 10]`
+- `diffstudy web [-p 3000]`
+- `diffstudy config`
+- `diffstudy serve-mcp`
+- `diffstudy update`
 
-The Go port reuses the same `~/.difflearn` config file format and compatible environment variables.
+The Go port reuses the same `~/.diffstudy` config file format and compatible environment variables.

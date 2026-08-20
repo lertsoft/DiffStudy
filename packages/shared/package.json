@@ -1,0 +1,30 @@
+{
+  "name": "@diffstudy/shared",
+  "version": "0.4.0",
+  "description": "Shared git, LLM, and config utilities for DiffStudy",
+  "type": "module",
+  "exports": {
+    "./config": "./src/config.ts",
+    "./net": "./src/net.ts",
+    "./version": "./src/version.ts",
+    "./git": "./src/git/index.ts",
+    "./git/parser": "./src/git/parser.ts",
+    "./git/formatter": "./src/git/formatter.ts",
+    "./llm": "./src/llm/index.ts",
+    "./llm/client": "./src/llm/client.ts",
+    "./llm/prompts": "./src/llm/prompts.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.32.1",
+    "@google/generative-ai": "^0.21.0",
+    "chalk": "^5.3.0",
+    "diff": "^7.0.0",
+    "openai": "^4.77.0",
+    "simple-git": "^3.27.0"
+  },
+  "license": "MIT"
+}

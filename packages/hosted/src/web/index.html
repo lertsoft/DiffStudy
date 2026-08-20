@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL}}">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESCRIPTION}}">
+  <meta property="og:url" content="{{CANONICAL}}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESCRIPTION}}">
+
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+
+<!--
+  The route is handed to the client through a data attribute rather than an
+  inline <script>, so the Content-Security-Policy can stay at
+  `script-src 'self'` with no nonce or hash machinery.
+-->
+
+<body data-bootstrap="{{BOOTSTRAP}}">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="app-header">
+    <a class="brand" href="/" data-route>
+      <span class="brand-mark" aria-hidden="true">◧</span>
+      <span class="brand-name">DiffStudy</span>
+    </a>
+
+    <form class="repo-switcher" id="repoSwitcher" role="search">
+      <label class="visually-hidden" for="repoInput">GitHub URL or owner/repo</label>
+      <input id="repoInput" name="url" type="text" autocomplete="off" spellcheck="false"
+        placeholder="Paste a GitHub URL or owner/repo" aria-describedby="repoSwitcherHint">
+      <button type="submit">Open</button>
+    </form>
+    <p class="visually-hidden" id="repoSwitcherHint">
+      Accepts a repository, pull request, commit, or compare URL.
+    </p>
+
+    <nav class="header-actions" aria-label="Utilities">
+      <button type="button" id="themeToggle" class="icon-button" aria-label="Toggle colour theme">◐</button>
+      <a class="icon-button" id="githubLink" href="https://github.com" target="_blank" rel="noopener noreferrer"
+        aria-label="View on GitHub" hidden>↗</a>
+    </nav>
+  </header>
+
+  <main id="main" class="app-main" aria-live="polite"></main>
+
+  <footer class="app-footer">
+    <p>
+      Swap <code>github.com</code> for this host in any repository, pull request, commit,
+      or compare URL.
+    </p>
+  </footer>
+
+  <script type="module" src="/assets/app.js"></script>
+</body>
+
+</html>

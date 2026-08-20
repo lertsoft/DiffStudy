@@ -11,18 +11,18 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"difflearn-go/internal/api"
-	"difflearn-go/internal/config"
-	"difflearn-go/internal/git"
-	"difflearn-go/internal/llm"
-	"difflearn-go/internal/mcp"
-	"difflearn-go/internal/update"
+	"diffstudy-go/internal/api"
+	"diffstudy-go/internal/config"
+	"diffstudy-go/internal/git"
+	"diffstudy-go/internal/llm"
+	"diffstudy-go/internal/mcp"
+	"diffstudy-go/internal/update"
 )
 
 func NewRootCmd() *cobra.Command {
 	var repoPath string
 	root := &cobra.Command{
-		Use:     "difflearn",
+		Use:     "diffstudy",
 		Short:   "Interactive git diff learning tool with LLM-powered explanations",
 		Version: "0.3.0-go",
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"difflearn-go/internal/git"
+	"diffstudy-go/internal/git"
 )
 
 func TestFindWebDirFromRepoRoot(t *testing.T) {

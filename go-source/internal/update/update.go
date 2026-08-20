@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const githubRepo = "lertsoft/DiffLearn"
+const githubRepo = "lertsoft/DiffStudy"
 
 func GetCurrentVersion() string {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
@@ -30,7 +30,7 @@ type UpdateInfo struct {
 func CheckForUpdates() (*UpdateInfo, error) {
 	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/repos/"+githubRepo+"/releases/latest", nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "DiffLearn-Go")
+	req.Header.Set("User-Agent", "DiffStudy-Go")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err

@@ -7,7 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"difflearn-go/internal/git"
+	"diffstudy-go/internal/git"
 )
 
 type section string
@@ -167,7 +167,7 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m dashboardModel) View() string {
-	header := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("13")).Render("🔍 DiffLearn")
+	header := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("13")).Render("🔍 DiffStudy")
 	tabs := []string{"Local", "Staged", "History"}
 	active := map[section]int{secLocal: 0, secStaged: 1, secHistory: 2}[m.section]
 	for i := range tabs {

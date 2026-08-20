@@ -1,10 +1,10 @@
-# DiffLearn 🔍
+# DiffStudy 🔍
 
 **Interactive git diff learning tool with LLM-powered explanations**
 
-DiffLearn helps developers understand code changes through an interactive terminal UI with AI-powered explanations. Navigate diffs with keyboard controls, click on changes to ask questions, and get instant AI insights.
+DiffStudy helps developers understand code changes through an interactive terminal UI with AI-powered explanations. Navigate diffs with keyboard controls, click on changes to ask questions, and get instant AI insights.
 
-![Demo](DiffLearn_Demo.gif)
+![Demo](DiffStudy_Demo.gif)
 
 ## Features
 
@@ -16,19 +16,19 @@ DiffLearn helps developers understand code changes through an interactive termin
 - **🆓 Use Your Subscriptions** - Works with Gemini CLI, Claude Code, Cursor (no API fees!)
 - **🤖 API Support** - Native support for OpenAI, Anthropic, and Google AI APIs
 - **🔌 MCP Server** - Full integration with Cursor, Claude Code, and other MCP clients (stdio **and** stateless Streamable HTTP, MCP spec `2026-07-28`)
-- **📁 Multi-Repo** - Point DiffLearn at any local clone with `--repo` / `$DIFFLEARN_REPO`, or a per-request `repo` argument — no `cd` required
+- **📁 Multi-Repo** - Point DiffStudy at any local clone with `--repo` / `$DIFFSTUDY_REPO`, or a per-request `repo` argument — no `cd` required
 - **⌨️ Keyboard First** - Full scrolling and windowing support for large diffs and histories
 
 ### Deciding between the GO version or Typescript version
 
 - CPU Time is fairly lower on the GO version compared to the Typescript version (it is also far less interactive):
-<img width="1018" height="92" alt="difflearn-cpu" src="https://github.com/user-attachments/assets/79d7ddfc-2edd-4f25-89e3-1c314492db77" />
+<img width="1018" height="92" alt="diffstudy-cpu" src="https://github.com/user-attachments/assets/79d7ddfc-2edd-4f25-89e3-1c314492db77" />
 
 - Memory consumption has a huge difference, if I were in a resource constraint machine GO would be my go to:
-<img width="1108" height="113" alt="difflearn-memory" src="https://github.com/user-attachments/assets/65d4441f-5a34-408e-9a81-7e74fc0753e7" />
+<img width="1108" height="113" alt="diffstudy-memory" src="https://github.com/user-attachments/assets/65d4441f-5a34-408e-9a81-7e74fc0753e7" />
 
 - Disk usage, I do not know why it is higher as I did the same thing... maybe it just node doing node things?
-<img width="622" height="97" alt="difflearn-readandwrite" src="https://github.com/user-attachments/assets/61c2d4d7-9d04-4f7d-b163-8ab6e05c3e1a" />
+<img width="622" height="97" alt="diffstudy-readandwrite" src="https://github.com/user-attachments/assets/61c2d4d7-9d04-4f7d-b163-8ab6e05c3e1a" />
 
 
 ## Getting Started
@@ -36,15 +36,15 @@ DiffLearn helps developers understand code changes through an interactive termin
 ### One-Line Install (Recommended)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/lertsoft/DiffLearn/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/lertsoft/DiffStudy/master/install.sh | bash
 ```
 
 ### Manual Installation
 
 ```bash
 # Clone and install
-git clone https://github.com/lertsoft/DiffLearn.git
-cd DiffLearn
+git clone https://github.com/lertsoft/DiffStudy.git
+cd DiffStudy
 bun install
 
 # Run directly
@@ -56,23 +56,32 @@ bun link
 
 ### Development
 
+This repository is a Bun workspaces monorepo:
+
+| Package | Path | Purpose |
+| --- | --- | --- |
+| `@diffstudy/shared` | `packages/shared` | Git parsing, LLM client, config |
+| `@diffstudy/local` | `packages/local` | CLI, MCP, local API, web UI |
+| `@diffstudy/hosted` | `packages/hosted` | Public hosted web service |
+
 ```bash
 # Clone and install
-git clone https://github.com/lertsoft/DiffLearn.git
-cd DiffLearn
-bun run dev
+git clone https://github.com/lertsoft/DiffStudy.git
+cd DiffStudy
+bun install
 
-# Launch web UI
+# Local CLI / web UI
+bun run dev
 bun run web
 
-# Run tests
+# Hosted server (local)
+bun run hosted
+bun run hosted:dev
+
+# Run tests, lint, typecheck
 bun test
-
-# Run lint
 bun run lint
-
-# Auto-fix lint
-bun run lint:fix
+bun run typecheck
 ```
 
 
@@ -80,50 +89,50 @@ bun run lint:fix
 
 ```bash
 # 🌐 Launch the Web UI (recommended!)
-difflearn web
+diffstudy web
 
 # Terminal: View local changes interactively
-difflearn local
+diffstudy local
 
 # View staged changes only
-difflearn local --staged
+diffstudy local --staged
 
 # Compare commits
-difflearn commit abc123
-difflearn commit abc123 --compare def456
+diffstudy commit abc123
+diffstudy commit abc123 --compare def456
 
 # Compare branches
-difflearn branch main feature/new-auth
+diffstudy branch main feature/new-auth
 
 # Quick AI explanations (non-interactive)
-difflearn explain
-difflearn review
-difflearn summary
+diffstudy explain
+diffstudy review
+diffstudy summary
 
 # Interactive Compare
-difflearn local       # Use Tab to switch to History, then Enter to select
-difflearn web         # Click '+' buttons next to commits to compare two SHAs
+diffstudy local       # Use Tab to switch to History, then Enter to select
+diffstudy web         # Click '+' buttons next to commits to compare two SHAs
 ```
 
 ### Working Across Multiple Repos
 
-DiffLearn is designed to jump between the many repos you've downloaded from GitHub, GitLab, etc. without changing directories:
+DiffStudy is designed to jump between the many repos you've downloaded from GitHub, GitLab, etc. without changing directories:
 
 ```bash
 # Point any command at a specific repo
-difflearn --repo ~/code/some-clone local
-difflearn -C ~/code/another-repo history -n 20
-difflearn --repo ~/code/some-clone web       # serve the web UI for that repo
+diffstudy --repo ~/code/some-clone local
+diffstudy -C ~/code/another-repo history -n 20
+diffstudy --repo ~/code/some-clone web       # serve the web UI for that repo
 
 # Or set a default for the session
-export DIFFLEARN_REPO=~/code/some-clone
-difflearn explain
+export DIFFSTUDY_REPO=~/code/some-clone
+diffstudy explain
 ```
 
 The web/API server and MCP server can also serve **many** repos at once: pass a
 `?repo=/abs/path` query param to REST endpoints, or a `repo` argument to any MCP tool.
 HTTP callers are limited to the default repo and its descendants unless you explicitly
-allow more roots with `DIFFLEARN_ALLOWED_REPO_ROOTS` (colon-separated on macOS/Linux,
+allow more roots with `DIFFSTUDY_ALLOWED_REPO_ROOTS` (colon-separated on macOS/Linux,
 semicolon-separated on Windows).
 
 ## Server Security
@@ -139,21 +148,21 @@ are locked down to your machine by default:
   `Origin` header still gives them away. Non-browser clients (curl, MCP
   clients, the CLI) send no `Origin` and are unaffected.
 - **Repo allowlisting.** HTTP callers can only reach the default repo and its
-  descendants unless you widen `DIFFLEARN_ALLOWED_REPO_ROOTS`.
+  descendants unless you widen `DIFFSTUDY_ALLOWED_REPO_ROOTS`.
 
 | Variable | Purpose |
 | --- | --- |
-| `DIFFLEARN_HOST` | Address to bind. Set `0.0.0.0` to expose a server on your network. |
-| `DIFFLEARN_ALLOWED_ORIGINS` | Comma-separated browser origins to allow in addition to loopback. `*` disables the check. |
-| `DIFFLEARN_ALLOWED_REPO_ROOTS` | Extra directory roots HTTP callers may read repos from. |
+| `DIFFSTUDY_HOST` | Address to bind. Set `0.0.0.0` to expose a server on your network. |
+| `DIFFSTUDY_ALLOWED_ORIGINS` | Comma-separated browser origins to allow in addition to loopback. `*` disables the check. |
+| `DIFFSTUDY_ALLOWED_REPO_ROOTS` | Extra directory roots HTTP callers may read repos from. |
 
 Exposing a server beyond loopback means anyone who can reach it can read those
-repositories, so pair `DIFFLEARN_HOST` with an explicit origin allowlist and
+repositories, so pair `DIFFSTUDY_HOST` with an explicit origin allowlist and
 your own authentication in front.
 
 ## Hosted Mode (public web service)
 
-Hosted mode is a **separate server** for running DiffLearn as a public website,
+Hosted mode is a **separate server** for running DiffStudy as a public website,
 where visitors browse repositories straight from GitHub by swapping `github.com`
 for your host:
 
@@ -179,9 +188,29 @@ Supported URL shapes: `/:owner/:repo`, `/:owner/:repo/pull/:number`,
 `/:owner/:repo/commit/:sha`, and `/:owner/:repo/compare/:base...:head`.
 The JSON API lives under `/api/v1/*`, health at `/healthz`.
 
-### Deploying
+### Deploying on Render
 
-The repository ships a multi-stage `Dockerfile` and a `fly.toml`:
+The repository ships a multi-stage Docker image at
+[`packages/hosted/Dockerfile`](packages/hosted/Dockerfile) and a
+[`render.yaml`](render.yaml) blueprint.
+
+1. Connect this repository in the [Render dashboard](https://dashboard.render.com/).
+2. Create a **Blueprint** from `render.yaml`, or create a **Web Service** manually:
+   - Runtime: Docker
+   - Dockerfile path: `./packages/hosted/Dockerfile`
+   - Docker context: repository root (`.`)
+   - Health check path: `/healthz`
+3. Set secrets in the Render dashboard:
+   - `GITHUB_TOKEN` — raises GitHub API quota from 60/hr to 5000/hr
+   - One of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GOOGLE_AI_API_KEY` for AI features
+4. Set `DIFFSTUDY_PUBLIC_HOST` to your custom domain (for example `diffstudy.com`).
+5. Add the domain under **Settings → Custom Domains** and point DNS (CNAME) at Render.
+
+Render injects `$PORT` automatically; the server reads it at startup.
+
+### Deploying on Fly.io (alternative)
+
+A [`fly.toml`](fly.toml) is also provided for Fly.io:
 
 ```bash
 fly launch --no-deploy
@@ -190,7 +219,7 @@ fly deploy
 ```
 
 Set `NODE_ENV=production`, which turns on HSTS and trusts the proxy's forwarded
-client address for rate limiting. Set `DIFFLEARN_PUBLIC_HOST` to your real
+client address for rate limiting. Set `DIFFSTUDY_PUBLIC_HOST` to your real
 domain so canonical URLs and the CORS origin match what visitors use.
 
 ### Configuration
@@ -202,30 +231,31 @@ quietly ignored.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `8080` | Port to listen on. |
-| `DIFFLEARN_BIND_HOST` | `0.0.0.0` | Bind address. Containers need all interfaces. |
-| `DIFFLEARN_PUBLIC_HOST` | `localhost:8080` | Public host used for canonical URLs and same-origin checks. |
-| `DIFFLEARN_PUBLIC_SCHEME` | `https` in production | Scheme for canonical URLs. |
-| `DIFFLEARN_TRUST_PROXY` | on in production | Trust `x-forwarded-for` for client identity. Only enable behind a proxy that sets it. |
+| `DIFFSTUDY_BIND_HOST` | `0.0.0.0` | Bind address. Containers need all interfaces. |
+| `DIFFSTUDY_PUBLIC_HOST` | `localhost:8080` | Public host used for canonical URLs and same-origin checks. |
+| `DIFFSTUDY_PUBLIC_SCHEME` | `https` in production | Scheme for canonical URLs. |
+| `DIFFSTUDY_TRUST_PROXY` | on in production | Trust `x-forwarded-for` for client identity. Only enable behind a proxy that sets it. |
 | `GITHUB_TOKEN` | — | GitHub token. Without one you get 60 requests/hour, which is unusable in public. |
-| `DIFFLEARN_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. |
-| `DIFFLEARN_METRICS_ENABLED` | `false` | Serve counters and timings at `/metrics`. |
+| `DIFFSTUDY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. |
+| `DIFFSTUDY_METRICS_ENABLED` | `false` | Serve counters and timings at `/metrics`. |
 
 Limits, all overridable:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DIFFLEARN_MAX_DIFF_BYTES` | 1 MiB | Largest diff body read from GitHub, which caps its own raw diffs at 1 MB anyway. |
-| `DIFFLEARN_MAX_JSON_BYTES` | 8 MiB | Largest metadata or listing response read from GitHub. |
-| `DIFFLEARN_MAX_FILES` | 300 | Largest number of files in one response. |
-| `DIFFLEARN_MAX_DIFF_LINES` | 20000 | Largest number of diff lines in one response. |
-| `DIFFLEARN_MAX_FILE_DIFF_BYTES` | 512 KiB | Per-file cap, so one generated file cannot crowd out the rest. |
-| `DIFFLEARN_MAX_MODEL_INPUT_BYTES` | 200 KiB | Prompt budget handed to the model. |
-| `DIFFLEARN_MAX_REQUEST_BYTES` | 64 KiB | Largest accepted request body. |
-| `DIFFLEARN_MAX_QUESTION_CHARS` | 2000 | Largest accepted free-text question. |
-| `DIFFLEARN_MAX_LIST_LIMIT` | 100 | Ceiling for the `limit` query on list endpoints. |
-| `DIFFLEARN_RPM_PER_IP` | 120 | Requests per minute per client. |
-| `DIFFLEARN_GITHUB_TIMEOUT_MS` | 60000 | GitHub request timeout. |
-| `DIFFLEARN_LLM_TIMEOUT_MS` | 90000 | Model call timeout. |
+| `DIFFSTUDY_MAX_DIFF_BYTES` | 1 MiB | Largest diff body read from GitHub, which caps its own raw diffs at 1 MB anyway. |
+| `DIFFSTUDY_MAX_JSON_BYTES` | 8 MiB | Largest metadata or listing response read from GitHub. |
+| `DIFFSTUDY_MAX_FILES` | 300 | Largest number of files in one response. |
+| `DIFFSTUDY_MAX_DIFF_LINES` | 20000 | Largest number of diff lines in one response. |
+| `DIFFSTUDY_MAX_FILE_DIFF_BYTES` | 512 KiB | Per-file cap, so one generated file cannot crowd out the rest. |
+| `DIFFSTUDY_MAX_MODEL_INPUT_BYTES` | 200 KiB | Prompt budget handed to the model. |
+| `DIFFSTUDY_MAX_REQUEST_BYTES` | 64 KiB | Largest accepted request body. |
+| `DIFFSTUDY_MAX_QUESTION_CHARS` | 2000 | Largest accepted free-text question. |
+| `DIFFSTUDY_MAX_LIST_LIMIT` | 100 | Ceiling for the `limit` query on list endpoints. |
+| `DIFFSTUDY_MAX_NEIGHBOR_SCAN` | 100 | Maximum sibling items scanned for previous/next navigation. |
+| `DIFFSTUDY_RPM_PER_IP` | 120 | Requests per minute per client. |
+| `DIFFSTUDY_GITHUB_TIMEOUT_MS` | 60000 | GitHub request timeout. |
+| `DIFFSTUDY_LLM_TIMEOUT_MS` | 90000 | Model call timeout. |
 
 ### AI in hosted mode
 
@@ -238,14 +268,14 @@ are served from cache.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `DIFFLEARN_AI_ENABLED` | `true` | Set `false` to disable AI without removing keys. |
-| `DIFFLEARN_HOSTED_PROVIDER` | detected | `openai`, `anthropic`, `google`, `ollama`, or `lmstudio`. |
-| `DIFFLEARN_HOSTED_MODEL` | cheap default per provider | Model to pin. |
-| `DIFFLEARN_BASE_URL` | provider default | Endpoint for a local provider. |
-| `DIFFLEARN_AI_PER_DAY_PER_IP` | 5 | Daily AI requests per client. `0` disables AI. |
-| `DIFFLEARN_AI_CONCURRENCY` | 8 | Server-wide concurrent model calls. |
-| `DIFFLEARN_AI_CONCURRENCY_PER_IP` | 2 | Concurrent model calls per client. |
-| `DIFFLEARN_DAILY_AI_SPEND_USD` | 5 | Hard daily spend ceiling. `0` refuses every call. |
+| `DIFFSTUDY_AI_ENABLED` | `true` | Set `false` to disable AI without removing keys. |
+| `DIFFSTUDY_HOSTED_PROVIDER` | detected | `openai`, `anthropic`, `google`, `ollama`, or `lmstudio`. |
+| `DIFFSTUDY_HOSTED_MODEL` | cheap default per provider | Model to pin. |
+| `DIFFSTUDY_BASE_URL` | provider default | Endpoint for a local provider. |
+| `DIFFSTUDY_AI_PER_DAY_PER_IP` | 5 | Daily AI requests per client. `0` disables AI. |
+| `DIFFSTUDY_AI_CONCURRENCY` | 8 | Server-wide concurrent model calls. |
+| `DIFFSTUDY_AI_CONCURRENCY_PER_IP` | 2 | Concurrent model calls per client. |
+| `DIFFSTUDY_DAILY_AI_SPEND_USD` | 5 | Hard daily spend ceiling. `0` refuses every call. |
 
 The CLI-subscription providers (`claude-code`, `gemini-cli`, `codex`,
 `cursor-cli`) are refused here: they spawn a process using your local
@@ -253,7 +283,7 @@ credentials, which on a shared host would run a stranger's request as you.
 
 ## Web UI Accessibility & Controls
 
-The Web Interface (`difflearn web`) is fully accessible and keyboard-friendly:
+The Web Interface (`diffstudy web`) is fully accessible and keyboard-friendly:
 
 | Key | Action |
 |-----|--------|
@@ -294,16 +324,16 @@ The Web Interface (`difflearn web`) is fully accessible and keyboard-friendly:
 
 ### Quick Setup (Recommended)
 
-The easiest way to configure DiffLearn is with the interactive wizard:
+The easiest way to configure DiffStudy is with the interactive wizard:
 
 ```bash
-difflearn config
+diffstudy config
 ```
 
 This will:
 - Show available providers (CLI-based and API-based)
 - Guide you through authentication
-- Save configuration securely to `~/.difflearn`
+- Save configuration securely to `~/.diffstudy`
 
 ### CLI-Based Providers (Use your current Subscription!)
 
@@ -334,10 +364,10 @@ agent login
 
 ```bash
 # Check which providers are available
-difflearn config --status
+diffstudy config --status
 
 # Example: Use Gemini CLI
-export DIFFLEARN_LLM_PROVIDER=gemini-cli
+export DIFFSTUDY_LLM_PROVIDER=gemini-cli
 ```
 
 ### Local LLM Providers (Free & Private!)
@@ -352,7 +382,7 @@ Run AI locally on your machine with no API costs and full privacy:
 The easiest way to configure is with the wizard, which detects your downloaded models:
 
 ```bash
-difflearn config
+diffstudy config
 # Select Ollama or LM Studio, then choose from your available models
 ```
 
@@ -360,14 +390,14 @@ Or set environment variables directly:
 
 ```bash
 # Use Ollama
-export DIFFLEARN_LLM_PROVIDER=ollama
-export DIFFLEARN_MODEL=llama3.2
+export DIFFSTUDY_LLM_PROVIDER=ollama
+export DIFFSTUDY_MODEL=llama3.2
 
 # Use LM Studio
-export DIFFLEARN_LLM_PROVIDER=lmstudio
+export DIFFSTUDY_LLM_PROVIDER=lmstudio
 
 # Custom base URL (if not using default port)
-export DIFFLEARN_BASE_URL=http://localhost:8080/v1
+export DIFFSTUDY_BASE_URL=http://localhost:8080/v1
 ```
 
 ### API-Based Providers
@@ -380,33 +410,33 @@ export OPENAI_API_KEY=sk-...
 
 # Option 2: Anthropic
 export ANTHROPIC_API_KEY=sk-ant-...
-export DIFFLEARN_LLM_PROVIDER=anthropic
+export DIFFSTUDY_LLM_PROVIDER=anthropic
 
 # Option 3: Google AI
 export GOOGLE_AI_API_KEY=...
-export DIFFLEARN_LLM_PROVIDER=google
+export DIFFSTUDY_LLM_PROVIDER=google
 
 # Optional: Custom model
-export DIFFLEARN_MODEL=gpt-4o-mini
+export DIFFSTUDY_MODEL=gpt-4o-mini
 ```
 
 ### Configuration File
 
-DiffLearn stores config in `~/.difflearn`:
+DiffStudy stores config in `~/.diffstudy`:
 
 ```bash
-# ~/.difflearn
-DIFFLEARN_LLM_PROVIDER=gemini-cli
+# ~/.diffstudy
+DIFFSTUDY_LLM_PROVIDER=gemini-cli
 OPENAI_API_KEY=sk-...
 ```
 
 Environment variables override the config file.
 
-> **Note:** DiffLearn works without an API key! When no LLM is configured, it outputs formatted prompts you can use with any AI tool.
+> **Note:** DiffStudy works without an API key! When no LLM is configured, it outputs formatted prompts you can use with any AI tool.
 
 ## MCP Integration
 
-DiffLearn ships two MCP transports:
+DiffStudy ships two MCP transports:
 
 - **stdio** — the widely-supported classic transport, backed by the official `@modelcontextprotocol/sdk`.
 - **Stateless Streamable HTTP** — implements the [`2026-07-28` MCP spec](https://blog.modelcontextprotocol.io/posts/2026-07-28/): no `initialize`/session handshake, `MCP-Protocol-Version` + `Mcp-Method`/`Mcp-Name` header routing, an optional `server/discover` RPC, and cacheable (`ttlMs`/`cacheScope`) list results. Any request can land on any instance behind a plain load balancer.
@@ -418,9 +448,9 @@ Add to your MCP configuration:
 ```json
 {
   "mcpServers": {
-    "difflearn": {
+    "diffstudy": {
       "command": "bun",
-      "args": ["run", "/path/to/DiffLearn/src/mcp/server.ts"]
+      "args": ["run", "/path/to/DiffStudy/src/mcp/server.ts"]
     }
   }
 }
@@ -430,7 +460,7 @@ Add to your MCP configuration:
 
 ```bash
 # Start the stateless Streamable-HTTP MCP server (default port 3333)
-difflearn serve --mcp-http -p 3333
+diffstudy serve --mcp-http -p 3333
 
 # Discover capabilities (no handshake required)
 curl -s http://localhost:3333/mcp \
@@ -467,7 +497,7 @@ All GET endpoints accept an optional `?repo=/abs/path` query param; POST bodies 
 
 ```bash
 # Start API server
-difflearn serve --api --port 3000
+diffstudy serve --api --port 3000
 
 # Endpoints (append ?repo=/abs/path to target another local repo)
 GET  /diff/local                    # Local changes
@@ -496,7 +526,7 @@ POST /summary                       # Quick summary (supports commit/staged/comp
 | `config [--status]` | Configure LLM provider |
 | `serve --mcp\|--mcp-http\|--api` | Start MCP (stdio/HTTP) or REST/Web server |
 
-> **Global option:** `-C, --repo <path>` works on every command to target a specific local repository (falls back to `$DIFFLEARN_REPO`, then the current directory).
+> **Global option:** `-C, --repo <path>` works on every command to target a specific local repository (falls back to `$DIFFSTUDY_REPO`, then the current directory).
 
 
 ## Architecture

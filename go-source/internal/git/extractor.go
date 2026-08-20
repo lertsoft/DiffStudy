@@ -325,7 +325,7 @@ func (g *GitExtractor) EnsureLocalBranch(branchRef string) (EnsureBranchResult, 
 	if localized {
 		action = "created a local tracking branch"
 	}
-	message := fmt.Sprintf("DiffLearn fetched %s and %s %s for comparison and learning.", selected.Name, action, selected.LocalName)
+	message := fmt.Sprintf("DiffStudy fetched %s and %s %s for comparison and learning.", selected.Name, action, selected.LocalName)
 	remoteRef := selected.Name
 
 	return EnsureBranchResult{
@@ -365,7 +365,7 @@ func (g *GitExtractor) SwitchBranch(branchRef string, options SwitchBranchOption
 			return SwitchBranchResult{}, err
 		}
 		if strings.TrimSpace(status) != "" {
-			msg := fmt.Sprintf("DiffLearn auto-stash before switching to %s at %s", ensured.ResolvedLocalBranch, time.Now().UTC().Format(time.RFC3339))
+			msg := fmt.Sprintf("DiffStudy auto-stash before switching to %s at %s", ensured.ResolvedLocalBranch, time.Now().UTC().Format(time.RFC3339))
 			out, err := g.runGit("stash", "push", "-u", "-m", msg)
 			if err != nil {
 				return SwitchBranchResult{}, err

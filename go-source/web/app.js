@@ -1,5 +1,5 @@
 /**
- * DiffLearn Web UI - Client-side JavaScript
+ * DiffStudy Web UI - Client-side JavaScript
  */
 
 // API endpoint
@@ -225,7 +225,7 @@ function updateBranchNotice() {
 
     const names = [...new Set(selectedRemoteBranches.map(branch => branch.name))];
     noticeEl.style.display = 'block';
-    noticeEl.textContent = `DiffLearn will fetch and create a local tracking branch for ${names.join(', ')} before continuing.`;
+    noticeEl.textContent = `DiffStudy will fetch and create a local tracking branch for ${names.join(', ')} before continuing.`;
 }
 
 function bindBranchViewEvents() {
@@ -655,7 +655,7 @@ function getContextLabel() {
 
 function addMessage(role, content, meta = null) {
     const icon = role === 'user' ? '👤' : '🤖';
-    const label = role === 'user' ? 'You' : 'DiffLearn';
+    const label = role === 'user' ? 'You' : 'DiffStudy';
 
     // Remove welcome message
     const welcome = elements.chatMessages.querySelector('.chat-welcome');
@@ -693,7 +693,7 @@ function addLoadingMessage() {
     messageEl.innerHTML = `
     <div class="message-header">
       <span>🤖</span>
-      <span>DiffLearn</span>
+      <span>DiffStudy</span>
     </div>
     <div class="message-loading">
       <span></span>
