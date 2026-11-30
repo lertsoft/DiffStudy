@@ -38,6 +38,7 @@ const EAGER_FILE_COUNT = 5;
 
 let meta = null;
 let session = null;
+let sessionEpoch = 0;
 let currentRequest = null;
 /** Latest neighbor payload for keyboard stepper shortcuts. */
 let currentNeighbors = null;
@@ -301,11 +302,15 @@ themeToggle.addEventListener('click', () => {
 });
 
 async function loadSession() {
+    const epoch = ++sessionEpoch;
+    let nextSession;
     try {
-        session = await api('/api/v1/session');
+        nextSession = await api('/api/v1/session');
     } catch {
-        session = { signedIn: false, authEnabled: false };
+        nextSession = { signedIn: false, authEnabled: false };
     }
+    if (epoch !== sessionEpoch) return;
+    session = nextSession;
     renderAuthChrome();
 }
 
@@ -350,6 +355,7 @@ function renderAuthChrome() {
 
     const logoutButton = el('button', { type: 'button', class: 'button button-small button-ghost', text: 'Sign out' });
     logoutButton.addEventListener('click', async () => {
+        sessionEpoch++;
         await fetch(`/auth/logout?return_to=${encodeURIComponent('/')}`, { method: 'POST' });
         location.assign('/');
     });
@@ -819,10 +825,11 @@ export async function runHighlightsAi(target, output, button, signal) {
 }
 
 
-function aiPanel(target, truncation) {
+export function aiPanel(target, truncation, signal, metaOverride = null) {
+    const activeMeta = metaOverride ?? meta;
     const panel = el('section', { class: 'ai-panel', aria: { label: 'AI assistance' } });
 
-    if (!meta?.ai?.enabled) {
+    if (!activeMeta?.ai?.enabled) {
         panel.appendChild(el('p', {
             class: 'ai-disabled',
             text: 'AI explanations are not enabled on this server.',
@@ -842,12 +849,12 @@ function aiPanel(target, truncation) {
             : '';
     };
 
-    updateQuota(meta.ai.quota);
+    updateQuota(activeMeta.ai.quota);
 
     let inFlight = false;
 
     const run = async (action, question) => {
-        if (inFlight) return;
+        if (inFlight || signal?.aborted) return;
         inFlight = true;
 
         for (const button of controls.querySelectorAll('button')) button.disabled = true;
@@ -859,7 +866,9 @@ function aiPanel(target, truncation) {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ action, question, target }),
+                signal,
             });
+            if (signal?.aborted) return;
 
             clear(output);
             if (result.budget?.truncated) {
@@ -876,6 +885,7 @@ function aiPanel(target, truncation) {
             }));
             updateQuota(result.quota);
         } catch (error) {
+            if (error?.name === 'AbortError' || signal?.aborted) return;
             clear(output);
             output.appendChild(stateBlock({
                 title: aiErrorTitle(error),
@@ -1210,7 +1220,7 @@ async function renderPull(route, signal) {
     setContent([
         header,
         highlightsPanel(data.highlights, data.files, aiTarget, signal),
-        aiPanel(aiTarget, data.truncation),
+        aiPanel(aiTarget, data.truncation, signal),
         renderDiff(data.files, data.truncation, data.highlights),
     ]);
 
@@ -1265,7 +1275,7 @@ async function renderCommit(route, signal) {
     setContent([
         header,
         highlightsPanel(data.highlights, data.files, aiTarget, signal),
-        aiPanel(aiTarget, data.truncation),
+        aiPanel(aiTarget, data.truncation, signal),
         renderDiff(data.files, data.truncation, data.highlights),
     ]);
 
@@ -1319,7 +1329,7 @@ async function renderCompare(route, signal) {
     setContent([
         header,
         highlightsPanel(data.highlights, data.files, aiTarget, signal),
-        aiPanel(aiTarget, data.truncation),
+        aiPanel(aiTarget, data.truncation, signal),
         renderDiff(data.files, data.truncation, data.highlights),
     ]);
 

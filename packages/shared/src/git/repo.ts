@@ -133,3 +133,32 @@ export function gitExtractorCacheSize(): number {
 export function clearGitExtractorCache(): void {
     extractorCache.clear();
 }
+
+const repoMutationQueues = new Map<string, Promise<void>>();
+
+/**
+ * Serialize mutating git operations (branch switches, auto-stashing, local
+ * tracking branch creation) per canonical repository path so concurrent HTTP
+ * requests cannot interleave working-tree or ref mutations on the same clone.
+ */
+export async function withRepoMutationLock<T>(repoDir: string, fn: () => Promise<T>): Promise<T> {
+    const key = realpathSync(resolveRepoDir(repoDir));
+    const previous = repoMutationQueues.get(key) ?? Promise.resolve();
+
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const tail = previous.then(() => current);
+    repoMutationQueues.set(key, tail);
+
+    await previous;
+    try {
+        return await fn();
+    } finally {
+        release();
+        if (repoMutationQueues.get(key) === tail) {
+            repoMutationQueues.delete(key);
+        }
+    }
+}

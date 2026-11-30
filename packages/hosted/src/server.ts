@@ -21,7 +21,13 @@ import { fileURLToPath } from 'url';
 
 import { AiService, type AiAction } from './ai';
 import {
+    appendOAuthNonce,
     createAuthService,
+    generateOAuthNonce,
+    OAUTH_STATE_COOKIE_NAME,
+    oauthStateCookieOptions,
+    parseOAuthNonces,
+    removeOAuthNonce,
     sanitizeReturnPath,
     SESSION_COOKIE_NAME,
     sessionCookieOptions,
@@ -311,11 +317,35 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
 
     // -------------------------------------------------------------- auth routes
 
+    function consumeVerifiedOAuthState(c: Context<AppBindings>): { returnTo: string } {
+        const cookieValue = getCookie(c, OAUTH_STATE_COOKIE_NAME);
+        const expectedNonces = parseOAuthNonces(cookieValue);
+        const verified = verifyState(c.req.query('state'), config.auth!.cookiePassword, { expectedNonces });
+        if (!verified || !verified.nonce) {
+            throw new HostedError('invalid_request', { logDetail: 'invalid or missing oauth state' });
+        }
+
+        const remaining = removeOAuthNonce(cookieValue, verified.nonce);
+        if (remaining) {
+            setCookie(c, OAUTH_STATE_COOKIE_NAME, remaining, oauthStateCookieOptions(config.isProduction));
+        } else {
+            deleteCookie(c, OAUTH_STATE_COOKIE_NAME, {
+                path: '/',
+                secure: config.isProduction,
+                sameSite: 'Lax',
+            });
+        }
+        return { returnTo: verified.returnTo };
+    }
+
     app.get('/auth/login', (c) => {
         if (!auth.enabled) throw new HostedError('not_found');
         const returnTo = sanitizeReturnPath(c.req.query('return_to'));
         const hint = c.req.query('screen') === 'sign-up' ? 'sign-up' : 'sign-in';
-        return c.redirect(auth.loginUrl(returnTo, hint), 302);
+        const nonce = generateOAuthNonce();
+        const updatedCookie = appendOAuthNonce(getCookie(c, OAUTH_STATE_COOKIE_NAME), nonce);
+        setCookie(c, OAUTH_STATE_COOKIE_NAME, updatedCookie, oauthStateCookieOptions(config.isProduction));
+        return c.redirect(auth.loginUrl(returnTo, hint, nonce), 302);
     });
 
     app.get('/auth/callback', async (c) => {
@@ -324,11 +354,11 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         const code = c.req.query('code');
         if (!code) throw new HostedError('invalid_request', { logDetail: 'missing oauth code' });
 
-        const state = verifyState(c.req.query('state'), config.auth!.cookiePassword);
+        const state = consumeVerifiedOAuthState(c);
         const sealedSession = await auth.authenticateCallback(code);
 
         setCookie(c, SESSION_COOKIE_NAME, sealedSession, sessionCookieOptions(config.isProduction));
-        return c.redirect(sanitizeReturnPath(state?.returnTo), 302);
+        return c.redirect(sanitizeReturnPath(state.returnTo), 302);
     });
 
     app.post('/auth/logout', async (c) => {

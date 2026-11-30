@@ -28,7 +28,7 @@ import {
 import { aiCacheKey, sha256Hex, PUBLIC_SCOPE, type CacheScope, type HostedCache } from './cache';
 import type { HostedConfig } from './config';
 import { HostedError } from './errors';
-import { ConcurrencyLimiter, RateLimiter, SpendTracker, rateLimitError } from './quota';
+import { ConcurrencyLimiter, RateLimiter, SpendTracker, rateLimitError, type ConcurrencyRelease } from './quota';
 import type { Logger, Metrics } from './telemetry';
 
 const formatter = new DiffFormatter();
@@ -262,14 +262,13 @@ class SharedRun {
      * abandoned, in which case the caller should start a fresh one.
      */
     join(signal?: AbortSignal): boolean {
-        if (this.controller.signal.aborted) return false;
+        if (this.controller.signal.aborted || signal?.aborted) return false;
 
         this.participants++;
         if (!signal) return true;
 
         this.abortable++;
-        if (signal.aborted) this.depart();
-        else signal.addEventListener('abort', () => this.depart(), { once: true });
+        signal.addEventListener('abort', () => this.depart(), { once: true });
         return true;
     }
 
@@ -378,6 +377,7 @@ export class AiService {
             this.options.metrics.increment('ai_cache_hit');
             return this.toResult(request.action, cached, true, budget);
         }
+        this.assertNotAborted(request.signal);
         this.options.metrics.increment('ai_cache_miss');
 
         const existing = this.inFlight.get(cacheKey);
@@ -387,27 +387,9 @@ export class AiService {
             return { ...result, cached: true };
         }
 
-        const run = new SharedRun();
-        run.join(request.signal);
-        const promise = this.executeUncached(request, prompt, cacheKey, budget, run.signal);
-        const entry = { run, promise };
-        this.inFlight.set(cacheKey, entry);
-        try {
-            return await promise;
-        } finally {
-            if (this.inFlight.get(cacheKey) === entry) this.inFlight.delete(cacheKey);
-        }
-    }
-
-    private async executeUncached(
-        request: AiRequest,
-        prompt: string,
-        cacheKey: string,
-        budget: DiffBudget,
-        signal: AbortSignal,
-    ): Promise<AiResult> {
-        // Money first: a spend ceiling that is checked after admission is not a
-        // ceiling.
+        // Perform all admission checks synchronously BEFORE publishing into
+        // `inFlight` so a rejected caller (quota/concurrency/budget) can never
+        // poison a concurrent caller requesting the same cache key.
         if (!this.spend.canSpend()) {
             this.options.metrics.increment('ai_budget_exhausted');
             throw new HostedError('budget_exhausted', {
@@ -430,6 +412,26 @@ export class AiService {
             throw new HostedError('busy', { retryAfterSeconds: 5, logDetail: 'AI concurrency limit reached' });
         }
 
+        const run = new SharedRun();
+        run.join(request.signal);
+        const promise = this.executeAdmitted(request, prompt, cacheKey, budget, run.signal, slot);
+        const entry = { run, promise };
+        this.inFlight.set(cacheKey, entry);
+        try {
+            return await promise;
+        } finally {
+            if (this.inFlight.get(cacheKey) === entry) this.inFlight.delete(cacheKey);
+        }
+    }
+
+    private async executeAdmitted(
+        request: AiRequest,
+        prompt: string,
+        cacheKey: string,
+        budget: DiffBudget,
+        signal: AbortSignal,
+        slot: ConcurrencyRelease,
+    ): Promise<AiResult> {
         const startedAt = Date.now();
         try {
             // Re-checked with the slot held: the disconnect may have landed while

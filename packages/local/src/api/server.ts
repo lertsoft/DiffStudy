@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { cors } from 'hono/cors';
-import { GitExtractor, DiffFormatter, getGitExtractor, resolveAllowedRepoDir, type BranchDiffMode } from '@diffstudy/shared/git';
+import { GitExtractor, DiffFormatter, getGitExtractor, resolveAllowedRepoDir, withRepoMutationLock, type BranchDiffMode } from '@diffstudy/shared/git';
 import { loadConfig, isLLMAvailable } from '@diffstudy/shared/config';
 import { LLMClient, SYSTEM_PROMPT, createExplainPrompt, createReviewPrompt, createQuestionPrompt, createSummaryPrompt } from '@diffstudy/shared/llm';
 import { VERSION } from '@diffstudy/shared/version';
@@ -12,14 +12,20 @@ import { existsSync } from 'fs';
 
 const formatter = new DiffFormatter();
 
+function resolveGitFromQuery(c: Context): { repoDir: string; git: GitExtractor } {
+    const repoDir = resolveAllowedRepoDir(c.req.query('repo'));
+    return { repoDir, git: getGitExtractor(repoDir) };
+}
+
+function resolveGitFromBody(repo?: string): { repoDir: string; git: GitExtractor } {
+    const repoDir = resolveAllowedRepoDir(repo);
+    return { repoDir, git: getGitExtractor(repoDir) };
+}
+
 // Resolve a repo-specific extractor from a `repo` query param (GET) so a single
 // server can serve diffs from many local repos seamlessly.
 function gitFromQuery(c: Context): GitExtractor {
-    return getGitExtractor(resolveAllowedRepoDir(c.req.query('repo')));
-}
-
-function gitFromBody(repo?: string): GitExtractor {
-    return getGitExtractor(resolveAllowedRepoDir(repo));
+    return resolveGitFromQuery(c).git;
 }
 
 interface DiffRequestBody {
@@ -96,9 +102,12 @@ async function getCommitDiffWithCompare(git: GitExtractor, commit: string) {
     return await git.getCommitDiff(commit);
 }
 
-async function resolveBranchComparison(git: GitExtractor, base: string, target: string, mode: BranchDiffMode) {
-    const baseResolution = await git.ensureLocalBranch(base);
-    const targetResolution = await git.ensureLocalBranch(target);
+async function resolveBranchComparison(repoDir: string, git: GitExtractor, base: string, target: string, mode: BranchDiffMode) {
+    const { baseResolution, targetResolution } = await withRepoMutationLock(repoDir, async () => {
+        const baseRes = await git.ensureLocalBranch(base);
+        const targetRes = await git.ensureLocalBranch(target);
+        return { baseResolution: baseRes, targetResolution: targetRes };
+    });
 
     const diffs = await git.getBranchDiff(
         baseResolution.resolvedLocalBranch,
@@ -134,13 +143,13 @@ async function resolveBranchComparison(git: GitExtractor, base: string, target: 
 }
 
 async function getDiffForRequest(body: DiffRequestBody) {
-    const git = gitFromBody(body.repo);
+    const { repoDir, git } = resolveGitFromBody(body.repo);
     const staged = body.staged || false;
     const commit = body.commit;
 
     if (body.branchBase && body.branchTarget) {
         const mode = normalizeBranchMode(body.branchMode);
-        const comparison = await resolveBranchComparison(git, body.branchBase, body.branchTarget, mode);
+        const comparison = await resolveBranchComparison(repoDir, git, body.branchBase, body.branchTarget, mode);
         return comparison.diffs;
     }
 
@@ -311,8 +320,8 @@ export function createAPIApp(options: APIServerOptions = {}) {
         }
 
         try {
-            const git = gitFromQuery(c);
-            const { diffs, comparison } = await resolveBranchComparison(git, base, target, mode);
+            const { repoDir, git } = resolveGitFromQuery(c);
+            const { diffs, comparison } = await resolveBranchComparison(repoDir, git, base, target, mode);
 
             switch (format) {
                 case 'markdown':
@@ -337,8 +346,8 @@ export function createAPIApp(options: APIServerOptions = {}) {
         const format = c.req.query('format') || 'json';
 
         try {
-            const git = gitFromQuery(c);
-            const { diffs, comparison } = await resolveBranchComparison(git, branch1, branch2, mode);
+            const { repoDir, git } = resolveGitFromQuery(c);
+            const { diffs, comparison } = await resolveBranchComparison(repoDir, git, branch1, branch2, mode);
 
             switch (format) {
                 case 'markdown':
@@ -365,8 +374,8 @@ export function createAPIApp(options: APIServerOptions = {}) {
         }
 
         try {
-            const git = gitFromBody(typeof body.repo === 'string' ? body.repo : undefined);
-            const result = await git.switchBranch(branch, { autoStash });
+            const { repoDir, git } = resolveGitFromBody(typeof body.repo === 'string' ? body.repo : undefined);
+            const result = await withRepoMutationLock(repoDir, () => git.switchBranch(branch, { autoStash }));
             return c.json({
                 success: true,
                 data: result,

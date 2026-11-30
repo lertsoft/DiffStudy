@@ -8,6 +8,7 @@ import {
     gitExtractorCacheSize,
     findGitRoot,
     assertGitRepository,
+    withRepoMutationLock,
     MAX_CACHED_EXTRACTORS,
 } from '../src/git/repo';
 import { join, resolve } from 'path';
@@ -172,5 +173,47 @@ describe('git repository detection', () => {
 
     test('accepts a real repository', () => {
         expect(() => assertGitRepository(process.cwd())).not.toThrow();
+    });
+});
+
+describe('repository mutation lock', () => {
+    test('serializes overlapping mutations on the same repository while allowing distinct repos in parallel', async () => {
+        const scratch = mkdtempSync(join(tmpdir(), 'diffstudy-lock-'));
+        const repoA = join(scratch, 'a');
+        const repoB = join(scratch, 'b');
+        mkdirSync(repoA);
+        mkdirSync(repoB);
+
+        const events: string[] = [];
+        let releaseFirst!: () => void;
+        const firstGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
+
+        try {
+            const firstA = withRepoMutationLock(repoA, async () => {
+                events.push('a1:start');
+                await firstGate;
+                events.push('a1:end');
+                return 'a1';
+            });
+            const secondA = withRepoMutationLock(repoA, async () => {
+                events.push('a2:start');
+                events.push('a2:end');
+                return 'a2';
+            });
+            const firstB = withRepoMutationLock(repoB, async () => {
+                events.push('b1:run');
+                return 'b1';
+            });
+
+            // Repo B completes without waiting on Repo A; Repo A's second task waits for firstA
+            expect(await firstB).toBe('b1');
+            expect(events).toEqual(['a1:start', 'b1:run']);
+
+            releaseFirst();
+            expect(await Promise.all([firstA, secondA])).toEqual(['a1', 'a2']);
+            expect(events).toEqual(['a1:start', 'b1:run', 'a1:end', 'a2:start', 'a2:end']);
+        } finally {
+            rmSync(scratch, { recursive: true, force: true });
+        }
     });
 });

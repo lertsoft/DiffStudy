@@ -13,9 +13,12 @@ import {
 } from '../src/config';
 import { Metrics, createLogger } from '../src/telemetry';
 import {
+    createAuthService,
+    OAUTH_STATE_COOKIE_NAME,
     SESSION_COOKIE_NAME,
     sanitizeReturnPath,
     sessionCookieOptions,
+    signState,
     verifyState,
     quotaSubject,
     type AuthService,
@@ -206,6 +209,21 @@ describe('oauth state verification', () => {
         const state = signTestState('//evil.com', COOKIE_PASSWORD);
         expect(verifyState(state, COOKIE_PASSWORD)).toEqual({ returnTo: '/' });
     });
+    test('rejects expired state payloads and mismatched nonces', () => {
+        const expired = signState(
+            { returnTo: '/owner/repo', nonce: 'nonce_1234567890abcd', exp: 100 },
+            COOKIE_PASSWORD,
+        );
+        expect(verifyState(expired, COOKIE_PASSWORD, { expectedNonces: ['nonce_1234567890abcd'], nowSeconds: 101 })).toBeNull();
+
+        const valid = signState(
+            { returnTo: '/owner/repo', nonce: 'nonce_1234567890abcd', exp: 500 },
+            COOKIE_PASSWORD,
+        );
+        expect(verifyState(valid, COOKIE_PASSWORD, { expectedNonces: ['different_nonce_1234'], nowSeconds: 200 })).toBeNull();
+        expect(verifyState(valid, COOKIE_PASSWORD, { expectedNonces: ['nonce_1234567890abcd'], nowSeconds: 200 }))
+            .toEqual({ returnTo: '/owner/repo', nonce: 'nonce_1234567890abcd' });
+    });
 });
 
 describe('session cookies', () => {
@@ -222,10 +240,16 @@ describe('session cookies', () => {
         expect(sessionCookieOptions(true).secure).toBe(true);
     });
 
-    test('are set on successful auth callback', async () => {
+    test('are set on successful auth callback with matching bound nonce cookie', async () => {
         const app = makeAuthApp();
-        const state = signTestState('/owner/repo', COOKIE_PASSWORD);
-        const response = await get(app, `/auth/callback?code=abc&state=${encodeURIComponent(state)}`);
+        const nonce = 'nonce_abcdef0123456789';
+        const state = signState(
+            { returnTo: '/owner/repo', nonce, exp: Math.floor(Date.now() / 1000) + 300 },
+            COOKIE_PASSWORD,
+        );
+        const response = await get(app, `/auth/callback?code=abc&state=${encodeURIComponent(state)}`, {
+            headers: { cookie: `${OAUTH_STATE_COOKIE_NAME}=${nonce}` },
+        });
 
         expect(response.status).toBe(302);
         expect(response.headers.get('location')).toBe('/owner/repo');
@@ -235,6 +259,128 @@ describe('session cookies', () => {
         expect(cookie.toLowerCase()).toContain('httponly');
         expect(cookie.toLowerCase()).toContain('samesite=lax');
         expect(cookie.toLowerCase()).toContain('path=/');
+    });
+
+    test('rejects callback with missing, tampered, or unbound state before authenticating', async () => {
+        let called = 0;
+        const app = makeAuthApp({
+            auth: fakeAuth({
+                authenticateCallback: async () => {
+                    called++;
+                    return 'should-not-issue';
+                },
+            }),
+        });
+
+        // Missing state
+        expect((await get(app, '/auth/callback?code=abc')).status).toBe(400);
+        // Valid signature but missing browser-bound nonce cookie (Login CSRF)
+        const nonce = 'nonce_abcdef0123456789';
+        const state = signState({ returnTo: '/owner/repo', nonce }, COOKIE_PASSWORD);
+        expect((await get(app, `/auth/callback?code=abc&state=${encodeURIComponent(state)}`)).status).toBe(400);
+        // Tampered state with cookie present
+        expect((await get(app, `/auth/callback?code=abc&state=${encodeURIComponent(`${state}x`)}`, {
+            headers: { cookie: `${OAUTH_STATE_COOKIE_NAME}=${nonce}` },
+        })).status).toBe(400);
+
+        expect(called).toBe(0);
+    });
+
+    test('preserves multi-tab login nonces and rejects replayed nonces', async () => {
+        const seenNonces: string[] = [];
+        const app = makeAuthApp({
+            auth: fakeAuth({
+                loginUrl: (returnTo, _hint, nonce) => {
+                    if (nonce) seenNonces.push(nonce);
+                    return `https://workos.test/login?return=${encodeURIComponent(returnTo)}`;
+                },
+            }),
+        });
+
+        const tab1Login = await get(app, '/auth/login?return_to=%2Fowner%2Frepo');
+        const cookie1 = (tab1Login.headers.get('set-cookie') ?? '').split(';')[0];
+        const tab2Login = await get(app, '/auth/login?return_to=%2Fowner%2Frepo%2Fpull%2F7', {
+            headers: { cookie: cookie1 },
+        });
+        const cookie2 = (tab2Login.headers.get('set-cookie') ?? '').split(';')[0];
+
+        expect(seenNonces).toHaveLength(2);
+        const [nonce1, nonce2] = seenNonces;
+        const state1 = signState({ returnTo: '/owner/repo', nonce: nonce1 }, COOKIE_PASSWORD);
+        const state2 = signState({ returnTo: '/owner/repo/pull/7', nonce: nonce2 }, COOKIE_PASSWORD);
+
+        // Tab 1 completes first and removes only nonce1, keeping nonce2 alive for Tab 2
+        const cb1 = await get(app, `/auth/callback?code=c1&state=${encodeURIComponent(state1)}`, {
+            headers: { cookie: cookie2 },
+        });
+        expect(cb1.status).toBe(302);
+        expect(cb1.headers.get('location')).toBe('/owner/repo');
+
+        const afterCb1Cookie = (cb1.headers.get('set-cookie') ?? '')
+            .split(/,\s*(?=[A-Za-z0-9_-]+=)/)
+            .find((c) => c.startsWith(`${OAUTH_STATE_COOKIE_NAME}=`))
+            ?.split(';')[0] ?? '';
+        expect(afterCb1Cookie).toContain(nonce2);
+        expect(afterCb1Cookie).not.toContain(nonce1);
+
+        // Replaying Tab 1's callback fails
+        const replay1 = await get(app, `/auth/callback?code=c1&state=${encodeURIComponent(state1)}`, {
+            headers: { cookie: afterCb1Cookie },
+        });
+        expect(replay1.status).toBe(400);
+
+        // Tab 2 still succeeds cleanly
+        const cb2 = await get(app, `/auth/callback?code=c2&state=${encodeURIComponent(state2)}`, {
+            headers: { cookie: afterCb1Cookie },
+        });
+        expect(cb2.status).toBe(302);
+        expect(cb2.headers.get('location')).toBe('/owner/repo/pull/7');
+    });
+
+    test('coalesces concurrent session refreshes so single-use token rotation succeeds for all requests', async () => {
+        let refreshCalls = 0;
+        let resolveRefresh!: (value: unknown) => void;
+        const pendingRefresh = new Promise((resolve) => { resolveRefresh = resolve; });
+
+        const fakeWorkOS = {
+            userManagement: {
+                loadSealedSession: () => ({
+                    authenticate: async () => ({ authenticated: false, reason: 'invalid_jwt' }),
+                    refresh: async () => {
+                        refreshCalls++;
+                        if (refreshCalls > 1) return { authenticated: false };
+                        return await pendingRefresh;
+                    },
+                }),
+            },
+        } as unknown as import('@workos-inc/node').WorkOS;
+
+        const auth = createAuthService({ config: makeConfig(), workos: fakeWorkOS });
+        const cookieHeader = `${SESSION_COOKIE_NAME}=expired-sealed-cookie`;
+
+        const first = auth.resolveSession(cookieHeader);
+        const second = auth.resolveSession(cookieHeader);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        resolveRefresh({
+            authenticated: true,
+            sealedSession: 'rotated-sealed-cookie',
+            user: { id: 'user_01', email: 'ada@example.com', firstName: 'Ada', lastName: 'Lovelace' },
+        });
+
+        const [res1, res2] = await Promise.all([first, second]);
+        expect(refreshCalls).toBe(1);
+        expect(res1.viewer?.userId).toBe('user_01');
+        expect(res1.refreshedSession).toBe('rotated-sealed-cookie');
+        expect(res2.viewer?.userId).toBe('user_01');
+        expect(res2.refreshedSession).toBe('rotated-sealed-cookie');
+
+        // A third request arriving shortly after (within grace window) also reuses the rotation
+        const res3 = await auth.resolveSession(cookieHeader);
+        expect(refreshCalls).toBe(1);
+        expect(res3.viewer?.userId).toBe('user_01');
+        expect(res3.refreshedSession).toBe('rotated-sealed-cookie');
     });
 });
 

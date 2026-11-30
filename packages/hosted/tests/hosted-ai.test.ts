@@ -714,6 +714,49 @@ describe('client disconnect', () => {
             .resolves.toMatchObject({ answer: 'second attempt', cached: false });
         expect(client.calls).toHaveLength(1);
     });
+
+    test('an initiator rejected by daily quota does not poison a concurrent caller for the same key', async () => {
+        const client = stubClient({ content: 'fresh answer' });
+        const service = makeService(client, { aiRequestsPerDayPerIp: 1 });
+
+        // Exhaust client A's daily quota on a different content key first.
+        await service.run({ ...baseRequest, contentKey: 'repo:commit:earlier', clientKey: 'client-a' });
+
+        // Client A and Client B concurrently request the same uncached key.
+        const [resA, resB] = await Promise.allSettled([
+            service.run({ ...baseRequest, contentKey: 'repo:commit:shared', clientKey: 'client-a' }),
+            service.run({ ...baseRequest, contentKey: 'repo:commit:shared', clientKey: 'client-b' }),
+        ]);
+
+        expect(resA.status).toBe('rejected');
+        if (resA.status === 'rejected') {
+            expect(resA.reason).toMatchObject({ code: 'quota_exceeded' });
+        }
+        expect(resB.status).toBe('fulfilled');
+        if (resB.status === 'fulfilled') {
+            expect(resB.value.answer).toBe('fresh answer');
+        }
+    });
+
+    test('a caller aborted during cache lookup does not join an in-flight run', async () => {
+        const controller = new AbortController();
+        const slowCache = {
+            get: async <T>() => {
+                controller.abort();
+                return undefined as T | undefined;
+            },
+            set: async () => {},
+            delete: async () => {},
+            clear: async () => {},
+            stats: () => ({ entries: 0, hits: 0, misses: 1, evictions: 0, expirations: 0 }),
+        };
+        const client = stubClient({ content: 'never called' });
+        const service = makeService(client, {}, slowCache);
+
+        await expect(service.run({ ...baseRequest, signal: controller.signal }))
+            .rejects.toMatchObject({ code: 'timeout' });
+        expect(client.calls).toHaveLength(0);
+    });
 });
 
 describe('formatHighlightsAnswer', () => {

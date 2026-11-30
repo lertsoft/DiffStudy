@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 
+let aiPanel: typeof import('../src/web/app.js').aiPanel;
 let renderDiff: typeof import('../src/web/app.js').renderDiff;
 let runHighlightsAi: typeof import('../src/web/app.js').runHighlightsAi;
 let scrollToFile: typeof import('../src/web/app.js').scrollToFile;
@@ -25,6 +26,7 @@ beforeAll(async () => {
     (globalThis as typeof globalThis & { __DIFFSTUDY_DISABLE_AUTO_START__?: boolean })
         .__DIFFSTUDY_DISABLE_AUTO_START__ = true;
     ({
+        aiPanel,
         renderDiff,
         runHighlightsAi,
         scrollToFile,
@@ -108,6 +110,38 @@ describe('hosted application lifecycle', () => {
         expect(observedSignal).toBe(controller.signal);
         expect(output.textContent).not.toContain('AI request failed');
         expect(button.disabled).toBe(false);
+    });
+
+    test('aiPanel propagates route AbortSignal to /api/v1/ai and stays quiet on abort', async () => {
+        const controller = new AbortController();
+        let observedSignal: AbortSignal | undefined;
+        globalThis.fetch = (async (_input, init) => {
+            observedSignal = init?.signal as AbortSignal;
+            return await new Promise<Response>((_resolve, reject) => {
+                observedSignal?.addEventListener('abort', () => {
+                    reject(new DOMException('aborted', 'AbortError'));
+                }, { once: true });
+            });
+        }) as typeof fetch;
+
+        const panel = aiPanel(
+            { kind: 'commit', owner: 'o', repo: 'r', sha: 'a'.repeat(40) },
+            { truncated: false },
+            controller.signal,
+            { ai: { enabled: true, quota: { remaining: 5, limit: 10 } }, limits: { maxQuestionChars: 2000 } },
+        );
+        document.body.appendChild(panel);
+
+        const explainBtn = panel.querySelector('button.ai-button') as HTMLButtonElement;
+        explainBtn.click();
+        await Promise.resolve();
+        controller.abort();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(observedSignal).toBe(controller.signal);
+        expect(panel.querySelector('.state-error')).toBeNull();
+        panel.remove();
     });
 });
 

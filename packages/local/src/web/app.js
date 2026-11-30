@@ -30,6 +30,24 @@ let currentDiffContext = {
     branchMode: 'triple',
 };
 
+// Monotonic request lanes prevent slower responses from overwriting newer UI selections.
+let viewRequestSeq = 0;
+let viewRequestController = null;
+let diffRequestSeq = 0;
+let diffRequestController = null;
+
+function beginViewRequest() {
+    viewRequestController?.abort();
+    viewRequestController = new AbortController();
+    return { seq: ++viewRequestSeq, signal: viewRequestController.signal };
+}
+
+function beginDiffRequest() {
+    diffRequestController?.abort();
+    diffRequestController = new AbortController();
+    return { seq: ++diffRequestSeq, signal: diffRequestController.signal };
+}
+
 // DOM Elements
 const elements = {
     llmStatus: document.getElementById('llmStatus'),
@@ -64,6 +82,9 @@ async function fetchJSON(url, options = {}) {
         });
         return await response.json();
     } catch (error) {
+        if (error?.name === 'AbortError' || options.signal?.aborted) {
+            return { success: false, aborted: true };
+        }
         console.error('API Error:', error);
         return { success: false, error: error.message };
     }
@@ -93,30 +114,30 @@ async function checkLLMStatus() {
     }
 }
 
-async function fetchLocalDiff(staged = false) {
+async function fetchLocalDiff(staged = false, signal) {
     const url = staged ? '/diff/local?staged=true' : '/diff/local';
-    return await fetchJSON(url);
+    return await fetchJSON(url, { signal });
 }
 
-async function fetchCommitDiff(sha) {
-    return await fetchJSON(`/diff/commit/${sha}`);
+async function fetchCommitDiff(sha, signal) {
+    return await fetchJSON(`/diff/commit/${sha}`, { signal });
 }
 
-async function fetchHistory(limit = 20) {
-    return await fetchJSON(`/history?limit=${limit}`);
+async function fetchHistory(limit = 20, signal) {
+    return await fetchJSON(`/history?limit=${limit}`, { signal });
 }
 
-async function fetchBranches() {
-    return await fetchJSON('/branches');
+async function fetchBranches(signal) {
+    return await fetchJSON('/branches', { signal });
 }
 
-async function fetchBranchDiff(base, target, mode = 'triple') {
+async function fetchBranchDiff(base, target, mode = 'triple', signal) {
     const params = new URLSearchParams({
         base,
         target,
         mode,
     });
-    return await fetchJSON(`/diff/branch?${params.toString()}`);
+    return await fetchJSON(`/diff/branch?${params.toString()}`, { signal });
 }
 
 async function switchBranch(branch, autoStash = true) {
@@ -275,9 +296,11 @@ function bindBranchViewEvents() {
 }
 
 async function renderBranchView() {
+    const { seq, signal } = beginViewRequest();
     elements.commitList.innerHTML = '<div class=\"loading\">Loading branches...</div>';
 
-    const result = await fetchBranches();
+    const result = await fetchBranches(signal);
+    if (result.aborted || seq !== viewRequestSeq) return;
     if (!result.success || !result.data) {
         elements.commitList.innerHTML = `
       <div class=\"empty-state\">
@@ -348,6 +371,7 @@ async function renderBranchView() {
 }
 
 async function renderLocalChangesItem() {
+    beginViewRequest();
     const staged = currentView === 'staged';
     const label = staged ? 'Staged Changes' : 'Local Changes';
 
@@ -366,9 +390,11 @@ async function renderLocalChangesItem() {
 }
 
 async function renderHistoryList() {
+    const { seq, signal } = beginViewRequest();
     elements.commitList.innerHTML = '<div class="loading">Loading commits...</div>';
 
-    const result = await fetchHistory(30);
+    const result = await fetchHistory(30, signal);
+    if (result.aborted || seq !== viewRequestSeq) return;
 
     if (!result.success || !result.data || result.data.length === 0) {
         elements.commitList.innerHTML = `
@@ -472,9 +498,11 @@ async function renderHistoryList() {
 }
 
 async function loadLocalDiff(staged = false) {
+    const { seq, signal } = beginDiffRequest();
     elements.diffContent.innerHTML = '<div class="loading">Loading diff...</div>';
 
-    const result = await fetchLocalDiff(staged);
+    const result = await fetchLocalDiff(staged, signal);
+    if (result.aborted || seq !== diffRequestSeq) return;
 
     if (!result.success) {
         elements.diffContent.innerHTML = `
@@ -502,6 +530,7 @@ async function loadLocalDiff(staged = false) {
 }
 
 async function loadCommitDiff(sha) {
+    const { seq, signal } = beginDiffRequest();
     elements.diffContent.innerHTML = '<div class="loading">Loading diff...</div>';
 
     // Update active state
@@ -517,7 +546,8 @@ async function loadCommitDiff(sha) {
         activeItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
-    const result = await fetchCommitDiff(sha);
+    const result = await fetchCommitDiff(sha, signal);
+    if (result.aborted || seq !== diffRequestSeq) return;
 
     if (!result.success) {
         elements.diffContent.innerHTML = `
@@ -1011,11 +1041,13 @@ function clearCompareSelection() {
 async function loadComparisonDiff() {
     if (selectedForCompare.length !== 2) return;
 
+    const { seq, signal } = beginDiffRequest();
     const [sha1, sha2] = selectedForCompare;
     elements.diffContent.innerHTML = '<div class="loading">Loading comparison...</div>';
 
     try {
-        const result = await fetchJSON(`/diff/commit/${sha1}?compare=${sha2}`);
+        const result = await fetchJSON(`/diff/commit/${sha1}?compare=${sha2}`, { signal });
+        if (result.aborted || seq !== diffRequestSeq) return;
 
         if (!result.success) {
             elements.diffContent.innerHTML = `
@@ -1058,10 +1090,12 @@ async function loadComparisonDiff() {
 }
 
 async function loadBranchComparisonDiff(baseRef, targetRef, mode = 'triple') {
+    const { seq, signal } = beginDiffRequest();
     elements.diffContent.innerHTML = '<div class="loading">Loading branch comparison...</div>';
 
     try {
-        const result = await fetchBranchDiff(baseRef, targetRef, mode);
+        const result = await fetchBranchDiff(baseRef, targetRef, mode, signal);
+        if (result.aborted || seq !== diffRequestSeq) return;
 
         if (!result.success) {
             elements.diffContent.innerHTML = `

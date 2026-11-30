@@ -5,13 +5,20 @@
  * OAuth tokens live in WorkOS Pipes, so this service never persists credentials.
  */
 
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { WorkOS } from '@workos-inc/node';
 import { publicOrigin, type HostedConfig } from './config';
 import { HostedError } from './errors';
 import { parseHostedPath } from './routes';
 
 export const SESSION_COOKIE_NAME = 'wos-session';
+export const OAUTH_STATE_COOKIE_NAME = 'wos-oauth-state';
+export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
+
+const MAX_OAUTH_NONCES = 4;
+const OAUTH_NONCE_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
+const REFRESH_GRACE_TTL_MS = 5_000;
+const MAX_RECENT_REFRESHES = 1_000;
 
 /** Authenticated visitor attached to each request when a sealed cookie is valid. */
 export interface Viewer {
@@ -49,7 +56,7 @@ export interface SessionResolution {
 export interface AuthService {
     enabled: boolean;
     disabledReason?: string;
-    loginUrl(returnTo: string, screenHint?: 'sign-in' | 'sign-up'): string;
+    loginUrl(returnTo: string, screenHint?: 'sign-in' | 'sign-up', nonce?: string): string;
     authenticateCallback(code: string): Promise<string>;
     resolveSession(cookieHeader: string | undefined): Promise<SessionResolution>;
     logoutUrl(sessionData: string, returnTo?: string): Promise<string>;
@@ -72,10 +79,18 @@ export interface UserRepoSummary {
 export interface AuthServiceDeps {
     config: HostedConfig;
     workos?: WorkOS;
+    now?: () => number;
 }
 
-interface OAuthStatePayload {
+export interface OAuthStatePayload {
     returnTo: string;
+    nonce?: string;
+    exp?: number;
+}
+
+export interface VerifyStateOptions {
+    expectedNonces?: string[];
+    nowSeconds?: number;
 }
 
 function viewerFromUser(user: { id: string; email: string; firstName?: string | null; lastName?: string | null }): Viewer {
@@ -119,13 +134,54 @@ export function sanitizeReturnPath(raw: string | undefined | null, fallback = '/
     }
 }
 
-function signState(payload: OAuthStatePayload, secret: string): string {
+function constantTimeEqual(left: string, right: string): boolean {
+    try {
+        const a = Buffer.from(left);
+        const b = Buffer.from(right);
+        return a.length === b.length && timingSafeEqual(a, b);
+    } catch {
+        return false;
+    }
+}
+
+export function generateOAuthNonce(): string {
+    return randomBytes(16).toString('base64url');
+}
+
+export function parseOAuthNonces(cookieValue: string | undefined): string[] {
+    if (!cookieValue) return [];
+    const unique: string[] = [];
+    for (const part of cookieValue.split(',')) {
+        const trimmed = part.trim();
+        if (!OAUTH_NONCE_PATTERN.test(trimmed) || unique.includes(trimmed)) continue;
+        unique.push(trimmed);
+    }
+    return unique.slice(-MAX_OAUTH_NONCES);
+}
+
+export function appendOAuthNonce(existingCookie: string | undefined, nonce: string): string {
+    const existing = parseOAuthNonces(existingCookie).filter((item) => item !== nonce);
+    existing.push(nonce);
+    return existing.slice(-MAX_OAUTH_NONCES).join(',');
+}
+
+export function removeOAuthNonce(cookieValue: string | undefined, matchedNonce: string): string {
+    return parseOAuthNonces(cookieValue)
+        .filter((item) => !constantTimeEqual(item, matchedNonce))
+        .join(',');
+}
+
+export function signState(payload: OAuthStatePayload, secret: string): string {
     const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
     const sig = createHmac('sha256', secret).update(data).digest('base64url');
     return `${data}.${sig}`;
 }
 
-export function verifyState(state: string | undefined, secret: string): OAuthStatePayload | null {
+export function verifyState(
+    state: string | undefined,
+    secret: string,
+    options?: VerifyStateOptions,
+): { returnTo: string; nonce?: string } | null {
     if (!state) return null;
     const dot = state.lastIndexOf('.');
     if (dot <= 0) return null;
@@ -134,18 +190,32 @@ export function verifyState(state: string | undefined, secret: string): OAuthSta
     const sig = state.slice(dot + 1);
     const expected = createHmac('sha256', secret).update(data).digest('base64url');
 
-    try {
-        const a = Buffer.from(sig);
-        const b = Buffer.from(expected);
-        if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-    } catch {
-        return null;
-    }
+    if (!constantTimeEqual(sig, expected)) return null;
 
     try {
-        const payload = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')) as OAuthStatePayload;
+        const payload = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')) as Partial<OAuthStatePayload>;
         if (!payload || typeof payload.returnTo !== 'string') return null;
-        return { returnTo: sanitizeReturnPath(payload.returnTo) };
+
+        if (payload.exp !== undefined) {
+            const nowSeconds = options?.nowSeconds ?? Math.floor(Date.now() / 1000);
+            if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp < nowSeconds) {
+                return null;
+            }
+        }
+
+        if (options?.expectedNonces !== undefined) {
+            if (typeof payload.nonce !== 'string' || !OAUTH_NONCE_PATTERN.test(payload.nonce)) {
+                return null;
+            }
+            const matched = options.expectedNonces.some((candidate) => constantTimeEqual(candidate, payload.nonce!));
+            if (!matched) return null;
+        }
+
+        const result: { returnTo: string; nonce?: string } = {
+            returnTo: sanitizeReturnPath(payload.returnTo),
+        };
+        if (typeof payload.nonce === 'string') result.nonce = payload.nonce;
+        return result;
     } catch {
         return null;
     }
@@ -171,6 +241,16 @@ export function sessionCookieOptions(isProduction: boolean) {
     };
 }
 
+export function oauthStateCookieOptions(isProduction: boolean) {
+    return {
+        path: '/',
+        httpOnly: true,
+        secure: isProduction,
+        sameSite: 'Lax' as const,
+        maxAge: OAUTH_STATE_TTL_SECONDS,
+    };
+}
+
 export function createAuthService(deps: AuthServiceDeps): AuthService {
     const authConfig = deps.config.auth;
     if (!authConfig?.enabled) {
@@ -191,13 +271,34 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     }
 
     const workos = deps.workos ?? new WorkOS(authConfig.apiKey, { clientId: authConfig.clientId });
+    const now = deps.now ?? Date.now;
     const origin = publicOrigin(deps.config);
     const redirectUri = `${origin}/auth/callback`;
+    const inFlightRefreshes = new Map<string, Promise<SessionResolution>>();
+    const recentRefreshes = new Map<string, { resolution: SessionResolution; expiresAt: number }>();
+
+    function rememberRefresh(key: string, resolution: SessionResolution): void {
+        const currentTime = now();
+        for (const [entryKey, entry] of recentRefreshes) {
+            if (entry.expiresAt <= currentTime) recentRefreshes.delete(entryKey);
+        }
+        while (recentRefreshes.size >= MAX_RECENT_REFRESHES) {
+            const oldest = recentRefreshes.keys().next();
+            if (oldest.done) break;
+            recentRefreshes.delete(oldest.value);
+        }
+        recentRefreshes.set(key, { resolution, expiresAt: currentTime + REFRESH_GRACE_TTL_MS });
+    }
 
     return {
         enabled: true,
-        loginUrl(returnTo, screenHint = 'sign-in') {
-            const state = signState({ returnTo: sanitizeReturnPath(returnTo) }, authConfig.cookiePassword);
+        loginUrl(returnTo, screenHint = 'sign-in', nonce) {
+            const payload: OAuthStatePayload = {
+                returnTo: sanitizeReturnPath(returnTo),
+                exp: Math.floor(now() / 1000) + OAUTH_STATE_TTL_SECONDS,
+            };
+            if (nonce) payload.nonce = nonce;
+            const state = signState(payload, authConfig.cookiePassword);
             return workos.userManagement.getAuthorizationUrl({
                 provider: 'authkit',
                 clientId: authConfig.clientId,
@@ -235,15 +336,39 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
                 return { viewer: viewerFromUser(authResult.user) };
             }
 
-            const refreshResult = await session.refresh();
-            if (refreshResult.authenticated && refreshResult.sealedSession && refreshResult.user) {
-                return {
-                    viewer: viewerFromUser(refreshResult.user),
-                    refreshedSession: refreshResult.sealedSession,
-                };
+            // Coalesce concurrent refreshes of the same sealed cookie so single-use
+            // refresh token rotation cannot log out parallel requests from one page load.
+            const refreshKey = createHash('sha256').update(sessionData).digest('hex');
+            const cached = recentRefreshes.get(refreshKey);
+            if (cached && cached.expiresAt > now()) {
+                return cached.resolution;
             }
+            if (cached) recentRefreshes.delete(refreshKey);
 
-            return { viewer: null };
+            const existing = inFlightRefreshes.get(refreshKey);
+            if (existing) return existing;
+
+            const refreshPromise = (async (): Promise<SessionResolution> => {
+                const refreshResult = await session.refresh();
+                if (refreshResult.authenticated && refreshResult.sealedSession && refreshResult.user) {
+                    const resolution: SessionResolution = {
+                        viewer: viewerFromUser(refreshResult.user),
+                        refreshedSession: refreshResult.sealedSession,
+                    };
+                    rememberRefresh(refreshKey, resolution);
+                    return resolution;
+                }
+                return { viewer: null };
+            })();
+
+            inFlightRefreshes.set(refreshKey, refreshPromise);
+            try {
+                return await refreshPromise;
+            } finally {
+                if (inFlightRefreshes.get(refreshKey) === refreshPromise) {
+                    inFlightRefreshes.delete(refreshKey);
+                }
+            }
         },
         async logoutUrl(sessionData, returnTo = '/') {
             const session = workos.userManagement.loadSealedSession({
