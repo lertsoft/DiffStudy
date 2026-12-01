@@ -14,7 +14,7 @@ import {
 import { Metrics, createLogger } from '../src/telemetry';
 import {
     createAuthService,
-    OAUTH_STATE_COOKIE_NAME,
+    oauthStateCookieName,
     SESSION_COOKIE_NAME,
     sanitizeReturnPath,
     sessionCookieOptions,
@@ -248,7 +248,7 @@ describe('session cookies', () => {
             COOKIE_PASSWORD,
         );
         const response = await get(app, `/auth/callback?code=abc&state=${encodeURIComponent(state)}`, {
-            headers: { cookie: `${OAUTH_STATE_COOKIE_NAME}=${nonce}` },
+            headers: { cookie: `${oauthStateCookieName(nonce)}=${nonce}` },
         });
 
         expect(response.status).toBe(302);
@@ -280,13 +280,13 @@ describe('session cookies', () => {
         expect((await get(app, `/auth/callback?code=abc&state=${encodeURIComponent(state)}`)).status).toBe(400);
         // Tampered state with cookie present
         expect((await get(app, `/auth/callback?code=abc&state=${encodeURIComponent(`${state}x`)}`, {
-            headers: { cookie: `${OAUTH_STATE_COOKIE_NAME}=${nonce}` },
+            headers: { cookie: `${oauthStateCookieName(nonce)}=${nonce}` },
         })).status).toBe(400);
 
         expect(called).toBe(0);
     });
 
-    test('preserves multi-tab login nonces and rejects replayed nonces', async () => {
+    test('preserves overlapping concurrent multi-tab login nonces and rejects replayed nonces', async () => {
         const seenNonces: string[] = [];
         const app = makeAuthApp({
             auth: fakeAuth({
@@ -297,44 +297,73 @@ describe('session cookies', () => {
             }),
         });
 
-        const tab1Login = await get(app, '/auth/login?return_to=%2Fowner%2Frepo');
-        const cookie1 = (tab1Login.headers.get('set-cookie') ?? '').split(';')[0];
-        const tab2Login = await get(app, '/auth/login?return_to=%2Fowner%2Frepo%2Fpull%2F7', {
-            headers: { cookie: cookie1 },
-        });
-        const cookie2 = (tab2Login.headers.get('set-cookie') ?? '').split(';')[0];
+        function applySetCookies(jar: Map<string, string>, response: Response): void {
+            for (const header of response.headers.getSetCookie()) {
+                const [pair, ...attrs] = header.split(';').map((part) => part.trim());
+                const eq = pair.indexOf('=');
+                if (eq <= 0) continue;
+                const name = pair.slice(0, eq);
+                const value = pair.slice(eq + 1);
+                const expired = attrs.some((attr) => attr.toLowerCase() === 'max-age=0');
+                if (expired || value === '') {
+                    jar.delete(name);
+                } else {
+                    jar.set(name, value);
+                }
+            }
+        }
+
+        function serializeJar(jar: Map<string, string>): string {
+            return [...jar.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
+        }
+
+        // Both tabs initiate login concurrently before either response updates the browser cookie jar
+        const [tab1Login, tab2Login] = await Promise.all([
+            get(app, '/auth/login?return_to=%2Fowner%2Frepo'),
+            get(app, '/auth/login?return_to=%2Fowner%2Frepo%2Fpull%2F7'),
+        ]);
+
+        const jar = new Map<string, string>();
+        applySetCookies(jar, tab1Login);
+        applySetCookies(jar, tab2Login);
 
         expect(seenNonces).toHaveLength(2);
         const [nonce1, nonce2] = seenNonces;
+        const cookie1Name = oauthStateCookieName(nonce1);
+        const cookie2Name = oauthStateCookieName(nonce2);
+        expect(cookie1Name).not.toBe(cookie2Name);
+        expect(jar.get(cookie1Name)).toBe(nonce1);
+        expect(jar.get(cookie2Name)).toBe(nonce2);
+
         const state1 = signState({ returnTo: '/owner/repo', nonce: nonce1 }, COOKIE_PASSWORD);
         const state2 = signState({ returnTo: '/owner/repo/pull/7', nonce: nonce2 }, COOKIE_PASSWORD);
 
-        // Tab 1 completes first and removes only nonce1, keeping nonce2 alive for Tab 2
+        // Tab 1 completes first and deletes only its own state cookie, keeping Tab 2's cookie alive
         const cb1 = await get(app, `/auth/callback?code=c1&state=${encodeURIComponent(state1)}`, {
-            headers: { cookie: cookie2 },
+            headers: { cookie: serializeJar(jar) },
         });
         expect(cb1.status).toBe(302);
         expect(cb1.headers.get('location')).toBe('/owner/repo');
 
-        const afterCb1Cookie = (cb1.headers.get('set-cookie') ?? '')
-            .split(/,\s*(?=[A-Za-z0-9_-]+=)/)
-            .find((c) => c.startsWith(`${OAUTH_STATE_COOKIE_NAME}=`))
-            ?.split(';')[0] ?? '';
-        expect(afterCb1Cookie).toContain(nonce2);
-        expect(afterCb1Cookie).not.toContain(nonce1);
+        applySetCookies(jar, cb1);
+        expect(jar.has(cookie1Name)).toBe(false);
+        expect(jar.get(cookie2Name)).toBe(nonce2);
 
         // Replaying Tab 1's callback fails
         const replay1 = await get(app, `/auth/callback?code=c1&state=${encodeURIComponent(state1)}`, {
-            headers: { cookie: afterCb1Cookie },
+            headers: { cookie: serializeJar(jar) },
         });
         expect(replay1.status).toBe(400);
 
         // Tab 2 still succeeds cleanly
         const cb2 = await get(app, `/auth/callback?code=c2&state=${encodeURIComponent(state2)}`, {
-            headers: { cookie: afterCb1Cookie },
+            headers: { cookie: serializeJar(jar) },
         });
         expect(cb2.status).toBe(302);
         expect(cb2.headers.get('location')).toBe('/owner/repo/pull/7');
+
+        applySetCookies(jar, cb2);
+        expect(jar.has(cookie2Name)).toBe(false);
     });
 
     test('coalesces concurrent session refreshes so single-use token rotation succeeds for all requests', async () => {

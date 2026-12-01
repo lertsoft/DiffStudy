@@ -267,7 +267,7 @@ function resolveHostedAi(): Pick<HostedConfig, 'ai' | 'aiDisabledReason'> {
 
     let config: Config;
     try {
-        config = loadConfig({ quiet: true });
+        config = loadConfig({ quiet: true, skipConfigFile: true });
     } catch (error) {
         return { aiDisabledReason: error instanceof Error ? error.message : 'could not load LLM config' };
     }

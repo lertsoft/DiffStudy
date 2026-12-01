@@ -242,6 +242,28 @@ export class GitExtractor {
     }
 
     /**
+     * Resolve refs that already exist locally without mutating the repository
+     * or fetching from any remote. Returns `null` for any ref that is remote or
+     * not found so callers can fall back to `ensureLocalBranch` under a lock.
+     */
+    async resolveLocalBranches(branchRefs: string[]): Promise<Array<EnsureBranchResult | null>> {
+        const branches = await this.getBranchesDetailed();
+        return branchRefs.map((branchRef) => {
+            const selected = this.findBranchEntry(branchRef, branches);
+            if (!selected || selected.kind !== 'local') {
+                return null;
+            }
+            return {
+                input: branchRef,
+                resolvedLocalBranch: selected.name,
+                localized: false,
+                wasRemote: false,
+                remoteRef: null,
+            };
+        });
+    }
+
+    /**
      * Ensure selected branch is available locally.
      */
     async ensureLocalBranch(branchRef: string): Promise<EnsureBranchResult> {

@@ -21,13 +21,12 @@ import { fileURLToPath } from 'url';
 
 import { AiService, type AiAction } from './ai';
 import {
-    appendOAuthNonce,
     createAuthService,
+    extractOAuthStateCookies,
     generateOAuthNonce,
-    OAUTH_STATE_COOKIE_NAME,
+    MAX_OAUTH_NONCES,
+    oauthStateCookieName,
     oauthStateCookieOptions,
-    parseOAuthNonces,
-    removeOAuthNonce,
     sanitizeReturnPath,
     SESSION_COOKIE_NAME,
     sessionCookieOptions,
@@ -318,23 +317,18 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
     // -------------------------------------------------------------- auth routes
 
     function consumeVerifiedOAuthState(c: Context<AppBindings>): { returnTo: string } {
-        const cookieValue = getCookie(c, OAUTH_STATE_COOKIE_NAME);
-        const expectedNonces = parseOAuthNonces(cookieValue);
+        const stateCookies = extractOAuthStateCookies(c.req.header('cookie'));
+        const expectedNonces = stateCookies.map((entry) => entry.nonce);
         const verified = verifyState(c.req.query('state'), config.auth!.cookiePassword, { expectedNonces });
         if (!verified || !verified.nonce) {
             throw new HostedError('invalid_request', { logDetail: 'invalid or missing oauth state' });
         }
 
-        const remaining = removeOAuthNonce(cookieValue, verified.nonce);
-        if (remaining) {
-            setCookie(c, OAUTH_STATE_COOKIE_NAME, remaining, oauthStateCookieOptions(config.isProduction));
-        } else {
-            deleteCookie(c, OAUTH_STATE_COOKIE_NAME, {
-                path: '/',
-                secure: config.isProduction,
-                sameSite: 'Lax',
-            });
-        }
+        deleteCookie(c, oauthStateCookieName(verified.nonce), {
+            path: '/auth',
+            secure: config.isProduction,
+            sameSite: 'Lax',
+        });
         return { returnTo: verified.returnTo };
     }
 
@@ -343,8 +337,18 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         const returnTo = sanitizeReturnPath(c.req.query('return_to'));
         const hint = c.req.query('screen') === 'sign-up' ? 'sign-up' : 'sign-in';
         const nonce = generateOAuthNonce();
-        const updatedCookie = appendOAuthNonce(getCookie(c, OAUTH_STATE_COOKIE_NAME), nonce);
-        setCookie(c, OAUTH_STATE_COOKIE_NAME, updatedCookie, oauthStateCookieOptions(config.isProduction));
+        const existingCookies = extractOAuthStateCookies(c.req.header('cookie'));
+        if (existingCookies.length >= MAX_OAUTH_NONCES) {
+            const excessCount = existingCookies.length - (MAX_OAUTH_NONCES - 1);
+            for (const entry of existingCookies.slice(0, excessCount)) {
+                deleteCookie(c, entry.name, {
+                    path: '/auth',
+                    secure: config.isProduction,
+                    sameSite: 'Lax',
+                });
+            }
+        }
+        setCookie(c, oauthStateCookieName(nonce), nonce, oauthStateCookieOptions(config.isProduction));
         return c.redirect(auth.loginUrl(returnTo, hint, nonce), 302);
     });
 

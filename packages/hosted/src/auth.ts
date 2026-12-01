@@ -13,9 +13,10 @@ import { parseHostedPath } from './routes';
 
 export const SESSION_COOKIE_NAME = 'wos-session';
 export const OAUTH_STATE_COOKIE_NAME = 'wos-oauth-state';
+export const OAUTH_STATE_COOKIE_PREFIX = `${OAUTH_STATE_COOKIE_NAME}-`;
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
+export const MAX_OAUTH_NONCES = 4;
 
-const MAX_OAUTH_NONCES = 4;
 const OAUTH_NONCE_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 const REFRESH_GRACE_TTL_MS = 5_000;
 const MAX_RECENT_REFRESHES = 1_000;
@@ -148,27 +149,37 @@ export function generateOAuthNonce(): string {
     return randomBytes(16).toString('base64url');
 }
 
-export function parseOAuthNonces(cookieValue: string | undefined): string[] {
-    if (!cookieValue) return [];
-    const unique: string[] = [];
-    for (const part of cookieValue.split(',')) {
+export function oauthStateCookieName(nonce: string): string {
+    const id = createHash('sha256').update(nonce).digest('base64url').slice(0, 12);
+    return `${OAUTH_STATE_COOKIE_PREFIX}${id}`;
+}
+
+export interface OAuthStateCookieEntry {
+    name: string;
+    nonce: string;
+}
+
+export function extractOAuthStateCookies(cookieHeader: string | undefined): OAuthStateCookieEntry[] {
+    if (!cookieHeader) return [];
+    const seen = new Set<string>();
+    const entries: OAuthStateCookieEntry[] = [];
+    for (const part of cookieHeader.split(';')) {
         const trimmed = part.trim();
-        if (!OAUTH_NONCE_PATTERN.test(trimmed) || unique.includes(trimmed)) continue;
-        unique.push(trimmed);
+        const eq = trimmed.indexOf('=');
+        if (eq <= 0) continue;
+        const name = trimmed.slice(0, eq).trim();
+        if (!name.startsWith(OAUTH_STATE_COOKIE_PREFIX) || seen.has(name)) continue;
+        let value: string;
+        try {
+            value = decodeURIComponent(trimmed.slice(eq + 1).trim());
+        } catch {
+            continue;
+        }
+        if (!OAUTH_NONCE_PATTERN.test(value)) continue;
+        seen.add(name);
+        entries.push({ name, nonce: value });
     }
-    return unique.slice(-MAX_OAUTH_NONCES);
-}
-
-export function appendOAuthNonce(existingCookie: string | undefined, nonce: string): string {
-    const existing = parseOAuthNonces(existingCookie).filter((item) => item !== nonce);
-    existing.push(nonce);
-    return existing.slice(-MAX_OAUTH_NONCES).join(',');
-}
-
-export function removeOAuthNonce(cookieValue: string | undefined, matchedNonce: string): string {
-    return parseOAuthNonces(cookieValue)
-        .filter((item) => !constantTimeEqual(item, matchedNonce))
-        .join(',');
+    return entries;
 }
 
 export function signState(payload: OAuthStatePayload, secret: string): string {
@@ -243,7 +254,7 @@ export function sessionCookieOptions(isProduction: boolean) {
 
 export function oauthStateCookieOptions(isProduction: boolean) {
     return {
-        path: '/',
+        path: '/auth',
         httpOnly: true,
         secure: isProduction,
         sameSite: 'Lax' as const,

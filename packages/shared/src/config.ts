@@ -296,6 +296,12 @@ export interface LoadConfigOptions {
      * there: those providers spawn a local process, which hosted mode forbids.
      */
     quiet?: boolean;
+    /**
+     * Ignore `~/.diffstudy` and `~/.difflearn` on disk. Hosted mode configures
+     * everything through environment variables so a developer's or operator's
+     * local CLI dotfile cannot leak into server configuration.
+     */
+    skipConfigFile?: boolean;
 }
 
 /**
@@ -307,7 +313,7 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     if (options.quiet) setLegacyNoticeSuppressed(true);
 
     // Load from config file first, then overlay env vars
-    const fileConfig = loadConfigFromFile();
+    const fileConfig = options.skipConfigFile ? {} : loadConfigFromFile();
 
     // Merge file config into process.env (env vars take precedence)
     for (const [key, value] of Object.entries(fileConfig)) {

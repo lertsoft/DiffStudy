@@ -1,4 +1,4 @@
-import { existsSync, realpathSync, statSync } from 'fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
 import { resolve, isAbsolute, relative, delimiter, join, dirname } from 'path';
 import { readEnv } from '../env';
 import { GitExtractor } from './extractor';
@@ -134,15 +134,55 @@ export function clearGitExtractorCache(): void {
     extractorCache.clear();
 }
 
+/**
+ * Resolve a canonical identity string for the Git repository owning `repoDir`
+ * so the repo root, any nested subdirectory, symlinks, and linked worktrees
+ * sharing refs/stash map to the same lock key. Falls back to the canonical
+ * directory path when `repoDir` is not inside a Git repository.
+ */
+export function resolveGitRepoIdentity(repoDir: string): string {
+    const resolved = realpathSync(resolveRepoDir(repoDir));
+    const gitRoot = findGitRoot(resolved);
+    if (!gitRoot) return resolved;
+
+    const dotGit = join(gitRoot, '.git');
+    try {
+        const dotGitStat = statSync(dotGit);
+        if (dotGitStat.isDirectory()) {
+            return realpathSync(dotGit);
+        }
+        if (dotGitStat.isFile()) {
+            const content = readFileSync(dotGit, 'utf-8');
+            const match = /^gitdir:\s*(.+)$/m.exec(content);
+            if (match?.[1]) {
+                const gitDir = resolve(gitRoot, match[1].trim());
+                const commonDirFile = join(gitDir, 'commondir');
+                if (existsSync(commonDirFile) && statSync(commonDirFile).isFile()) {
+                    const commonRel = readFileSync(commonDirFile, 'utf-8').trim();
+                    if (commonRel) {
+                        return realpathSync(resolve(gitDir, commonRel));
+                    }
+                }
+                return realpathSync(gitDir);
+            }
+        }
+    } catch {
+        return realpathSync(gitRoot);
+    }
+
+    return realpathSync(gitRoot);
+}
+
 const repoMutationQueues = new Map<string, Promise<void>>();
 
 /**
  * Serialize mutating git operations (branch switches, auto-stashing, local
- * tracking branch creation) per canonical repository path so concurrent HTTP
- * requests cannot interleave working-tree or ref mutations on the same clone.
+ * tracking branch creation) per canonical Git repository identity so concurrent
+ * HTTP requests cannot interleave working-tree or ref mutations on the same
+ * repository even when addressed via subdirectories, symlinks, or worktrees.
  */
 export async function withRepoMutationLock<T>(repoDir: string, fn: () => Promise<T>): Promise<T> {
-    const key = realpathSync(resolveRepoDir(repoDir));
+    const key = resolveGitRepoIdentity(repoDir);
     const previous = repoMutationQueues.get(key) ?? Promise.resolve();
 
     let release!: () => void;

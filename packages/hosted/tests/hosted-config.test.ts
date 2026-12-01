@@ -10,6 +10,7 @@ import {
     DEFAULT_CLIENT_IP_HEADERS,
 } from '../src/config';
 import { resetLegacyEnvState, setLegacyNoticeSuppressed } from '@diffstudy/shared/env';
+import { setConfigFileSource } from '@diffstudy/shared/config';
 
 /**
  * Every variable this module reads. Cleared before each test so one case cannot
@@ -416,6 +417,22 @@ describe('hosted AI provider selection', () => {
         process.env.OPENAI_API_KEY = 'sk-test';
         process.env.DIFFSTUDY_HOSTED_MODEL = 'gpt-4o';
         expect(loadHostedConfig().ai?.model).toBe('gpt-4o');
+    });
+
+    test('ignores local ~/.diffstudy dotfiles so host CLI settings do not leak into hosted mode', () => {
+        setConfigFileSource({
+            file: '/virtual/.diffstudy',
+            legacyFile: '/virtual/.difflearn',
+            exists: (candidate) => candidate === '/virtual/.diffstudy',
+            read: () => 'DIFFSTUDY_LLM_PROVIDER=ollama\n',
+        });
+        try {
+            const config = loadHostedConfig();
+            expect(config.ai).toBeUndefined();
+            expect(config.aiDisabledReason).toBeTruthy();
+        } finally {
+            setConfigFileSource(null);
+        }
     });
 
     test('a provider selected without its key is disabled with a reason', () => {

@@ -8,11 +8,12 @@ import {
     gitExtractorCacheSize,
     findGitRoot,
     assertGitRepository,
+    resolveGitRepoIdentity,
     withRepoMutationLock,
     MAX_CACHED_EXTRACTORS,
 } from '../src/git/repo';
 import { join, resolve } from 'path';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 
 describe('repo resolution', () => {
@@ -212,6 +213,59 @@ describe('repository mutation lock', () => {
             releaseFirst();
             expect(await Promise.all([firstA, secondA])).toEqual(['a1', 'a2']);
             expect(events).toEqual(['a1:start', 'b1:run', 'a1:end', 'a2:start', 'a2:end']);
+        } finally {
+            rmSync(scratch, { recursive: true, force: true });
+        }
+    });
+
+    test('serializes mutations across a repository root, nested subdirectories, and linked worktrees', async () => {
+        const scratch = mkdtempSync(join(tmpdir(), 'diffstudy-git-lock-'));
+        const repoRoot = join(scratch, 'main-repo');
+        const subDir = join(repoRoot, 'packages', 'nested');
+        const worktreeDir = join(scratch, 'linked-wt');
+        mkdirSync(subDir, { recursive: true });
+
+        const runGit = (cwd: string, args: string[]) => {
+            const proc = Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+            if (proc.exitCode !== 0) {
+                throw new Error(`git ${args.join(' ')} failed: ${new TextDecoder().decode(proc.stderr)}`);
+            }
+        };
+
+        try {
+            runGit(repoRoot, ['init']);
+            writeFileSync(join(repoRoot, 'README.md'), 'hello\n');
+            runGit(repoRoot, ['add', 'README.md']);
+            runGit(repoRoot, ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-m', 'init']);
+            runGit(repoRoot, ['worktree', 'add', '-b', 'wt-branch', worktreeDir]);
+
+            const rootId = resolveGitRepoIdentity(repoRoot);
+            expect(resolveGitRepoIdentity(subDir)).toBe(rootId);
+            expect(resolveGitRepoIdentity(worktreeDir)).toBe(rootId);
+
+            const events: string[] = [];
+            let releaseRoot!: () => void;
+            const rootGate = new Promise<void>((resolve) => { releaseRoot = resolve; });
+
+            const fromRoot = withRepoMutationLock(repoRoot, async () => {
+                events.push('root:start');
+                await rootGate;
+                events.push('root:end');
+            });
+            const fromSub = withRepoMutationLock(subDir, async () => {
+                events.push('sub:run');
+            });
+            const fromWorktree = withRepoMutationLock(worktreeDir, async () => {
+                events.push('wt:run');
+            });
+
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(events).toEqual(['root:start']);
+
+            releaseRoot();
+            await Promise.all([fromRoot, fromSub, fromWorktree]);
+            expect(events).toEqual(['root:start', 'root:end', 'sub:run', 'wt:run']);
         } finally {
             rmSync(scratch, { recursive: true, force: true });
         }

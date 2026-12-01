@@ -20,6 +20,7 @@ export {
     getGitExtractor,
     clearGitExtractorCache,
     gitExtractorCacheSize,
+    resolveGitRepoIdentity,
     withRepoMutationLock,
     MAX_CACHED_EXTRACTORS,
 } from './repo';

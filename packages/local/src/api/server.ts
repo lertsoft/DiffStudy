@@ -103,11 +103,16 @@ async function getCommitDiffWithCompare(git: GitExtractor, commit: string) {
 }
 
 async function resolveBranchComparison(repoDir: string, git: GitExtractor, base: string, target: string, mode: BranchDiffMode) {
-    const { baseResolution, targetResolution } = await withRepoMutationLock(repoDir, async () => {
-        const baseRes = await git.ensureLocalBranch(base);
-        const targetRes = await git.ensureLocalBranch(target);
-        return { baseResolution: baseRes, targetResolution: targetRes };
-    });
+    let [baseResolution, targetResolution] = await git.resolveLocalBranches([base, target]);
+
+    if (!baseResolution || !targetResolution) {
+        const resolved = await withRepoMutationLock(repoDir, async () => ({
+            baseResolution: baseResolution ?? await git.ensureLocalBranch(base),
+            targetResolution: targetResolution ?? await git.ensureLocalBranch(target),
+        }));
+        baseResolution = resolved.baseResolution;
+        targetResolution = resolved.targetResolution;
+    }
 
     const diffs = await git.getBranchDiff(
         baseResolution.resolvedLocalBranch,
