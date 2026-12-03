@@ -304,6 +304,7 @@ func (c *Client) chatGoogle(messages []ChatMessage) (LLMResponse, error) {
 				} `json:"parts"`
 			} `json:"content"`
 		} `json:"candidates"`
+		UsageMetadata map[string]any `json:"usageMetadata"`
 	}
 	if err := json.Unmarshal(respBody, &parsed); err != nil {
 		return LLMResponse{}, err
@@ -311,5 +312,5 @@ func (c *Client) chatGoogle(messages []ChatMessage) (LLMResponse, error) {
 	if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
 		return LLMResponse{}, fmt.Errorf("empty response")
 	}
-	return LLMResponse{Content: parsed.Candidates[0].Content.Parts[0].Text}, nil
+	return LLMResponse{Content: parsed.Candidates[0].Content.Parts[0].Text, Usage: parsed.UsageMetadata}, nil
 }

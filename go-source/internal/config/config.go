@@ -33,13 +33,16 @@ var removedProviders = map[LLMProvider]string{
 }
 
 type Config struct {
-	Provider    LLMProvider
-	Model       string
-	APIKey      string
-	BaseURL     string
-	Temperature float64
-	MaxTokens   int
-	UseCLI      bool
+	// ProviderSource is "chosen" ($DIFFSTUDY_LLM_PROVIDER or the config file),
+	// "detected" (an API key in the environment) or "default".
+	ProviderSource string
+	Provider       LLMProvider
+	Model          string
+	APIKey         string
+	BaseURL        string
+	Temperature    float64
+	MaxTokens      int
+	UseCLI         bool
 }
 
 type providerDefaults struct {
@@ -210,11 +213,14 @@ func LoadConfig() Config {
 	}
 
 	provider := LLMProvider(os.Getenv("DIFFSTUDY_LLM_PROVIDER"))
+	source := "chosen"
 	if provider == "" {
 		provider = DetectProvider()
+		source = "detected"
 	}
 	if provider == "" {
 		provider = ProviderOpenAI
+		source = "default"
 	}
 
 	if msg, removed := removedProviders[provider]; removed {
@@ -241,14 +247,25 @@ func LoadConfig() Config {
 	}
 
 	return Config{
-		Provider:    provider,
-		Model:       defaultStr(os.Getenv("DIFFSTUDY_MODEL"), d.model),
-		APIKey:      apiKey,
-		BaseURL:     baseURL,
-		Temperature: temp,
-		MaxTokens:   maxTokens,
-		UseCLI:      d.cli,
+		ProviderSource: source,
+		Provider:       provider,
+		Model:          defaultStr(os.Getenv("DIFFSTUDY_MODEL"), d.model),
+		APIKey:         apiKey,
+		BaseURL:        baseURL,
+		Temperature:    temp,
+		MaxTokens:      maxTokens,
+		UseCLI:         d.cli,
 	}
+}
+
+// GetProviderEnvKey is the environment variable holding the provider's API
+// key, or "" for CLI and local providers.
+func GetProviderEnvKey(provider LLMProvider) string {
+	d, ok := providerDefaultsMap[provider]
+	if !ok || d.cli || d.noAPIKey {
+		return ""
+	}
+	return d.envKey
 }
 
 // RemovedProviderMessage says what to use instead of a removed provider, or "".
