@@ -24,7 +24,8 @@
     "serve:mcp": "bun run src/mcp/server.ts",
     "serve:mcp-http": "bun run src/mcp/http.ts",
     "serve:api": "bun run src/api/server.ts",
-    "serve:web": "bun run src/cli/index.tsx serve --api"
+    "serve:web": "bun run src/cli/index.tsx serve --api",
+    "demos:record": "node scripts/demos/record-web.mjs"
   },
   "dependencies": {
     "ink": "^5.0.1",
