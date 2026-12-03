@@ -57,4 +57,3 @@ func TestCreateLineQuestionPrompt(t *testing.T) {
 		t.Fatalf("line question missing user question")
 	}
 }
-
