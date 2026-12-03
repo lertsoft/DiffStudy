@@ -814,8 +814,11 @@ export function createAPIApp(options: APIServerOptions = {}) {
                 .filter((result) => getSkillEntry(result.skillId))
                 .map((result) => {
                     const entry = getSkillEntry(result.skillId)!;
+                    // Saved under skillId|diffHash|focus|format|theme|textHash; cached results have no focus.
+                    const prefix = `${result.skillId}|${diffHash}||${result.format}|`;
+                    const suffix = `|${createHash('sha256').update(result.html ?? result.content).digest('hex').slice(0, 16)}`;
                     const saved = [...savedArtifacts.entries()]
-                        .find(([key, path]) => key.startsWith(`${result.skillId}|${diffHash}|${result.format}|`) && key.endsWith(`|${result.createdAt}`) && existsSync(path));
+                        .find(([key, path]) => key.startsWith(prefix) && key.endsWith(suffix) && existsSync(path));
                     return {
                         skillId: result.skillId,
                         label: entry.label,

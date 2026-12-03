@@ -507,7 +507,10 @@ describe('model endpoints with a provider', () => {
         await post(app, '/run', { repo, commit: securityCommit, skill: 'security-check', refresh: true });
         const { json } = await get(app, `/skills/cached?${q({ commit: securityCommit })}`);
         const security = json.data.results.find((r: { skillId: string }) => r.skillId === 'security-audit');
-        expect(security).toMatchObject({ label: 'Security check', name: 'security-check', format: 'markdown', content: 'No issues found.' });
+        expect(security).toMatchObject({ label: 'Security check', name: 'security-check', format: 'markdown' });
+        // The audit was saved to the library, so it is listed by its saved file.
+        expect(security.artifact.name).toMatch(/\.md$/);
+        expect(fs.readFileSync(security.artifact.path, 'utf-8')).toContain('No issues found.');
     });
 
     test('check returns the plan, verdict, sections and provenance', async () => {
