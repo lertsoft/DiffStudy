@@ -176,6 +176,7 @@ func addMCPFlag(cmd *cobra.Command, usage string) *mcpFlag {
 	m := &mcpFlag{}
 	cmd.Flags().Var(m, "mcp", usage)
 	cmd.Flags().Lookup("mcp").NoOptDefVal = "true"
+	_ = cmd.Flags().SetAnnotation("mcp", annValue, []string{"[apps]"})
 	return m
 }
 
@@ -187,7 +188,7 @@ func (m *mcpFlag) args(cmd *cobra.Command, args []string) error {
 		m.apps = args[0]
 		return nil
 	}
-	return cobra.NoArgs(cmd, args)
+	return strictArgs(cmd, args)
 }
 
 func (m *mcpFlag) targets() ([]string, error) {
@@ -201,8 +202,6 @@ func harnessCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "harness",
 		Short: "Let Claude Code, Codex, Cursor, Claude Desktop and other AI apps use DiffStudy",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return cmd.Help() },
 	}
 	cmd.AddCommand(harnessInstallCmd(), harnessStatusCmd(), harnessUninstallCmd(), harnessPackCmd())
 	return cmd
@@ -214,7 +213,6 @@ func harnessInstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Install the diffstudy skill into your AI apps (and optionally register the MCP server)",
-		Args:  cobra.NoArgs,
 	}
 	cmd.Flags().StringVarP(&target, "target", "t", "", "Skill targets, comma-separated: agents, claude-code, cursor (default: the apps found)")
 	cmd.Flags().StringVar(&dir, "dir", "", "Also install into this skills directory, e.g. a project's .claude/skills")
@@ -293,7 +291,6 @@ func harnessStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show where the diffstudy skill and MCP server are installed",
-		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			content := installedSkill()
 			targets := install.GetSkillTargets("", nil)
@@ -350,7 +347,6 @@ func harnessUninstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "uninstall",
 		Short: "Remove the diffstudy skill (and optionally the MCP server) from your AI apps",
-		Args:  cobra.NoArgs,
 	}
 	cmd.Flags().StringVarP(&target, "target", "t", "", "Skill targets, comma-separated: agents, claude-code, cursor (default: all)")
 	cmd.Flags().StringVar(&dir, "dir", "", "Also remove it from this skills directory")
@@ -396,7 +392,6 @@ func harnessPackCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pack",
 		Short: "Write the skill as a zip for Claude Desktop or claude.ai (MCP-only: it reaches DiffStudy through the MCP server)",
-		Args:  cobra.NoArgs,
 	}
 	cmd.Flags().StringVarP(&out, "out", "o", defaultPackPath(), "Where to write the zip")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

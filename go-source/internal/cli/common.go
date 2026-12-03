@@ -58,6 +58,12 @@ func stderr(lines ...string) {
 
 // printError writes one line plus an optional hint to stderr. Never a stack trace.
 func printError(err error) {
+	var pe *ParseError
+	if errors.As(err, &pe) {
+		stderr(red(pe.Message))
+		stderr(gray(pe.Hint))
+		return
+	}
 	err = git.ToUserError(err, git.ErrorContext{Surface: git.SurfaceCLI})
 	message, hint := err.Error(), ""
 	var de *git.DiffStudyError
@@ -271,7 +277,6 @@ func addCount(cmd *cobra.Command, name, short string, def, min int, usage string
 
 func addChoice(cmd *cobra.Command, name, short, def string, choices []string, usage string) *choiceFlag {
 	c := &choiceFlag{value: def, choices: choices}
-	usage = fmt.Sprintf("%s (choices: %s)", usage, strings.Join(choices, ", "))
 	if short != "" {
 		cmd.Flags().VarP(c, name, short, usage)
 	} else {

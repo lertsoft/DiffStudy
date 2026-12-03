@@ -5,6 +5,7 @@ import path from 'path';
 // @ts-expect-error - plain ESM script without type declarations
 import { findDrift, syncAll, EXECUTABLES_FILE } from '../scripts/sync-web.mjs';
 import { catalogDrift, CATALOG_FILE } from '../scripts/sync-go-mcp';
+import { helpDrift, HELP_FILE } from '../scripts/sync-go-help';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 
@@ -23,6 +24,10 @@ describe('Go copies of src/web and skills/', () => {
     test(`${CATALOG_FILE} matches the TypeScript tool definitions (run \`bun scripts/sync-go-mcp.ts\` to fix)`, () => {
         expect(catalogDrift(ROOT)).toBe(false);
     });
+
+    test(`${HELP_FILE} matches the TypeScript CLI's help (run \`bun scripts/sync-go-help.ts\` to fix)`, async () => {
+        expect(await helpDrift(ROOT)).toBe(false);
+    }, 60_000);
 
     test('drift is reported and sync repairs it, keeping Go files', () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'diffstudy-sync-'));

@@ -232,7 +232,16 @@ inside a form control, or behind an open dialog. WASD is removed.
 
 ## 11. Go port
 
-The Go build is a lightweight diff viewer: `local`, `commit`, `branch`,
-`explain`, `review`, `summary`, `export`, `history`, `web`, `config`,
-`serve-mcp`, `update`. It does not implement skills, briefs, the library or
-`harness`. Its docs say so; release binaries are built from the TypeScript code.
+`go-source/` has the same commands, REST API, MCP server, skills, briefs,
+library and `harness` as the TypeScript build. Release binaries are built from
+the TypeScript code. Copies stay identical through `npm run sync:go`, and
+`tests/go-sync.test.ts` fails on drift:
+
+- `go-source/web/` and the bundled skills are copies of `src/web/` and `skills/`.
+- `internal/mcp/catalog.json` is the MCP catalog, written from `src/mcp/`.
+- `internal/cli/testdata/help.json` is the TypeScript CLI's help and parse
+  errors. The Go test `TestHelpMatchesTheTypeScriptCLI` checks Go's against it.
+
+Known differences: Go's `config` has no interactive setup (it shows the status,
+or saves a provider with `--use <provider>`), and `skills <name>` shows the path
+of Go's extracted copy of the skill.

@@ -371,7 +371,7 @@ func runCheckCommand(o *modelOptions, route *routeInfo) error {
 // Commands
 
 func explainCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "explain", Short: "Explain what changed and why, in the terminal", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "explain", Short: "Explain what changed and why, in the terminal"}
 	o := addModelFlags(cmd)
 	cmd.Flags().BoolVar(&o.save, "save", false, "Save the explanation to the library")
 	cmd.Flags().StringVarP(&o.out, "out", "o", "", "Write the explanation to this file")
@@ -410,7 +410,7 @@ func explainCmd() *cobra.Command {
 }
 
 func skillCmd(name, short string, configure func(cmd *cobra.Command, o *modelOptions)) *cobra.Command {
-	cmd := &cobra.Command{Use: name, Short: short, Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: name, Short: short}
 	o := addModelFlags(cmd)
 	configure(cmd, o)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -468,9 +468,9 @@ func auditCmd(name string) *cobra.Command {
 
 func askCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "ask <question...>",
-		Short: "Ask about a diff; questions like \"is this safe?\" or \"quiz me\" run the matching skill",
-		Args:  cobra.MinimumNArgs(1),
+		Use:         "ask <question...>",
+		Short:       "Ask about a diff; questions like \"is this safe?\" or \"quiz me\" run the matching skill",
+		Annotations: map[string]string{annArgs: "question\tYour question, in your own words"},
 	}
 	o := addModelFlags(cmd)
 	cmd.Flags().BoolVar(&o.save, "save", false, "Save a Markdown answer to the library")
@@ -512,7 +512,7 @@ func askCmd() *cobra.Command {
 }
 
 func summaryCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "summary", Short: "Two or three sentences on what changed", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "summary", Short: "Two or three sentences on what changed"}
 	o := addModelFlags(cmd)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		loaded, err := loadTarget(o.target, false)
@@ -540,7 +540,7 @@ func summaryCmd() *cobra.Command {
 }
 
 func checkCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "check", Short: "Pre-merge check: code review plus the security and state checks the diff needs, ending with a verdict", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "check", Short: "Pre-merge check: code review plus the security and state checks the diff needs, ending with a verdict"}
 	o := addModelFlags(cmd)
 	cmd.Flags().BoolVar(&o.all, "all", false, "Run every check even when the diff shows no sign of needing it")
 	cmd.Flags().BoolVar(&o.save, "save", false, "Save the report to the library")
@@ -552,7 +552,7 @@ func checkCmd() *cobra.Command {
 }
 
 func reviewCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "review", Short: "Code review only, by severity", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "review", Short: "Code review only, by severity"}
 	o := addModelFlags(cmd)
 	cmd.Flags().BoolVar(&o.save, "save", false, "Save the review to the library")
 	cmd.Flags().StringVarP(&o.out, "out", "o", "", "Write the review to this file")

@@ -22,11 +22,13 @@ binary. Do not edit them here:
 - `internal/install/skill/SKILL.md` is a copy of `harness/diffstudy/SKILL.md`.
 - `internal/mcp/catalog.json` holds the MCP server's instructions, tool
   definitions, and prompt arguments, written from `src/mcp/`.
+- `internal/cli/testdata/help.json` is the TypeScript CLI's help screens and
+  parse errors. A Go test checks that the Go CLI prints the same text.
 
 After changing any of those sources, run from the repository root:
 
 ```bash
-npm run sync:go        # sync-web.mjs, then sync-go-mcp.ts
+npm run sync:go        # sync-web.mjs, sync-go-mcp.ts, then sync-go-help.ts
 ```
 
 `tests/go-sync.test.ts` fails when a copy has drifted (`npm run sync:go:check`

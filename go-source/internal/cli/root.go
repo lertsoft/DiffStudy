@@ -203,7 +203,6 @@ func NewRootCmd() *cobra.Command {
 	root.PersistentFlags().StringVarP(&repoFlag, "repo", "C", "", "Git repository to use (default: $DIFFSTUDY_REPO or the current directory)")
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.SetVersionTemplate("{{.Version}}\n")
-	root.SetUsageTemplate(root.UsageTemplate() + `{{with index .Annotations "after"}}{{.}}{{"\n"}}{{end}}`)
 	afterHelp(root, rootAfterHelp)
 	for _, g := range helpGroups {
 		root.AddGroup(&cobra.Group{ID: g.id, Title: g.title})
@@ -222,10 +221,7 @@ func NewRootCmd() *cobra.Command {
 	add("library", libraryCmd(), saveCmd())
 	add("apps", briefCmd(), suggestCmd(), skillsCmd(), serveCmd())
 	add("setup", configCmd(), updateCmd(), harnessCmd())
-
-	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		return cliError(err.Error(), fmt.Sprintf("See the options: %s --help", cmd.CommandPath()))
-	})
+	applyCommanderConventions(root)
 	return root
 }
 
@@ -256,7 +252,6 @@ func viewCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "view",
 		Short: "Open the interactive dashboard on a diff (bare `diffstudy` does the same for local changes)",
-		Args:  cobra.NoArgs,
 	}
 	flags := addTargetFlags(cmd, false)
 	examples(cmd, "diffstudy view --staged", "diffstudy view --base main")
@@ -291,7 +286,7 @@ func viewCmd() *cobra.Command {
 
 func historyCmd() *cobra.Command {
 	var asJSON bool
-	cmd := &cobra.Command{Use: "history", Short: "List recent commits", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "history", Short: "List recent commits"}
 	number := addCount(cmd, "number", "n", 10, 1, "How many commits")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print JSON")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -322,7 +317,7 @@ func historyCmd() *cobra.Command {
 }
 
 func exportCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "export", Short: "Print a diff as Markdown, JSON, or terminal text", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "export", Short: "Print a diff as Markdown, JSON, or terminal text"}
 	flags := addTargetFlags(cmd, false)
 	format := addChoice(cmd, "format", "f", "markdown", []string{"markdown", "json", "terminal"}, "Output format")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -356,7 +351,7 @@ func parsePort(value string, fallback int) (int, error) {
 
 func webCmd() *cobra.Command {
 	var portFlag string
-	cmd := &cobra.Command{Use: "web", Short: "Open the web UI in your browser", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "web", Short: "Open the web UI in your browser"}
 	cmd.Flags().StringVarP(&portFlag, "port", "p", "3000", "Port for the web server")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		port, err := parsePort(portFlag, 3000)
@@ -372,7 +367,7 @@ func webCmd() *cobra.Command {
 func serveCmd() *cobra.Command {
 	var useMCP, useMCPHTTP, useAPI bool
 	var portFlag string
-	cmd := &cobra.Command{Use: "serve", Short: "Run DiffStudy as an MCP server (stdio or HTTP) or a REST API server", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "serve", Short: "Run DiffStudy as an MCP server (stdio or HTTP) or a REST API server"}
 	cmd.Flags().BoolVar(&useMCP, "mcp", false, "MCP server over stdio, for AI apps")
 	cmd.Flags().BoolVar(&useMCPHTTP, "mcp-http", false, "Stateless Streamable-HTTP MCP server")
 	cmd.Flags().BoolVar(&useAPI, "api", false, "REST API server (also serves the web UI)")
@@ -425,7 +420,6 @@ func configCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "Show the AI provider DiffStudy uses and every installed coding-agent CLI, or choose one with --use",
-		Args:  cobra.NoArgs,
 	}
 	cmd.Flags().BoolVar(&status, "status", false, "Show the provider and every installed coding-agent CLI (the default here)")
 	cmd.Flags().BoolVar(&refresh, "refresh", false, "With --status: re-check every CLI instead of using recent results")
@@ -566,7 +560,7 @@ func printHarnessTable(snapshots []harness.Snapshot, selected string) {
 
 func updateCmd() *cobra.Command {
 	var asJSON bool
-	cmd := &cobra.Command{Use: "update", Short: "Check for a newer DiffStudy release", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "update", Short: "Check for a newer DiffStudy release"}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print JSON")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		info, err := withSpinner("Checking for updates", update.CheckForUpdates)

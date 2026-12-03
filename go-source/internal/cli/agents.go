@@ -18,7 +18,6 @@ func briefCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "brief <skill>",
 		Short: "Write a brief so your AI app builds the result with its own model (DiffStudy calls no model)",
-		Args:  cobra.ExactArgs(1),
 	}
 	target := addTargetFlags(cmd, true)
 	format := addChoice(cmd, "format", "", "", []string{"html", "markdown", "notion"}, "study: html, markdown or notion; diagram: html or markdown")
@@ -134,7 +133,7 @@ func contains(list []string, value string) bool {
 
 func suggestCmd() *cobra.Command {
 	var asJSON bool
-	cmd := &cobra.Command{Use: "suggest", Short: "Which skills this diff calls for, with evidence (no model call)", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "suggest", Short: "Which skills this diff calls for, with evidence (no model call)"}
 	target := addTargetFlags(cmd, false)
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print JSON")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -224,7 +223,7 @@ func describeSkillEntry(e skills.SkillEntry) jsonx.Obj {
 
 func skillsCmd() *cobra.Command {
 	var raw, asJSON bool
-	cmd := &cobra.Command{Use: "skills [name]", Short: "List the skills, or show one", Args: cobra.MaximumNArgs(1)}
+	cmd := &cobra.Command{Use: "skills [name]", Short: "List the skills, or show one"}
 	cmd.Flags().BoolVar(&raw, "raw", false, "With a name: print the skill's SKILL.md")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print JSON")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

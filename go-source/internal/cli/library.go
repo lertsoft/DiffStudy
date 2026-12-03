@@ -92,7 +92,7 @@ var listPosition = regexp.MustCompile(`^\d+$`)
 func libraryCmd() *cobra.Command {
 	var skill, project, open string
 	var asJSON bool
-	cmd := &cobra.Command{Use: "library", Short: "List saved results, newest first, or open one", Args: cobra.NoArgs}
+	cmd := &cobra.Command{Use: "library", Short: "List saved results, newest first, or open one"}
 	cmd.Flags().StringVar(&skill, "skill", "", fmt.Sprintf("Only results from one skill: %s, or check", skills.DescribeSkillNames()))
 	cmd.Flags().StringVar(&project, "project", "", "Only results for one project (its folder name)")
 	number := addCount(cmd, "number", "n", 20, 0, "How many to show (0 = all)")
@@ -179,7 +179,6 @@ func saveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "save [file]",
 		Short: "Save a result (HTML or Markdown) to the library; reads stdin when no file is given",
-		Args:  cobra.MaximumNArgs(1),
 	}
 	cmd.Flags().StringVar(&skill, "skill", "", fmt.Sprintf("What produced it: %s, or check", skills.DescribeSkillNames()))
 	cmd.Flags().StringVar(&label, "label", "", "Short subject for the file name, e.g. api-local-changes")

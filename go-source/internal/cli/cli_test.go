@@ -159,7 +159,7 @@ func TestUnknownCommandsPointSomewhere(t *testing.T) {
 	for _, c := range cases {
 		expect(t, cli(t, repo, c.args...), 1, "stderr", c.want...)
 	}
-	expect(t, cli(t, repo, "export", "--nope"), 1, "stderr", "unknown flag: --nope", "See the options: diffstudy export --help")
+	expect(t, cli(t, repo, "export", "--nope"), 1, "stderr", "error: unknown option '--nope'", "See the options: diffstudy export --help")
 }
 
 func TestRepositoryAndTargetErrors(t *testing.T) {
@@ -233,7 +233,7 @@ func TestMCPFlagTakesTheNextWord(t *testing.T) {
 	expect(t, cli(t, repo, "harness", "install", "--mcp", "nope", "--dry-run"), 1, "stderr", "Unknown MCP app: nope.", "Choose from claude-code, codex, cursor, claude-desktop.")
 	expect(t, cli(t, repo, "harness", "install", "--mcp=nope", "--dry-run"), 1, "stderr", "Unknown MCP app: nope.")
 	expect(t, cli(t, repo, "harness", "uninstall", "--mcp", "cursor", "--dry-run"), 0, "stdout", "Cursor")
-	expect(t, cli(t, repo, "harness", "install", "extra", "--dry-run"), 1, "stderr", `unknown command "extra"`)
+	expect(t, cli(t, repo, "harness", "install", "extra", "--dry-run"), 1, "stderr", "error: too many arguments for 'install'. Expected 0 arguments but got 1.")
 }
 
 // A check where every part failed has nothing worth keeping, so --save skips
