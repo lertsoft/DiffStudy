@@ -3,7 +3,8 @@
  * Reproducible DiffStudy WebM Demo Recorder (zero external deps: Node + Chrome CDP).
  *
  * 1. Creates a clean temporary git repository with realistic commits & branches.
- * 2. Launches the local DiffStudy Go web server (serving src/web/ directly) on an ephemeral port.
+ * 2. Launches the DiffStudy Go API server (serving src/web/ directly) on an ephemeral port,
+ *    with a throwaway HOME so no real config, provider or library shows up.
  * 3. Drives scripted interactive flows in headless Chrome via CDP, capturing frames.
  * 4. Encodes frames into compact VP9/VP8 .webm clips using Chrome's built-in MediaRecorder.
  * 5. Writes clips to src/web/guide/demos/*.webm.
@@ -54,7 +55,9 @@ function sleep(ms) {
 }
 
 function createTempRepo() {
-  const dir = mkdtempSync(join(tmpdir(), 'diffstudy-demo-repo-'));
+  // The folder name is the project name the UI and library show.
+  const dir = join(mkdtempSync(join(tmpdir(), 'diffstudy-demo-')), 'acme-worker-service');
+  mkdirSync(dir);
   const git = (args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
 
   git(['init', '-b', 'main']);
@@ -118,7 +121,8 @@ function createTempRepo() {
   git(['add', '.']);
   git(['commit', '-m', 'feat(jobs): persist retry transitions']);
 
-  git(['checkout', 'main']);
+  // Stay on the feature branch, as a reviewer would: the Branch picker then
+  // defaults to main...feature/retry-backoff, a real pull request.
 
   // Local uncommitted edits (matching our demo theme)
   writeFileSync(join(dir, 'src', 'auth', 'session.ts'), [
@@ -302,9 +306,13 @@ async function waitForApp(cdp, url) {
   await sleep(350);
 }
 
-// Selectors follow src/web/index.html and src/web/js/*.js. Keep them in sync
-// when the UI changes: a missing element makes the step a silent no-op.
-const click = (selector) => `document.querySelector(${JSON.stringify(selector)})?.click()`;
+// Selectors follow src/web/index.html and src/web/js/*.js. A missing element
+// fails the recording, so a UI change cannot silently leave a step out.
+const click = (selector) => `(() => {
+  const el = document.querySelector(${JSON.stringify(selector)});
+  if (!el) throw new Error('Demo selector matched nothing: ' + ${JSON.stringify(selector)});
+  el.click();
+})()`;
 const startDemo = `window.DiffStudyApp.startDemo()`;
 
 async function addOverlayBadge(cdp, text) {
@@ -356,8 +364,6 @@ async function recordBrowseCompare(cdp, baseUrl) {
   await sleep(450);
   await addOverlayBadge(cdp, '3. Compare — choose a base and a target commit');
   await captureFrame(cdp, frames, 5);
-  await cdp.eval(click('#pickerPop input[name="cmpBase"]:not(:checked)'));
-  await sleep(250);
   await cdp.eval(click('#pickerPop .picker-foot .pri-btn'));
   await sleep(450);
   await addOverlayBadge(cdp, '4. Comparing two commits, read in route order');
@@ -377,12 +383,32 @@ async function recordBrowseCompare(cdp, baseUrl) {
   console.log(`  wrote demo-browse-compare.webm (${Math.round(webm.length / 1024)} KB)`);
 }
 
-async function ask(cdp, question) {
+// Wait for every pending answer in the study sheet to settle, so a frame never
+// stops on "Thinking…".
+async function waitForAnswers(cdp, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await cdp.eval(`!document.querySelector('#studyScroll .msg-loading')`)) return;
+    await sleep(100);
+  }
+  throw new Error('Demo answer did not settle in time');
+}
+
+// Like a user: open the study sheet if it is collapsed, type, show the typed
+// question for a moment, then send it.
+async function ask(cdp, frames, question) {
+  await cdp.eval(`(() => {
+    if (document.getElementById('studyToggle').getAttribute('aria-expanded') !== 'true') document.getElementById('studyToggle').click();
+  })()`);
+  await sleep(250);
   await cdp.eval(`(() => {
     const input = document.getElementById('askInput');
+    if (!input) throw new Error('Demo selector matched nothing: #askInput');
     input.value = ${JSON.stringify(question)};
-    document.getElementById('askForm').requestSubmit();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
+  await captureFrame(cdp, frames, 3);
+  await cdp.eval(`document.getElementById('askForm').requestSubmit()`);
 }
 
 async function recordAskAndRouting(cdp, baseUrl) {
@@ -399,13 +425,15 @@ async function recordAskAndRouting(cdp, baseUrl) {
   await sleep(300);
   await addOverlayBadge(cdp, '2. Ask about the station you are reading');
   await captureFrame(cdp, frames, 5);
-  await ask(cdp, 'What does this file change?');
-  await sleep(450);
+  await ask(cdp, frames, 'What does this file change?');
+  await waitForAnswers(cdp);
+  await sleep(250);
   await captureFrame(cdp, frames, 7);
 
   await addOverlayBadge(cdp, '3. Plain English: "Is this safe?" routes to the Security check');
-  await ask(cdp, 'Is this safe?');
-  await sleep(450);
+  await ask(cdp, frames, 'Is this safe?');
+  await waitForAnswers(cdp);
+  await sleep(250);
   await captureFrame(cdp, frames, 9);
 
   const webm = await encodeFramesToWebm(cdp, frames, 5);
@@ -518,39 +546,52 @@ async function recordCliTuiDemo(cdp) {
   await cdp.send('Page.navigate', { url: 'data:text/html;charset=utf-8,' + encodeURIComponent(html) });
   await sleep(250);
 
+  // Each scene is real CLI output on the demo repository (see createTempRepo),
+  // trimmed to fit the frame. Re-capture it when the output format changes.
   const scenes = [
-    `<span class="g2">$</span> <span class="b">diffstudy suggest</span>\n\n` +
-    `<span class="c">Suggested for local changes:</span>\n\n` +
-    `🛡️ <span class="b">Security check</span>: Touches authentication, secrets and request parsing\n` +
-    `  <span class="m">Evidence: src/auth/session.ts:15, src/auth/session.ts:17</span>\n` +
+    `<span class="g2">$</span> <span class="b">diffstudy suggest</span>\n` +
+    `Suggested for local changes:\n\n` +
+    `🛡️ <span class="b">Security check</span>: Touches authentication, request parsing and secrets\n` +
+    `  <span class="m">Evidence: src/auth/session.ts, src/auth/session.ts:4, src/auth/session.ts:5</span>\n` +
     `  <span class="m">Run: diffstudy security-check</span>\n` +
-    `🔄 <span class="b">State &amp; workflow check</span>: Changes state or workflow logic in 8 lines\n` +
-    `  <span class="m">Evidence: src/jobs/retryWorker.ts:25, src/jobs/retryWorker.ts:36</span>\n` +
-    `  <span class="m">Run: diffstudy state-check</span>`,
+    `  <span class="m">For your AI app: diffstudy brief security-check</span>`,
 
     `<span class="g2">$</span> <span class="b">diffstudy check --save</span>\n` +
-    `<span class="c">✅ Checking Local Changes: Code review, Security check, State &amp; workflow check...</span>\n` +
-    `<div class="box"><span class="b">## 🛡️ Security check</span>\n` +
-    `  • <span class="y2">[High]</span> ?token= leaks credentials in logs (<span class="c">src/auth/session.ts:17</span>)\n` +
-    `  • <span class="y2">[Medium]</span> Use crypto.timingSafeEqual for session secret\n\n` +
-    `<span class="b">## 🔄 State &amp; workflow check</span>\n` +
-    `  • <span class="y2">[High]</span> Double-claim TOCTOU race between check &amp; db.save (<span class="c">src/jobs/retryWorker.ts:25</span>)</div>` +
-    `<span class="g2">Saved to library:</span> ~/.diffstudy/artifacts/2026-12-03-check-acme-worker-service-local-changes.md`,
+    `<span class="c">Checking local changes: Code review, Security check</span>\n` +
+    `<span class="m">  Skipping State &amp; workflow check: no state or workflow logic detected (--all runs it anyway)</span>\n` +
+    `  <span class="g2">✓</span> Code review <span class="m">1/2</span>\n` +
+    `  <span class="g2">✓</span> Security check <span class="m">2/2</span>\n` +
+    `<div class="box"><span class="b">**Verdict:** Needs changes. Stop accepting tokens in the query string.</span>\n\n` +
+    `<span class="b">## 📋 Code review</span>\n` +
+    `<span class="y2">**[High]**</span> <span class="c">src/auth/session.ts:6</span> reads the session token from the ?token= query string.\n\n` +
+    `<span class="b">## 🛡️ Security check</span>\n` +
+    `<span class="y2">**[High] Session token accepted in the URL**</span> (<span class="c">src/auth/session.ts:6</span>). Fix: accept only\n` +
+    `the Authorization header.</div>` +
+    `Saved to library: ~/.diffstudy/artifacts/2026-12-03-check-acme-worker-service-local-changes.md\n` +
+    `<span class="m">Open it: diffstudy library --open latest</span>\n` +
+    `<span class="m">ollama/qwen2.5-coder · 9.4s</span>`,
 
-    `<span class="g2">$</span> <span class="b">diffstudy study --open</span>\n` +
-    `<span class="g2">Saved to library:</span> ~/.diffstudy/artifacts/2026-12-03-study-guide-acme-worker-service-local-changes.html\n` +
+    `<span class="g2">$</span> <span class="b">diffstudy study</span>\n` +
+    `Saved to library: ~/.diffstudy/artifacts/2026-12-03-study-guide-acme-worker-service-local-changes.html\n` +
     `<span class="m">Open it: diffstudy library --open latest</span>\n\n` +
-    `<span class="g2">$</span> <span class="b">diffstudy diagram --theme dark --open</span>\n` +
-    `<span class="g2">Saved to library:</span> ~/.diffstudy/artifacts/2026-12-03-diagram-acme-worker-service-local-changes.html\n` +
-    `<span class="m">Open it: diffstudy library --open latest</span>`,
+    `<span class="g2">$</span> <span class="b">diffstudy diagram --theme dark</span>\n` +
+    `Saved to library: ~/.diffstudy/artifacts/2026-12-03-diagram-acme-worker-service-local-changes.html\n` +
+    `<span class="m">Open it: diffstudy library --open latest</span>\n\n` +
+    `<span class="g2">$</span> <span class="b">diffstudy library</span>\n` +
+    `Date              Label           Project              File\n` +
+    `2026-12-03 18:07  Visual diagram  acme-worker-service  2026-12-03-diagram-acme-worker-service-local-changes.html\n` +
+    `2026-12-03 18:07  Study guide     acme-worker-service  2026-12-03-study-guide-acme-worker-service-local-changes.html\n` +
+    `2026-12-03 18:06  Check           acme-worker-service  2026-12-03-check-acme-worker-service-local-changes.md`,
 
     `<span class="g2">$</span> <span class="b">diffstudy harness install --mcp</span>\n` +
-    `<span class="c">🧩 Installing the diffstudy skill</span>\n` +
-    `  <span class="g2">installed</span> Claude Code: ~/.claude/skills/diffstudy\n` +
-    `  <span class="g2">installed</span> Cursor:      ~/.cursor/skills/diffstudy\n\n` +
-    `<span class="c">🔌 Registering the MCP server: diffstudy serve --mcp</span>\n` +
-    `  <span class="g2">registered</span> Claude Code · Cursor · Claude Desktop\n\n` +
-    `<span class="p">Try it: ask your agent to "use diffstudy to explain my changes" or run \`diffstudy web\`!</span>`,
+    `<span class="c">🧩 Installing the diffstudy skill</span>\n\n` +
+    `  <span class="g2">installed</span> Codex, Antigravity, Pi, OpenCode &amp; other Agent Skills apps: ~/.agents/skills/diffstudy\n` +
+    `  <span class="g2">linked   </span> Claude Code: ~/.claude/skills/diffstudy <span class="m">→ ~/.agents/skills/diffstudy</span>\n\n` +
+    `<span class="c">🔌 Registering the MCP server: /usr/local/bin/diffstudy serve --mcp</span>\n\n` +
+    `  <span class="g2">registered</span> Claude Code\n` +
+    `  <span class="g2">registered</span> Cursor <span class="m">~/.cursor/mcp.json</span>\n\n` +
+    `  Restart apps that were open so they pick up the new server.\n\n` +
+    `<span class="p">Try it: ask your agent to "use diffstudy to explain my changes" or "is this branch safe to merge?".</span>`,
   ];
 
   for (const scene of scenes) {
@@ -570,19 +611,28 @@ async function main() {
   const port = await getFreePort();
   const debugPort = await getFreePort();
 
-  // Copy src/web into tempRepo/src/web so the Go server serves the exact latest src/web files
-  const tempWeb = join(tempRepo, 'src', 'web');
-  mkdirSync(join(tempRepo, 'src'), { recursive: true });
-  execFileSync('cp', ['-R', join(repoRoot, 'src', 'web'), tempWeb]);
+  // A throwaway home: no saved provider, harness cache or library leaks into the clips.
+  const tempHome = mkdtempSync(join(tmpdir(), 'diffstudy-demo-home-'));
 
   // Build temp Go binary so server starts cleanly & fast
   const binPath = join(tmpdir(), `diffstudy-recorder-${Date.now()}`);
   console.log('Building temporary Go server for deterministic demo capture...');
   execFileSync('go', ['build', '-o', binPath, './cmd/diffstudy'], { cwd: goSourceDir, stdio: 'inherit' });
 
-  const server = spawn(binPath, ['web', '--port', String(port), '--no-open'], {
+  // `serve --api` serves the same UI as `web` without opening a browser.
+  // DIFFSTUDY_WEB_DIR serves src/web from disk, so the clips show the latest files.
+  const server = spawn(binPath, ['serve', '--api', '--port', String(port)], {
     cwd: tempRepo,
-    env: { ...process.env, OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '', GOOGLE_AI_API_KEY: '' },
+    env: {
+      ...process.env,
+      HOME: tempHome,
+      DIFFSTUDY_HOME: join(tempHome, '.diffstudy'),
+      DIFFSTUDY_WEB_DIR: join(repoRoot, 'src', 'web'),
+      DIFFSTUDY_ARTIFACTS_DIR: '',
+      OPENAI_API_KEY: '',
+      ANTHROPIC_API_KEY: '',
+      GOOGLE_AI_API_KEY: '',
+    },
     stdio: 'ignore',
   });
 
@@ -617,7 +667,7 @@ async function main() {
     chrome.kill('SIGKILL');
     server.kill('SIGKILL');
     await sleep(300);
-    for (const p of [userDataDir, tempRepo, binPath]) {
+    for (const p of [userDataDir, dirname(tempRepo), tempHome, binPath]) {
       try {
         rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
       } catch {}
