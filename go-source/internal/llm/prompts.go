@@ -3,10 +3,10 @@ package llm
 import (
 	"fmt"
 
-	"difflearn-go/internal/git"
+	"diffstudy-go/internal/git"
 )
 
-var SystemPrompt = `You are DiffLearn, an expert code reviewer and teacher. Your role is to help developers understand git diffs and code changes.
+var SystemPrompt = `You are DiffStudy, an expert code reviewer and teacher. Your role is to help developers understand git diffs and code changes.
 
 When analyzing diffs:
 - Explain what changed in clear, accessible language

@@ -7,13 +7,14 @@
   <meta name="theme-color" content="#0d1117">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>DiffLearn - Git Diff Learning Tool</title>
+  <title>DiffStudy - Git Diff Learning Tool</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/guide/guide.css">
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
 
@@ -26,7 +27,7 @@
           <div class="brand-row">
             <h1 class="logo">
               <span class="logo-icon">🔍</span>
-              DiffLearn
+              DiffStudy
             </h1>
             <span class="tagline">Git Diff Learning Tool</span>
           </div>
@@ -34,10 +35,18 @@
         </div>
       </div>
       <div class="header-right">
-        <div class="llm-status" id="llmStatus" role="status" aria-live="polite">
+        <div class="llm-status" id="llmStatus" role="status" aria-live="polite" title="Click to view provider setup guide" style="cursor: pointer;">
           <span class="status-dot"></span>
           <span class="status-text">Checking AI...</span>
         </div>
+        <button class="guide-header-btn" id="guideBtn" title="Guide, Visuals &amp; Demos (?)"
+          aria-label="Open Guide and Demos">
+          <span aria-hidden="true">📘</span>
+          <span class="guide-btn-label">Guide &amp; Demos</span>
+          <span class="guide-kbd" aria-hidden="true">?</span>
+        </button>
+        <button class="theme-toggle-btn" id="harnessesBtn" title="Coding-agent CLIs"
+          aria-label="Coding-agent CLIs">🧩</button>
         <button class="theme-toggle-btn" id="shortcutsBtn" title="Keyboard Shortcuts"
           aria-label="Keyboard Shortcuts">⌨️</button>
         <button class="theme-toggle-btn" id="themeToggleBtn" title="Toggle Theme"
@@ -45,6 +54,18 @@
         <button class="header-chat-btn mobile-only" id="headerChatBtn" title="Chat" aria-label="Open Chat">💬</button>
       </div>
     </header>
+
+    <!-- Demo Mode Banner -->
+    <div class="demo-banner" id="demoBanner" hidden role="status" aria-live="polite">
+      <div class="demo-banner-left">
+        <span class="demo-pill">Demo Mode</span>
+        <span>Exploring a sample multi-file diff with instant skill outputs (0 LLM tokens used).</span>
+      </div>
+      <div class="demo-banner-actions">
+        <button type="button" class="btn btn-sm" id="demoOpenGuideBtn">📘 Guide</button>
+        <button type="button" class="btn btn-sm" id="exitDemoBtn">Exit Demo</button>
+      </div>
+    </div>
 
     <!-- Main Content -->
     <main class="main">
@@ -89,15 +110,18 @@
           </div>
         </div>
 
+        <!-- Skill hints: local diff signals and results already generated for this diff -->
+        <div class="skill-hints" id="skillHints" hidden role="status" aria-live="polite" aria-label="Suggestions for this diff"></div>
+
         <!-- Quick Actions -->
         <div class="quick-actions" id="quickActions" style="display: none;" role="toolbar" aria-label="Diff Actions">
-          <button class="action-btn" id="explainBtn" aria-label="Explain Changes">
+          <button class="action-btn" id="explainBtn" title="Explain the changes, then go deeper with a study guide, visual diagram, or quiz" aria-label="Understand these changes">
             <span class="action-icon" aria-hidden="true">💡</span>
-            Explain Changes
+            Understand
           </button>
-          <button class="action-btn" id="reviewBtn" aria-label="Code Review">
-            <span class="action-icon" aria-hidden="true">📋</span>
-            Code Review
+          <button class="action-btn" id="checkBtn" title="Code review plus the security and state audits this diff needs, in one report" aria-label="Pre-merge check">
+            <span class="action-icon" aria-hidden="true">✅</span>
+            Check
           </button>
           <button class="action-btn" id="summaryBtn" aria-label="Generate Summary">
             <span class="action-icon" aria-hidden="true">📝</span>
@@ -121,15 +145,29 @@
           </div>
         </div>
 
+        <div class="tutor-banner" id="tutorBanner" style="display: none;" role="status" aria-live="polite">
+          <span>🎓 Quiz in progress: reply to answer, or type "show progress"</span>
+          <button type="button" class="btn btn-sm" id="endTutorBtn">End</button>
+        </div>
+
         <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-label="Chat Messages">
           <div class="chat-welcome">
             <p>👋 Ask questions about the selected diff!</p>
-            <p class="hint">Try: "What does this change do?" or "Is there a bug here?"</p>
+            <p class="hint">Click a prompt below or ask in your own words:</p>
+            <div class="starter-chips" aria-label="Starter prompts">
+              <button type="button" class="starter-chip" data-starter-prompt="What does this change do?">💡 Explain change</button>
+              <button type="button" class="starter-chip" data-starter-prompt="Is this safe?">🛡️ Is this safe?</button>
+              <button type="button" class="starter-chip" data-starter-prompt="Can this race?">🔄 Can this race?</button>
+              <button type="button" class="starter-chip" data-starter-prompt="Walk me through it">📖 Study guide</button>
+              <button type="button" class="starter-chip" data-starter-prompt="Draw how this works">⚙️ Visual diagram</button>
+              <button type="button" class="starter-chip" data-starter-prompt="Quiz me">🎓 Quiz me</button>
+            </div>
+            <button type="button" class="welcome-guide-link" data-open-guide="overview">📘 Open Guide, Visuals &amp; Demos →</button>
           </div>
         </div>
 
         <form class="chat-input-form" id="chatForm" aria-label="Chat Input">
-          <input type="text" class="chat-input" id="chatInput" placeholder="Ask about this diff..." autocomplete="off"
+          <input type="text" class="chat-input" id="chatInput" placeholder="Ask anything, e.g. &quot;is this safe?&quot;" autocomplete="off"
             aria-label="Ask a question">
           <button type="submit" class="send-btn" id="sendBtn" aria-label="Send Message">
             <span>→</span>
@@ -170,6 +208,9 @@
             <kbd>/</kbd> <span>Focus Chat</span>
           </div>
           <div class="shortcut-row">
+            <kbd>?</kbd> <span>Open Guide &amp; Demos</span>
+          </div>
+          <div class="shortcut-row">
             <kbd>Esc</kbd> <span>Close / Blur</span>
           </div>
         </div>
@@ -177,6 +218,64 @@
     </div>
   </dialog>
 
+  <!-- Coding-agent CLIs Modal -->
+  <dialog id="harnessesDialog" class="modal" aria-labelledby="harnessesTitle">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="harnessesTitle">Coding-agent CLIs</h2>
+        <button class="close-btn" id="closeHarnessesBtn" aria-label="Close Modal">✕</button>
+      </div>
+      <p class="harness-intro">CLIs DiffStudy found on this machine. Select one with <code>diffstudy config</code>.</p>
+      <ul class="harness-list" id="harnessList" aria-live="polite">
+        <li class="harness-empty">Checking…</li>
+      </ul>
+      <div class="harness-actions">
+        <span class="harness-checked" id="harnessChecked"></span>
+        <button class="action-btn" id="refreshHarnessesBtn">Re-check</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Skill Artifact Modal (explain-diff & anatomy interactive HTML viewer) -->
+  <dialog id="skillArtifactDialog" class="modal artifact-modal">
+    <div class="modal-content artifact-modal-content">
+      <div class="modal-header artifact-modal-header">
+        <h2 id="artifactModalTitle">Interactive Study View</h2>
+        <div class="artifact-header-actions">
+          <button class="btn btn-sm" id="artifactOpenTabBtn" title="Open in New Tab">Open Tab ↗</button>
+          <button class="btn btn-sm" id="artifactDownloadBtn" title="Download HTML">Download HTML</button>
+          <button class="close-btn" id="closeArtifactBtn" aria-label="Close Preview">✕</button>
+        </div>
+      </div>
+      <iframe id="artifactFrame" class="artifact-frame" title="Interactive DiffStudy Skill Output"
+        sandbox="allow-scripts"></iframe>
+    </div>
+  </dialog>
+
+  <!-- Guide, Visuals & Demos Modal -->
+  <dialog id="guideDialog" class="modal" aria-labelledby="guideModalTitle">
+    <div class="modal-content guide-modal-content">
+      <div class="modal-header guide-modal-header">
+        <div class="guide-header-left">
+          <h2 id="guideModalTitle">📘 DiffStudy Guide &amp; Demos</h2>
+          <input type="search" id="guideSearchInput" class="guide-search"
+            placeholder="Search features, commands, skills..." aria-label="Search DiffStudy Guide">
+        </div>
+        <div class="guide-header-actions">
+          <button type="button" class="btn btn-sm btn-primary" id="guideTryDemoBtn">▶ Try Demo Diff</button>
+          <button type="button" class="btn btn-sm" id="guideStartTourBtn">🧭 UI Tour</button>
+          <button type="button" class="close-btn" id="closeGuideBtn" aria-label="Close Guide">✕</button>
+        </div>
+      </div>
+      <div class="guide-body">
+        <nav class="guide-nav" id="guideNav" aria-label="Guide topics"></nav>
+        <div class="guide-stage" id="guideStage" tabindex="0"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/guide/guide-data.js"></script>
+  <script src="/guide/guide.js"></script>
   <script src="/app.js"></script>
 </body>
 

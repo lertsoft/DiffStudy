@@ -1,6 +1,6 @@
 package main
 
-import "difflearn-go/internal/cli"
+import "diffstudy-go/internal/cli"
 
 func main() {
 	if err := cli.Execute(); err != nil {

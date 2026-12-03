@@ -1,5 +1,5 @@
 /* ============================================
-   DiffLearn Web UI - Styles
+   DiffStudy Web UI - Styles
    ============================================ */
 
 :root {
@@ -856,6 +856,7 @@ body {
 /* Quick Actions */
 .quick-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 16px 20px;
   background: var(--bg-secondary);
@@ -1799,6 +1800,199 @@ dialog.modal::backdrop {
   background: var(--bg-hover);
 }
 
+/* Skill Artifact Modal & Chat Cards */
+.artifact-modal-content {
+  width: min(1160px, 94vw);
+  height: min(860px, 90vh);
+  max-width: 94vw;
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.artifact-modal-header {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  gap: 12px;
+}
+
+.artifact-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.artifact-frame {
+  flex: 1;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.artifact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.artifact-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.artifact-card-actions .btn {
+  cursor: pointer;
+}
+
+.tutor-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  background: var(--diff-hunk-bg);
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Skill hints above the quick actions */
+.skill-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px 0;
+  background: var(--bg-secondary);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.skill-hints[hidden] {
+  display: none;
+}
+
+.skill-hints + .quick-actions {
+  border-top: none;
+  padding-top: 10px;
+}
+
+.skill-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text-primary);
+  background: var(--warning-bg);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.skill-hint:hover,
+.skill-hint:focus-visible {
+  border-color: var(--warning);
+}
+
+.skill-hint.ready {
+  background: var(--success-bg);
+}
+
+.skill-hint.ready:hover,
+.skill-hint.ready:focus-visible {
+  border-color: var(--success);
+}
+
+.skill-hint-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.skill-hint-text span {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-results,
+.follow-ups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.follow-ups {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.follow-ups-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.skill-chip {
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.skill-chip:hover,
+.skill-chip:focus-visible {
+  border-color: var(--accent);
+}
+
+/* Pre-merge check tabs */
+.check-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.check-tab {
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.check-tab.active {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+}
+
+.check-tab.error {
+  color: var(--danger);
+}
+
+.check-skipped {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 .shortcuts-grid {
   display: flex;
   flex-direction: column;
@@ -1857,6 +2051,7 @@ kbd {
 
   .sidebar,
   .chat-panel,
+  .skill-hints,
   .quick-actions,
   .mobile-chat-toggle,
   .llm-status {
@@ -1880,4 +2075,79 @@ kbd {
     background: #ffe6e6 !important;
     color: #8b0000 !important;
   }
+}
+
+/* Coding-agent CLIs modal */
+.harness-intro {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.harness-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.harness-item {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-tertiary);
+}
+
+.harness-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.harness-item[data-status="ready"] .harness-dot { background: var(--success); }
+.harness-item[data-status="warning"] .harness-dot { background: var(--warning); }
+.harness-item[data-status="error"][data-installed="true"] .harness-dot { background: var(--danger); }
+
+.harness-name { font-weight: 600; }
+
+.harness-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+
+.harness-message {
+  grid-column: 2 / -1;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.harness-selected {
+  font-size: 11px;
+  color: var(--accent);
+  margin-left: 6px;
+}
+
+.harness-empty {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.harness-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.harness-checked {
+  font-size: 12px;
+  color: var(--text-muted);
 }

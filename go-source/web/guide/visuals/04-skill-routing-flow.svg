@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 370" role="img" aria-label="Natural-Language Skill Routing and Zero-LLM Signal Detection">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,1 L9,5 L0,9 z" fill="#58a6ff"/>
+    </marker>
+  </defs>
+  <rect width="880" height="370" rx="14" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+
+  <text x="28" y="34" fill="#58a6ff" font-family="Inter, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">ZERO-FRICTION SKILL ROUTING &amp; LOCAL SIGNALS</text>
+  <text x="28" y="56" fill="#e6edf3" font-family="Inter, sans-serif" font-size="17" font-weight="700">Ask in plain English — DiffStudy routes to the right skill automatically</text>
+
+  <!-- Left column: Natural prompts -->
+  <g transform="translate(28, 78)" font-family="Inter, sans-serif" font-size="12">
+    <text x="0" y="14" fill="#8b949e" font-family="JetBrains Mono, monospace" font-size="10.5">WHAT YOU TYPE IN CHAT</text>
+    <rect x="0" y="24" width="236" height="34" rx="7" fill="#161b22" stroke="#30363d"/>
+    <text x="14" y="45" fill="#e6edf3">"Is this safe?" / "Any XSS?"</text>
+
+    <rect x="0" y="66" width="236" height="34" rx="7" fill="#161b22" stroke="#30363d"/>
+    <text x="14" y="87" fill="#e6edf3">"Can this race or get stuck?"</text>
+
+    <rect x="0" y="108" width="236" height="34" rx="7" fill="#161b22" stroke="#30363d"/>
+    <text x="14" y="129" fill="#e6edf3">"Walk me through it step-by-step"</text>
+
+    <rect x="0" y="150" width="236" height="34" rx="7" fill="#161b22" stroke="#30363d"/>
+    <text x="14" y="171" fill="#e6edf3">"Draw how this works"</text>
+
+    <rect x="0" y="192" width="236" height="34" rx="7" fill="#161b22" stroke="#30363d"/>
+    <text x="14" y="213" fill="#e6edf3">"Quiz me / help me master this"</text>
+  </g>
+
+  <!-- Routing arrows -->
+  <g stroke="#58a6ff" stroke-width="1.8" marker-end="url(#arr)">
+    <line x1="270" y1="119" x2="322" y2="119"/>
+    <line x1="270" y1="161" x2="322" y2="161"/>
+    <line x1="270" y1="203" x2="322" y2="203"/>
+    <line x1="270" y1="245" x2="322" y2="245"/>
+    <line x1="270" y1="287" x2="322" y2="287"/>
+  </g>
+
+  <!-- Middle column: Skills -->
+  <g transform="translate(332, 78)" font-family="Inter, sans-serif" font-size="12">
+    <text x="0" y="14" fill="#8b949e" font-family="JetBrains Mono, monospace" font-size="10.5">ROUTED SKILL &amp; SLASH ALIAS</text>
+
+    <rect x="0" y="24" width="246" height="34" rx="7" fill="rgba(248,81,73,0.12)" stroke="#f85149"/>
+    <text x="12" y="45" fill="#e6edf3" font-weight="600">🛡️ Security check</text>
+    <text x="234" y="45" text-anchor="end" fill="#ffa198" font-family="JetBrains Mono, monospace" font-size="10">/security</text>
+
+    <rect x="0" y="66" width="246" height="34" rx="7" fill="rgba(210,153,34,0.12)" stroke="#d29922"/>
+    <text x="12" y="87" fill="#e6edf3" font-weight="600">🔄 State &amp; workflow check</text>
+    <text x="234" y="87" text-anchor="end" fill="#f2cc60" font-family="JetBrains Mono, monospace" font-size="10">/state-audit</text>
+
+    <rect x="0" y="108" width="246" height="34" rx="7" fill="rgba(88,166,255,0.12)" stroke="#58a6ff"/>
+    <text x="12" y="129" fill="#e6edf3" font-weight="600">📖 Study guide (HTML + quiz)</text>
+    <text x="234" y="129" text-anchor="end" fill="#79c0ff" font-family="JetBrains Mono, monospace" font-size="10">/study</text>
+
+    <rect x="0" y="150" width="246" height="34" rx="7" fill="rgba(168,85,247,0.14)" stroke="#a855f7"/>
+    <text x="12" y="171" fill="#e6edf3" font-weight="600">⚙️ Visual diagram (Iso SVG)</text>
+    <text x="234" y="171" text-anchor="end" fill="#d2a8ff" font-family="JetBrains Mono, monospace" font-size="10">/anatomy</text>
+
+    <rect x="0" y="192" width="246" height="34" rx="7" fill="rgba(63,185,80,0.12)" stroke="#3fb950"/>
+    <text x="12" y="213" fill="#e6edf3" font-weight="600">🎓 Socratic tutor (0–5 map)</text>
+    <text x="234" y="213" text-anchor="end" fill="#7ee787" font-family="JetBrains Mono, monospace" font-size="10">/tutor</text>
+  </g>
+
+  <!-- Right panel: Background Signals -->
+  <g transform="translate(604, 78)">
+    <rect width="248" height="226" rx="10" fill="#161b22" stroke="#30363d"/>
+    <text x="16" y="24" fill="#d29922" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">LOCAL SIGNAL SCANNER</text>
+    <text x="16" y="42" fill="#8b949e" font-family="Inter, sans-serif" font-size="11">Runs synchronously (0 LLM tokens)</text>
+
+    <rect x="14" y="54" width="220" height="44" rx="7" fill="#21262d" stroke="#30363d"/>
+    <text x="24" y="72" fill="#e6edf3" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">suggest (default)</text>
+    <text x="24" y="88" fill="#8b949e" font-family="Inter, sans-serif" font-size="10.5">Shows hint chips; runs on click</text>
+
+    <rect x="14" y="106" width="220" height="44" rx="7" fill="#21262d" stroke="#30363d"/>
+    <text x="24" y="124" fill="#e6edf3" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">auto (≤ 400 changed lines)</text>
+    <text x="24" y="140" fill="#8b949e" font-family="Inter, sans-serif" font-size="10.5">Pre-runs security &amp; state audits</text>
+
+    <rect x="14" y="158" width="220" height="52" rx="7" fill="rgba(63,185,80,0.1)" stroke="#2f7d40"/>
+    <text x="24" y="177" fill="#7ee787" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Per-Diff Result Cache</text>
+    <text x="24" y="193" fill="#8b949e" font-family="Inter, sans-serif" font-size="10.5">Re-opening study guides or audits</text>
+    <text x="24" y="205" fill="#8b949e" font-family="Inter, sans-serif" font-size="10.5">for the same diff hash is instant</text>
+  </g>
+
+  <text x="28" y="344" fill="#8b949e" font-family="JetBrains Mono, monospace" font-size="11">Configure via DIFFSTUDY_SKILLS_BACKGROUND=suggest|auto|off · Pass route:false on POST /ask to opt out</text>
+</svg>

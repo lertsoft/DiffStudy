@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,18 +13,19 @@ import (
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 
-	"difflearn-go/internal/api"
-	"difflearn-go/internal/config"
-	"difflearn-go/internal/git"
-	"difflearn-go/internal/llm"
-	"difflearn-go/internal/mcp"
-	"difflearn-go/internal/update"
+	"diffstudy-go/internal/api"
+	"diffstudy-go/internal/config"
+	"diffstudy-go/internal/git"
+	"diffstudy-go/internal/harness"
+	"diffstudy-go/internal/llm"
+	"diffstudy-go/internal/mcp"
+	"diffstudy-go/internal/update"
 )
 
 func NewRootCmd() *cobra.Command {
 	var repoPath string
 	root := &cobra.Command{
-		Use:     "difflearn",
+		Use:     "diffstudy",
 		Short:   "Interactive git diff learning tool with LLM-powered explanations",
 		Version: "0.3.0-go",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -214,33 +217,178 @@ func historyCmd(repoPath *string) *cobra.Command {
 
 func webCmd(repoPath *string) *cobra.Command {
 	var port int
+	var noOpen bool
 	cmd := &cobra.Command{
 		Use:   "web",
 		Short: "Launch the web UI in your browser",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			go func() { _ = openBrowser(fmt.Sprintf("http://localhost:%d", port)) }()
+			if !noOpen {
+				go func() { _ = openBrowser(fmt.Sprintf("http://localhost:%d", port)) }()
+			}
 			return api.StartAPIServer(port, *repoPath)
 		},
 	}
 	cmd.Flags().IntVarP(&port, "port", "p", 3000, "Port for web server")
+	cmd.Flags().BoolVar(&noOpen, "no-open", false, "Do not open the browser automatically")
 	return cmd
 }
 
 func configCmd() *cobra.Command {
+	var status, refresh, asJSON bool
+	var use string
 	cmd := &cobra.Command{
 		Use:   "config",
-		Short: "Show LLM configuration status",
-		Run: func(cmd *cobra.Command, args []string) {
-			cfg := config.LoadConfig()
-			fmt.Printf("Provider: %s\n", cfg.Provider)
-			fmt.Printf("Model: %s\n", cfg.Model)
-			fmt.Printf("LLM Available: %t\n", config.IsLLMAvailable(cfg))
-			if cfg.BaseURL != "" {
-				fmt.Printf("Base URL: %s\n", cfg.BaseURL)
+		Short: "Show the configured provider and every installed coding-agent CLI",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if use != "" {
+				return useProvider(use)
 			}
+			cfg := config.LoadConfig()
+			harnesses := harness.GetSnapshots(harness.GetOptions{Refresh: refresh})
+			available := config.IsLLMAvailable(cfg)
+			for _, s := range harnesses {
+				if string(s.ID) == string(cfg.Provider) {
+					available = s.Usable()
+				}
+			}
+
+			if asJSON {
+				out, err := json.MarshalIndent(map[string]any{
+					"provider":     cfg.Provider,
+					"model":        cfg.Model,
+					"useCLI":       cfg.UseCLI,
+					"llmAvailable": available,
+					"harnesses":    harnesses,
+				}, "", "  ")
+				if err != nil {
+					return err
+				}
+				fmt.Println(string(out))
+				return nil
+			}
+
+			fmt.Println(color.CyanString("📊 DiffStudy Configuration") + "\n")
+			fmt.Println("Current provider: " + color.YellowString(string(cfg.Provider)))
+			fmt.Println("Model: " + color.HiBlackString(cfg.Model))
+			fmt.Println("CLI-based: " + color.HiBlackString(yesNo(cfg.UseCLI)))
+			if available {
+				fmt.Println("LLM Available: " + color.GreenString("Yes"))
+			} else {
+				fmt.Println("LLM Available: " + color.RedString("No"))
+			}
+			if cfg.BaseURL != "" {
+				fmt.Println("Base URL: " + color.HiBlackString(cfg.BaseURL))
+			}
+
+			fmt.Println("\n" + color.CyanString("Coding-agent CLIs") + color.HiBlackString(" (checked %s; --refresh to re-check)", oldestAge(harnesses)))
+			printHarnessTable(harnesses, string(cfg.Provider))
+			if !cfg.UseCLI {
+				for _, s := range harnesses {
+					if s.Status == harness.StatusReady {
+						fmt.Println(color.HiBlackString("\nRun `diffstudy config --use %s` to use one of the ready CLIs.", s.ID))
+						break
+					}
+				}
+			}
+			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&status, "status", false, "Show status (the default; kept for parity with the TypeScript CLI)")
+	cmd.Flags().BoolVar(&refresh, "refresh", false, "Re-check every CLI instead of using recent results")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Print machine-readable JSON")
+	cmd.Flags().StringVar(&use, "use", "", "Save a provider to ~/.diffstudy/config (e.g. codex, claude-code, ollama)")
 	return cmd
+}
+
+// useProvider saves the provider to the config file. A CLI provider is checked
+// first: a missing or blocked one is refused, and a signed-out one is saved with
+// the command that signs it in.
+func useProvider(name string) error {
+	if msg := config.RemovedProviderMessage(name); msg != "" {
+		return errors.New(msg)
+	}
+	if !config.IsKnownProvider(name) {
+		return fmt.Errorf("unknown provider %q: use openai, anthropic, google, ollama, lmstudio, claude-code, codex, cursor-cli, antigravity, or pi", name)
+	}
+	var snapshot *harness.Snapshot
+	if config.IsCLIProvider(name) && harness.IsID(name) {
+		s := harness.GetSnapshots(harness.GetOptions{Refresh: true, IDs: []harness.ID{harness.ID(name)}})[0]
+		if !s.Installed || s.BlockedReason != "" {
+			return errors.New(s.Message)
+		}
+		snapshot = &s
+	}
+	file, err := config.UpdateConfigFile(map[string]string{"DIFFSTUDY_LLM_PROVIDER": name}, nil)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s Saved DIFFSTUDY_LLM_PROVIDER=%s to %s\n", color.GreenString("✅"), name, file)
+	if snapshot != nil && snapshot.Status != harness.StatusReady && snapshot.Message != "" {
+		fmt.Println(color.YellowString(snapshot.Message))
+	}
+	return nil
+}
+
+func yesNo(v bool) string {
+	if v {
+		return "Yes"
+	}
+	return "No"
+}
+
+func oldestAge(snapshots []harness.Snapshot) string {
+	oldest := time.Now()
+	for _, s := range snapshots {
+		if t, err := time.Parse(time.RFC3339Nano, s.CheckedAt); err == nil && t.Before(oldest) {
+			oldest = t
+		}
+	}
+	age := time.Since(oldest).Round(time.Second)
+	if age < time.Minute {
+		return fmt.Sprintf("%ds ago", int(age.Seconds()))
+	}
+	return fmt.Sprintf("%dm ago", int(age.Minutes()))
+}
+
+func printHarnessTable(snapshots []harness.Snapshot, selected string) {
+	nameWidth, versionWidth := 0, 7
+	for _, s := range snapshots {
+		nameWidth = max(nameWidth, len(s.DisplayName))
+		versionWidth = max(versionWidth, len(s.VersionString()))
+	}
+	for _, s := range snapshots {
+		icon, name := color.HiBlackString("○"), color.HiBlackString
+		switch {
+		case s.Status == harness.StatusReady:
+			icon, name = color.GreenString("✓"), color.WhiteString
+		case s.Status == harness.StatusWarning:
+			icon, name = color.YellowString("!"), color.YellowString
+		case s.Installed:
+			icon, name = color.RedString("✗"), color.YellowString
+		}
+		version := s.VersionString()
+		if version == "" {
+			version = "-"
+		}
+		marker := ""
+		if string(s.ID) == selected {
+			marker = color.CyanString("  ← selected")
+		}
+		fmt.Printf("  %s %s  %s  %s%s\n", icon, name("%-*s", nameWidth, s.DisplayName), color.HiBlackString("%-*s", versionWidth, version), harness.DescribeAuth(s), marker)
+		if s.Status != harness.StatusReady && s.Message != "" {
+			fmt.Println(color.HiBlackString("      " + s.Message))
+		}
+	}
+}
+
+// warnNoLLM says no LLM is configured and names the harnesses already
+// installed. It reads the harness cache, so it probes at most every few minutes.
+func warnNoLLM() {
+	fmt.Println(color.YellowString("No LLM API key configured."))
+	fmt.Println(color.HiBlackString("Set OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_AI_API_KEY, or DIFFSTUDY_LLM_PROVIDER to a CLI provider (see `diffstudy config`)."))
+	if found := harness.DescribeFound(harness.GetOptions{}, "Run `diffstudy config --use <provider>` to use one."); found != "" {
+		fmt.Println(color.CyanString(found))
+	}
 }
 
 func mcpCmd(repoPath *string) *cobra.Command {
@@ -289,7 +437,7 @@ func runLLMCommand(repoPath string, staged bool, kind string) error {
 		return nil
 	}
 	if !config.IsLLMAvailable(cfg) {
-		fmt.Println(color.YellowString("No LLM API key configured."))
+		warnNoLLM()
 		switch kind {
 		case "explain":
 			fmt.Println(llm.CreateExplainPrompt(formatter, diffs))

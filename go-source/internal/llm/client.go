@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"difflearn-go/internal/config"
+	"diffstudy-go/internal/config"
+	"diffstudy-go/internal/harness"
 )
 
 type ChatMessage struct {
@@ -86,37 +87,100 @@ func (c *Client) chatCLI(messages []ChatMessage) (LLMResponse, error) {
 		prompt = system + "\n\n" + prompt
 	}
 
+	// Each harness runs unmodified, headless and read-only, with the prompt on
+	// stdin. DiffStudy never reads or replays a harness's login.
 	switch c.cfg.Provider {
-	case config.ProviderGeminiCLI:
-		out, err := runCLIWithStdin("gemini", []string{}, prompt)
-		return LLMResponse{Content: out}, err
 	case config.ProviderClaude:
-		out, err := runCLIWithStdin("claude", []string{"-p", prompt}, "")
+		out, err := runCLIWithStdin(harness.ClaudeCode, []string{"-p", "--tools", "Read,Glob,Grep", "--no-session-persistence"}, prompt)
 		return LLMResponse{Content: out}, err
 	case config.ProviderCursor:
-		out, err := runCLIWithStdin("agent", []string{"-p", prompt, "--output-format", "text"}, "")
+		// `--trust` only covers the empty harness workdir; headless runs
+		// otherwise stop at the workspace trust prompt.
+		args := []string{"-p", "--trust", "--mode", "ask"}
+		out, err := runCLIWithStdin(harness.CursorCLI, append(append([]string{}, args...), "--output-format", "text"), prompt)
 		if err != nil && strings.Contains(strings.ToLower(err.Error()), "output-format") {
-			out, err = runCLIWithStdin("agent", []string{"-p", prompt}, "")
+			out, err = runCLIWithStdin(harness.CursorCLI, args, prompt)
 		}
 		return LLMResponse{Content: out}, err
 	case config.ProviderCodex:
-		out, err := runCLIWithStdin("codex", []string{"exec", "-"}, prompt)
+		out, err := runCLIWithStdin(harness.Codex, []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "-"}, prompt)
+		return LLMResponse{Content: out}, err
+	case config.ProviderAntigravity:
+		out, err := runCLIWithStdin(harness.Antigravity, []string{"--disable-slash-commands", "--output-format", "text"}, prompt)
+		return LLMResponse{Content: out}, err
+	case config.ProviderPi:
+		out, err := runPi(c.cfg.Model, prompt)
 		return LLMResponse{Content: out}, err
 	default:
 		return LLMResponse{}, fmt.Errorf("unsupported CLI provider: %s", c.cfg.Provider)
 	}
 }
 
-func runCLIWithStdin(command string, args []string, input string) (string, error) {
-	cmd := exec.Command(command, args...)
+// harnessCmd prepares a harness process in the scratch workdir with the
+// repaired PATH. exec.Command looks names up on this process's PATH, not
+// cmd.Env's, so the binary is resolved on the repaired PATH first.
+func harnessCmd(id harness.ID, args []string) (*exec.Cmd, string) {
+	command := harness.Command(id)
+	binary := harness.FindOnHarnessPath(command)
+	if binary == "" {
+		binary = command
+	}
+	cmd := exec.Command(binary, args...)
+	cmd.Dir = harness.Workdir()
+	cmd.Env = harness.ProcessEnv()
+	return cmd, command
+}
+
+func runCLIWithStdin(id harness.ID, args []string, input string) (string, error) {
+	cmd, command := harnessCmd(id, args)
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}
-	out, err := cmd.CombinedOutput()
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("%s failed: %s", command, strings.TrimSpace(string(out)))
+		detail := strings.TrimSpace(stderr.String())
+		if detail == "" {
+			detail = strings.TrimSpace(string(out))
+		}
+		if detail == "" {
+			detail = err.Error()
+		}
+		hint := authHint(id, detail)
+		diagnosis := harness.DiagnoseFailure(id, detail, harness.DiagnoseOptions{SkipSignIn: hint != ""})
+		if diagnosis != "" {
+			diagnosis = "\n" + diagnosis
+		}
+		return "", fmt.Errorf("%s failed: %s%s%s", command, detail, hint, diagnosis)
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+var authFailurePatterns = []string{"auth", "login", "unauthorized", "not logged", "credential", "api key", "forbidden"}
+
+// authHint returns the harness's login command and tips when output looks
+// like an authentication failure, or "".
+func authHint(id harness.ID, output string) string {
+	lower := strings.ToLower(output)
+	matched := false
+	for _, pattern := range authFailurePatterns {
+		if strings.Contains(lower, pattern) {
+			matched = true
+			break
+		}
+	}
+	command := config.GetCLIAuthCommand(config.LLMProvider(id))
+	tips := config.GetCLIAuthHint(config.LLMProvider(id))
+	if !matched || (len(command) == 0 && len(tips) == 0) {
+		return ""
+	}
+	var lines []string
+	if len(command) > 0 {
+		lines = append(lines, "Try authenticating first: "+strings.Join(command, " "))
+	}
+	lines = append(lines, tips...)
+	return "\n" + strings.Join(lines, "\n")
 }
 
 func (c *Client) chatOpenAICompat(messages []ChatMessage) (LLMResponse, error) {

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DiffStudy Study Guide — Session Guard &amp; Job Retry Worker</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #21262d;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --ok-bg: rgba(63, 185, 80, 0.14);
+      --warn: #d29922;
+      --warn-bg: rgba(210, 153, 34, 0.14);
+      --bad: #f85149;
+      --bad-bg: rgba(248, 81, 73, 0.14);
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.65;
+    }
+    .page {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 28px 24px 64px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 999px;
+      background: rgba(88, 166, 255, 0.15);
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); margin: 0 0 22px; }
+    .toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 28px;
+    }
+    .toc a {
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--surface-2);
+    }
+    .toc a:hover { background: rgba(88, 166, 255, 0.2); }
+    section {
+      margin-bottom: 32px;
+      padding: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    h2 { margin: 0 0 12px; font-size: 19px; display: flex; align-items: center; gap: 8px; }
+    h3 { margin: 18px 0 8px; font-size: 15px; color: var(--accent); }
+    .skippable {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-2);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .callout {
+      padding: 12px 14px;
+      border-radius: 8px;
+      border-left: 3px solid var(--warn);
+      background: var(--warn-bg);
+      margin: 14px 0;
+      font-size: 13.5px;
+    }
+    .callout.info { border-left-color: var(--accent); background: rgba(88, 166, 255, 0.12); }
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin: 16px 0;
+    }
+    .flow-step {
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .flow-step strong { display: block; color: var(--accent); margin-bottom: 4px; }
+    pre {
+      margin: 12px 0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      white-space: pre;
+    }
+    code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface-2);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    pre code { background: transparent; padding: 0; }
+    .compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 14px 0;
+    }
+    @media (max-width: 680px) { .compare { grid-template-columns: 1fr; } }
+    .compare-box {
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-size: 13px;
+    }
+    .compare-box.before { border-top: 3px solid var(--bad); }
+    .compare-box.after { border-top: 3px solid var(--ok); }
+    .quiz-card {
+      padding: 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      margin-bottom: 14px;
+    }
+    .quiz-q { font-weight: 600; margin: 0 0 10px; font-size: 14px; }
+    .quiz-opts { display: flex; flex-direction: column; gap: 8px; }
+    .quiz-opt {
+      text-align: left;
+      font: inherit;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .quiz-opt:hover { border-color: var(--accent); }
+    .quiz-opt.correct { border-color: var(--ok); background: var(--ok-bg); }
+    .quiz-opt.wrong { border-color: var(--bad); background: var(--bad-bg); }
+    .quiz-fb {
+      margin-top: 10px;
+      font-size: 12.5px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      display: none;
+    }
+    .quiz-fb.show { display: block; }
+    .quiz-fb.ok { background: var(--ok-bg); color: #7ee787; }
+    .quiz-fb.bad { background: var(--bad-bg); color: #ffa198; }
+    .score-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <span class="badge">📖 DiffStudy · explain-diff Sample Study Guide</span>
+    <h1>Session Guard &amp; Job Retry Worker</h1>
+    <p class="subtitle">Sample output of <code>diffstudy study</code> / <code>/study</code> — guided walkthrough, concrete before/after examples, data-flow view, and a 5-question interactive quiz.</p>
+
+    <nav class="toc" aria-label="Table of contents">
+      <a href="#background">1. Background</a>
+      <a href="#intuition">2. Intuition</a>
+      <a href="#walkthrough">3. Code Walkthrough</a>
+      <a href="#quiz">4. Interactive Quiz (5 Questions)</a>
+    </nav>
+
+    <section id="background">
+      <h2>1. Background <span class="skippable">Skippable primer</span></h2>
+      <p>Background worker APIs protect two invariants: <strong>who is allowed to enqueue or inspect work</strong> (request authentication) and <strong>how failed work retries without running twice</strong> (job lifecycle management).</p>
+      <p>Previously, <code>authenticateRequest</code> trusted a single custom header with no expiry check, and <code>runJobAttempt</code> marked a job <code>running</code> in memory without persisting failures or scheduling retries.</p>
+    </section>
+
+    <section id="intuition">
+      <h2>2. Intuition: Before vs. After</h2>
+      <div class="compare">
+        <div class="compare-box before">
+          <strong>Before</strong>
+          <p>Request sends <code>x-session-token: tok_42</code> → store lookup succeeds even if expired.<br>
+          Job throws once → remains stuck in <code>running</code> in memory and is never retried.</p>
+        </div>
+        <div class="compare-box after">
+          <strong>After</strong>
+          <p>Request sends <code>Authorization: Bearer tok_42</code> → checked for revocation &amp; expiry.<br>
+          Job throws on attempt 1 of 3 → saved as <code>retrying</code> and re-queued after <code>1000ms</code>.</p>
+        </div>
+      </div>
+
+      <div class="flow" aria-label="Retry execution flow">
+        <div class="flow-step"><strong>1. Guard</strong>Accept only <code>pending</code> or <code>retrying</code></div>
+        <div class="flow-step"><strong>2. Claim</strong>Set <code>running</code> + <code>db.save(job)</code></div>
+        <div class="flow-step"><strong>3. Execute</strong>Run <code>runner.execute(job)</code></div>
+        <div class="flow-step"><strong>4. Settle</strong><code>completed</code>, or backoff <code>retrying</code> → <code>failed</code></div>
+      </div>
+
+      <div class="callout">
+        <strong>Consequential edge cases spotted by DiffStudy:</strong> accepting <code>?token=</code> in the URL leaks secrets into access logs, and checking <code>job.status</code> before an awaited <code>db.save(job)</code> leaves a race window between concurrent workers.
+      </div>
+    </section>
+
+    <section id="walkthrough">
+      <h2>3. Code Walkthrough</h2>
+      <h3>A. Bearer &amp; Expiry Check (<code>src/auth/session.ts:14-27</code>)</h3>
+      <pre><code>const authHeader = req.headers.get('authorization') || '';
+const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+const queryToken = new URL(req.url).searchParams.get('token');
+const rawToken = bearerToken || queryToken;</code></pre>
+      <p>Because <code>.replace()</code> returns the original string when no prefix matches, a header like <code>Basic abc</code> becomes <code>rawToken</code>. Prefer an anchored capture group and remove <code>queryToken</code> so credentials never land in logs.</p>
+
+      <h3>B. Retry State Persistence (<code>src/jobs/retryWorker.ts:25-43</code>)</h3>
+      <pre><code>if (job.status !== 'pending' &amp;&amp; job.status !== 'retrying') return;
+job.status = 'running';
+await db.save(job);</code></pre>
+      <p>Each state change now persists through <code>db.save(job)</code>, and failures increment <code>job.retries</code> before scheduling <code>setTimeout</code>. To make this multi-worker and crash-safe, claim jobs via an atomic compare-and-swap in the DB and persist <code>nextRetryAt</code>.</p>
+    </section>
+
+    <section id="quiz">
+      <h2>4. Check Your Understanding</h2>
+      <div class="score-bar">
+        <span>Click an option for instant feedback on why it is right or wrong.</span>
+        <strong id="quizScore">Score: 0 / 5</strong>
+      </div>
+      <div id="quizHost"></div>
+    </section>
+  </main>
+
+  <script>
+    const QUESTIONS = [
+      {
+        q: '1. Why is the `?token=` fallback in `src/auth/session.ts:17` risky in production?',
+        options: [
+          { text: 'Query parameters cannot contain alphanumeric tokens.', ok: false, fb: 'URL query strings can hold tokens fine — the problem is visibility, not encoding.' },
+          { text: 'URLs are routinely recorded in proxy logs, telemetry, and Referer headers.', ok: true, fb: 'Correct! Putting bearer tokens in URLs exposes credentials anywhere URLs are logged.' },
+          { text: 'URL parsing throws when Authorization is present.', ok: false, fb: '`new URL(req.url)` succeeds either way; it just reads a sensitive secret from the URL.' }
+        ]
+      },
+      {
+        q: '2. What happens if a client sends `Authorization: Basic dXNlcjpwYXNz` to `authenticateRequest`?',
+        options: [
+          { text: '`bearerToken` is empty and the function returns `null` immediately.', ok: false, fb: 'Not with `.replace(/^Bearer\\s+/i, "")` — unmatched strings are returned unchanged.' },
+          { text: 'The entire `"Basic dXNlcjpwYXNz"` string is passed to `store.findByToken()`.', ok: true, fb: 'Correct! `.replace()` only strips a matching prefix, so non-Bearer headers pass through.' },
+          { text: 'It automatically falls back to `x-session-token`.', ok: false, fb: 'The diff removed `x-session-token` completely.' }
+        ]
+      },
+      {
+        q: '3. Why can two workers still run the same job concurrently in `runJobAttempt`?',
+        options: [
+          { text: 'JavaScript `if` statements do not compare string literals reliably.', ok: false, fb: 'The string comparison is fine; the issue is timing across `await` boundaries.' },
+          { text: 'Both workers can pass the in-memory status check before either `db.save(job)` commits.', ok: true, fb: 'Correct! Without an atomic DB compare-and-swap, concurrent workers both read `pending`.' },
+          { text: '`db.save(job)` resets `job.status` back to `pending`.', ok: false, fb: '`db.save` persists `running`, just not atomically with the prior check.' }
+        ]
+      },
+      {
+        q: '4. What happens if the worker process restarts right after saving `status = "retrying"`?',
+        options: [
+          { text: 'The in-memory `setTimeout` is lost, leaving the job stranded in `retrying`.', ok: true, fb: 'Correct! Because backoff lives only in process memory, a crash loses the retry trigger.' },
+          { text: 'The job immediately transitions to `completed`.', ok: false, fb: 'Nothing marks it completed; it stays `retrying` indefinitely.' },
+          { text: 'The database automatically fires the JS timeout callback.', ok: false, fb: 'Databases do not replay in-memory JS timers; a persisted `nextRetryAt` + sweeper is needed.' }
+        ]
+      },
+      {
+        q: '5. How long does the 2nd retry wait before re-invoking `runJobAttempt` (when `maxRetries` is 3)?',
+        options: [
+          { text: '500 ms', ok: false, fb: 'The delay formula is `1000 * job.retries`, not 500 ms.' },
+          { text: '2000 ms', ok: true, fb: 'Correct! After the 2nd failure `job.retries` increments to 2, scheduling `1000 * 2 = 2000 ms`.' },
+          { text: '4000 ms', ok: false, fb: 'This implementation uses linear backoff (`1000 * retries`), not exponential backoff.' }
+        ]
+      }
+    ];
+
+    const host = document.getElementById('quizHost');
+    const scoreEl = document.getElementById('quizScore');
+    const answered = new Map();
+
+    function updateScore() {
+      let correct = 0;
+      answered.forEach((v) => { if (v) correct += 1; });
+      scoreEl.textContent = `Score: ${correct} / ${QUESTIONS.length}`;
+    }
+
+    QUESTIONS.forEach((item, qIdx) => {
+      const card = document.createElement('div');
+      card.className = 'quiz-card';
+      const q = document.createElement('p');
+      q.className = 'quiz-q';
+      q.textContent = item.q;
+      const opts = document.createElement('div');
+      opts.className = 'quiz-opts';
+      const fb = document.createElement('div');
+      fb.className = 'quiz-fb';
+
+      item.options.forEach((opt) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'quiz-opt';
+        btn.textContent = opt.text;
+        btn.addEventListener('click', () => {
+          opts.querySelectorAll('.quiz-opt').forEach((b) => b.classList.remove('correct', 'wrong'));
+          btn.classList.add(opt.ok ? 'correct' : 'wrong');
+          fb.textContent = opt.fb;
+          fb.className = `quiz-fb show ${opt.ok ? 'ok' : 'bad'}`;
+          answered.set(qIdx, opt.ok);
+          updateScore();
+        });
+        opts.appendChild(btn);
+      });
+
+      card.append(q, opts, fb);
+      host.appendChild(card);
+    });
+  </script>
+</body>
+</html>

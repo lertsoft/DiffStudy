@@ -4,16 +4,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 
-	"difflearn-go/internal/config"
-	"difflearn-go/internal/git"
-	"difflearn-go/internal/llm"
-	webassets "difflearn-go/web"
+	"diffstudy-go/internal/config"
+	"diffstudy-go/internal/git"
+	"diffstudy-go/internal/harness"
+	"diffstudy-go/internal/llm"
+	"diffstudy-go/internal/netguard"
+	webassets "diffstudy-go/web"
 )
 
 type diffRequestBody struct {
@@ -92,12 +96,60 @@ func resolveBranchComparison(g *git.GitExtractor, base, target string, mode git.
 	return diffs, comparison, nil
 }
 
+// Options configures NewHandler.
+type Options struct {
+	RepoPath string
+	// AllowedOrigins are browser origins permitted on top of loopback ones.
+	// Defaults to $DIFFSTUDY_ALLOWED_ORIGINS; ["*"] disables the check.
+	AllowedOrigins []string
+	// Harnesses supplies /harnesses snapshots. Defaults to the cached harness registry.
+	Harnesses func(refresh bool) []harness.Snapshot
+}
+
+func defaultHarnessSource(refresh bool) []harness.Snapshot {
+	if refresh {
+		return harness.GetSnapshots(harness.GetOptions{Refresh: true})
+	}
+	return harness.GetSnapshots(harness.GetOptions{StaleWhileRevalidate: true})
+}
+
+// StartAPIServer serves the web UI and REST API, on loopback unless
+// $DIFFSTUDY_HOST says otherwise.
 func StartAPIServer(port int, repoPath string) error {
 	if port == 0 {
 		port = 3000
 	}
+	host := netguard.ResolveBindHost("")
+	cfg := config.LoadConfig()
+	if err := netguard.AssertHarnessNotExposed(host, string(cfg.Provider), cfg.UseCLI); err != nil {
+		return err
+	}
+	handler := NewHandler(Options{RepoPath: repoPath})
+	// Warm the harness cache so the web UI's provider panel opens instantly.
+	go defaultHarnessSource(false)
+
+	display := host
+	if host == netguard.DefaultBindHost {
+		display = "localhost"
+	}
+	fmt.Printf("\n🔍 DiffStudy Web UI running at http://%s:%d\n", display, port)
+	fmt.Printf("   API available at http://%s:%d/diff/local\n\n", display, port)
+	return http.ListenAndServe(net.JoinHostPort(host, strconv.Itoa(port)), handler)
+}
+
+// NewHandler builds the web UI and REST API routes.
+func NewHandler(opts Options) http.Handler {
+	repoPath := opts.RepoPath
 	if repoPath == "" {
 		repoPath = "."
+	}
+	allowedOrigins := opts.AllowedOrigins
+	if allowedOrigins == nil {
+		allowedOrigins = netguard.DefaultAllowedOrigins()
+	}
+	harnessSource := opts.Harnesses
+	if harnessSource == nil {
+		harnessSource = defaultHarnessSource
 	}
 	g := git.NewGitExtractor(repoPath)
 	formatter := git.NewDiffFormatter()
@@ -105,9 +157,21 @@ func StartAPIServer(port int, repoPath string) error {
 	webDir, hasDiskWeb := findWebDir(repoPath)
 
 	mux := http.NewServeMux()
+	// This server reads local repositories, can switch branches, and can spend the
+	// operator's LLM plan, so a page the user merely visits must not drive it.
+	// Browsers always send Origin cross-origin, so rejecting non-loopback origins
+	// blocks both plain CSRF and DNS rebinding while leaving CLI clients unaffected.
 	withCORS := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
+			origin := r.Header.Get("Origin")
+			if !netguard.IsOriginAllowed(origin, allowedOrigins) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"success": false, "error": fmt.Sprintf("Forbidden: origin '%s' is not allowed", origin)})
+				return
+			}
+			if origin != "" {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Add("Vary", "Origin")
+			}
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
 			if r.Method == http.MethodOptions {
@@ -124,6 +188,29 @@ func StartAPIServer(port int, repoPath string) error {
 	mux.HandleFunc("/app.js", withCORS(func(w http.ResponseWriter, r *http.Request) {
 		serveWebAsset(w, r, hasDiskWeb, webDir, "app.js", "application/javascript")
 	}))
+	mux.HandleFunc("/guide", withCORS(func(w http.ResponseWriter, r *http.Request) {
+		serveWebAsset(w, r, hasDiskWeb, webDir, "index.html", "text/html; charset=utf-8")
+	}))
+	mux.HandleFunc("/guide/", withCORS(func(w http.ResponseWriter, r *http.Request) {
+		serveGuideAsset(w, r, hasDiskWeb, webDir)
+	}))
+
+	// Installed coding-agent CLIs: version, sign-in state, and whether DiffStudy can
+	// use them. Snapshots carry no account details (no emails, ids, or tokens).
+	harnessResponse := func(w http.ResponseWriter, refresh bool) {
+		cfg := config.LoadConfig()
+		writeJSON(w, 200, map[string]any{"success": true, "data": map[string]any{"provider": cfg.Provider, "harnesses": harnessSource(refresh)}})
+	}
+	mux.HandleFunc("/harnesses", withCORS(func(w http.ResponseWriter, r *http.Request) {
+		harnessResponse(w, false)
+	}))
+	mux.HandleFunc("/harnesses/refresh", withCORS(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "error": "use POST"})
+			return
+		}
+		harnessResponse(w, true)
+	}))
 
 	mux.HandleFunc("/", withCORS(func(w http.ResponseWriter, r *http.Request) {
 		accept := r.Header.Get("Accept")
@@ -133,7 +220,7 @@ func StartAPIServer(port int, repoPath string) error {
 		}
 		cfg := config.LoadConfig()
 		writeJSON(w, 200, map[string]any{
-			"name":         "difflearn",
+			"name":         "diffstudy",
 			"version":      "0.3.0",
 			"status":       "running",
 			"llmAvailable": config.IsLLMAvailable(cfg),
@@ -370,10 +457,7 @@ func StartAPIServer(port int, repoPath string) error {
 	mux.HandleFunc("/ask", aiHandler("ask"))
 	mux.HandleFunc("/summary", aiHandler("summary"))
 
-	addr := fmt.Sprintf(":%d", port)
-	fmt.Printf("\n🔍 DiffLearn Web UI running at http://localhost:%d\n", port)
-	fmt.Printf("   API available at http://localhost:%d/diff/local\n\n", port)
-	return http.ListenAndServe(addr, mux)
+	return mux
 }
 
 func findWebDir(repoPath string) (string, bool) {
@@ -403,6 +487,73 @@ func serveWebAsset(w http.ResponseWriter, r *http.Request, hasDiskWeb bool, webD
 	}
 
 	w.Header().Set("Content-Type", contentType)
+	_, _ = w.Write(data)
+}
+
+func guideContentType(name string) string {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js":
+		return "application/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".html":
+		return "text/html; charset=utf-8"
+	case ".webm":
+		return "video/webm"
+	case ".mp4":
+		return "video/mp4"
+	case ".webp":
+		return "image/webp"
+	case ".png":
+		return "image/png"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func serveGuideAsset(w http.ResponseWriter, r *http.Request, hasDiskWeb bool, webDir string) {
+	rel := strings.TrimPrefix(r.URL.Path, "/guide/")
+	if rel == "" || strings.Contains(rel, "\x00") || strings.Contains(rel, "\\") {
+		http.Error(w, "invalid guide asset path", http.StatusBadRequest)
+		return
+	}
+
+	cleaned := path.Clean("/" + rel)
+	trimmed := strings.TrimPrefix(cleaned, "/")
+	if trimmed == "" || trimmed == "." || strings.HasPrefix(trimmed, "..") || strings.Contains(rel, "..") {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	assetPath := "guide/" + trimmed
+	if hasDiskWeb {
+		guideRoot := filepath.Clean(filepath.Join(webDir, "guide"))
+		targetPath := filepath.Clean(filepath.Join(guideRoot, filepath.FromSlash(trimmed)))
+		if targetPath != guideRoot && !strings.HasPrefix(targetPath, guideRoot+string(os.PathSeparator)) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		info, err := os.Stat(targetPath)
+		if err != nil || info.IsDir() {
+			http.Error(w, "guide asset not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", guideContentType(trimmed))
+		http.ServeFile(w, r, targetPath)
+		return
+	}
+
+	data, err := fs.ReadFile(webassets.Assets, assetPath)
+	if err != nil {
+		http.Error(w, "guide asset not found", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", guideContentType(trimmed))
 	_, _ = w.Write(data)
 }
 

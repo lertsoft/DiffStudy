@@ -2,26 +2,35 @@ package config
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type LLMProvider string
 
 const (
-	ProviderOpenAI    LLMProvider = "openai"
-	ProviderAnthropic LLMProvider = "anthropic"
-	ProviderGoogle    LLMProvider = "google"
-	ProviderOllama    LLMProvider = "ollama"
-	ProviderLMStudio  LLMProvider = "lmstudio"
-	ProviderGeminiCLI LLMProvider = "gemini-cli"
-	ProviderClaude    LLMProvider = "claude-code"
-	ProviderCodex     LLMProvider = "codex"
-	ProviderCursor    LLMProvider = "cursor-cli"
+	ProviderOpenAI      LLMProvider = "openai"
+	ProviderAnthropic   LLMProvider = "anthropic"
+	ProviderGoogle      LLMProvider = "google"
+	ProviderOllama      LLMProvider = "ollama"
+	ProviderLMStudio    LLMProvider = "lmstudio"
+	ProviderClaude      LLMProvider = "claude-code"
+	ProviderCodex       LLMProvider = "codex"
+	ProviderCursor      LLMProvider = "cursor-cli"
+	ProviderAntigravity LLMProvider = "antigravity"
+	ProviderPi          LLMProvider = "pi"
 )
+
+// removedProviders maps providers that no longer exist to what to use instead.
+var removedProviders = map[LLMProvider]string{
+	"gemini-cli": "'gemini-cli' was removed: Google's coding subscription now runs through the Antigravity CLI. Set DIFFSTUDY_LLM_PROVIDER=antigravity (or 'google' with an API key).",
+}
 
 type Config struct {
 	Provider    LLMProvider
@@ -34,36 +43,143 @@ type Config struct {
 }
 
 type providerDefaults struct {
-	model     string
-	envKey    string
-	cli       bool
-	command   string
-	baseURL   string
-	noAPIKey  bool
-	authCmd   []string
-	authHint  []string
-	authCheck []string
+	model    string
+	envKey   string
+	cli      bool
+	command  string
+	baseURL  string
+	noAPIKey bool
+	authCmd  []string
+	authHint []string
 }
 
 var providerDefaultsMap = map[LLMProvider]providerDefaults{
-	ProviderOpenAI:    {model: "gpt-4o", envKey: "OPENAI_API_KEY"},
-	ProviderAnthropic: {model: "claude-sonnet-4-20250514", envKey: "ANTHROPIC_API_KEY"},
-	ProviderGoogle:    {model: "gemini-2.0-flash", envKey: "GOOGLE_AI_API_KEY"},
-	ProviderOllama:    {model: "llama3.2", noAPIKey: true, baseURL: "http://localhost:11434/v1"},
-	ProviderLMStudio:  {model: "local-model", noAPIKey: true, baseURL: "http://localhost:1234/v1"},
-	ProviderGeminiCLI: {model: "gemini", cli: true, command: "gemini", authCmd: []string{"gemini"}},
-	ProviderClaude:    {model: "claude", cli: true, command: "claude", authCmd: []string{"claude"}},
-	ProviderCodex:     {model: "codex", cli: true, command: "codex", authCmd: []string{"codex", "login"}, authCheck: []string{"codex", "login", "status"}},
-	ProviderCursor:    {model: "cursor", cli: true, command: "agent", authCmd: []string{"agent", "login"}, authCheck: []string{"agent", "status"}},
+	ProviderOpenAI:      {model: "gpt-4o", envKey: "OPENAI_API_KEY"},
+	ProviderAnthropic:   {model: "claude-sonnet-4-20250514", envKey: "ANTHROPIC_API_KEY"},
+	ProviderGoogle:      {model: "gemini-2.0-flash", envKey: "GOOGLE_AI_API_KEY"},
+	ProviderOllama:      {model: "llama3.2", noAPIKey: true, baseURL: "http://localhost:11434/v1"},
+	ProviderLMStudio:    {model: "local-model", noAPIKey: true, baseURL: "http://localhost:1234/v1"},
+	ProviderClaude:      {model: "claude", cli: true, command: "claude", authCmd: []string{"claude", "auth", "login"}, authHint: []string{"Complete the sign-in in your browser with your Claude account."}},
+	ProviderCodex:       {model: "codex", cli: true, command: "codex", authCmd: []string{"codex", "login"}},
+	ProviderCursor:      {model: "cursor", cli: true, command: "agent", authCmd: []string{"agent", "login"}, authHint: []string{"For scripts, you can set CURSOR_API_KEY."}},
+	ProviderAntigravity: {model: "antigravity", cli: true, command: "agy", authCmd: []string{"agy"}, authHint: []string{"Sign in with your Google account when prompted, then exit agy."}},
+	// Pi runs whichever model and account it is set up with; DIFFSTUDY_MODEL
+	// (e.g. `openai/gpt-5`) overrides Pi's default model.
+	ProviderPi: {model: "pi", cli: true, command: "pi", authCmd: []string{"pi"}, authHint: []string{"Run /login inside pi (or `pi auth login <provider>`), then exit pi."}},
+}
+
+// valuesLoadedFromConfigFile records what LoadConfig copied from the config file
+// into the process environment.
+var valuesLoadedFromConfigFile = map[string]string{}
+
+// HarnessEnv is the environment for a subscription harness subprocess. API keys
+// DiffStudy loaded from its config file for its own API providers are dropped: a
+// harness may prefer an API key over the user's signed-in plan (`claude -p`
+// always uses ANTHROPIC_API_KEY when set), which would silently bill the key.
+// Keys the user exported in their own shell are passed through.
+func HarnessEnv() []string {
+	apiKeys := map[string]bool{}
+	for _, d := range providerDefaultsMap {
+		if d.envKey != "" {
+			apiKeys[d.envKey] = true
+		}
+	}
+	env := make([]string, 0, len(os.Environ()))
+	for _, kv := range os.Environ() {
+		k, v, _ := strings.Cut(kv, "=")
+		if loaded, ok := valuesLoadedFromConfigFile[k]; ok && apiKeys[k] && loaded == v {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
+}
+
+var (
+	migratedHomesMu sync.Mutex
+	migratedHomes   = map[string]bool{}
+)
+
+// DiffStudyHome is DiffStudy's folder: $DIFFSTUDY_HOME, else ~/.diffstudy. It
+// holds the config file, saved artifacts, and caches.
+//
+// Earlier builds wrote the config as a plain file at ~/.diffstudy, which blocks
+// the folder from existing; the first call moves such a file to
+// ~/.diffstudy/config.
+func DiffStudyHome() string {
+	home := strings.TrimSpace(os.Getenv("DIFFSTUDY_HOME"))
+	if home != "" {
+		if abs, err := filepath.Abs(home); err == nil {
+			home = abs
+		}
+	} else {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			userHome = "."
+		}
+		home = filepath.Join(userHome, ".diffstudy")
+	}
+
+	migratedHomesMu.Lock()
+	defer migratedHomesMu.Unlock()
+	if !migratedHomes[home] {
+		migratedHomes[home] = true
+		if info, err := os.Stat(home); err == nil && info.Mode().IsRegular() {
+			moving := home + ".migrating"
+			if os.Rename(home, moving) == nil && os.MkdirAll(home, 0o700) == nil {
+				_ = os.Rename(moving, filepath.Join(home, "config"))
+			}
+		}
+	}
+	return home
+}
+
+// ConfigFilePath is the config file, ~/.diffstudy/config by default (KEY=value lines).
+func ConfigFilePath() string {
+	return filepath.Join(DiffStudyHome(), "config")
+}
+
+// UpdateConfigFile sets and removes keys in the config file, keeping every
+// other line. The file is kept owner-only because it can hold API keys.
+func UpdateConfigFile(set map[string]string, remove []string) (string, error) {
+	file := ConfigFilePath()
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return "", err
+	}
+	drop := map[string]bool{}
+	for k := range set {
+		drop[k] = true
+	}
+	for _, k := range remove {
+		drop[k] = true
+	}
+	var lines []string
+	if existing, err := os.ReadFile(file); err == nil {
+		for _, line := range strings.Split(string(existing), "\n") {
+			key, _, _ := strings.Cut(line, "=")
+			if strings.TrimSpace(line) == "" || drop[strings.TrimSpace(key)] {
+				continue
+			}
+			lines = append(lines, line)
+		}
+	}
+	keys := make([]string, 0, len(set))
+	for k := range set {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		lines = append(lines, k+"="+set[k])
+	}
+	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	// WriteFile's mode only applies when the file is created; tighten an older, looser file too.
+	return file, os.Chmod(file, 0o600)
 }
 
 func loadConfigFromFile() map[string]string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return map[string]string{}
-	}
-	p := filepath.Join(home, ".difflearn")
-	f, err := os.Open(p)
+	f, err := os.Open(ConfigFilePath())
 	if err != nil {
 		return map[string]string{}
 	}
@@ -89,15 +205,20 @@ func LoadConfig() Config {
 	for k, v := range fileCfg {
 		if os.Getenv(k) == "" {
 			_ = os.Setenv(k, v)
+			valuesLoadedFromConfigFile[k] = v
 		}
 	}
 
-	provider := LLMProvider(os.Getenv("DIFFLEARN_LLM_PROVIDER"))
+	provider := LLMProvider(os.Getenv("DIFFSTUDY_LLM_PROVIDER"))
 	if provider == "" {
 		provider = DetectProvider()
 	}
 	if provider == "" {
 		provider = ProviderOpenAI
+	}
+
+	if msg, removed := removedProviders[provider]; removed {
+		fmt.Fprintln(os.Stderr, "Warning: "+msg)
 	}
 
 	d, ok := providerDefaultsMap[provider]
@@ -112,22 +233,38 @@ func LoadConfig() Config {
 		apiKey = os.Getenv(d.envKey)
 	}
 
-	temp, _ := strconv.ParseFloat(defaultStr(os.Getenv("DIFFLEARN_TEMPERATURE"), "0.3"), 64)
-	maxTokens, _ := strconv.Atoi(defaultStr(os.Getenv("DIFFLEARN_MAX_TOKENS"), "4096"))
-	baseURL := os.Getenv("DIFFLEARN_BASE_URL")
+	temp, _ := strconv.ParseFloat(defaultStr(os.Getenv("DIFFSTUDY_TEMPERATURE"), "0.3"), 64)
+	maxTokens, _ := strconv.Atoi(defaultStr(os.Getenv("DIFFSTUDY_MAX_TOKENS"), "4096"))
+	baseURL := os.Getenv("DIFFSTUDY_BASE_URL")
 	if baseURL == "" {
 		baseURL = d.baseURL
 	}
 
 	return Config{
 		Provider:    provider,
-		Model:       defaultStr(os.Getenv("DIFFLEARN_MODEL"), d.model),
+		Model:       defaultStr(os.Getenv("DIFFSTUDY_MODEL"), d.model),
 		APIKey:      apiKey,
 		BaseURL:     baseURL,
 		Temperature: temp,
 		MaxTokens:   maxTokens,
 		UseCLI:      d.cli,
 	}
+}
+
+// RemovedProviderMessage says what to use instead of a removed provider, or "".
+func RemovedProviderMessage(name string) string {
+	return removedProviders[LLMProvider(name)]
+}
+
+// IsKnownProvider reports whether name is a supported provider.
+func IsKnownProvider(name string) bool {
+	_, ok := providerDefaultsMap[LLMProvider(name)]
+	return ok
+}
+
+// IsCLIProvider reports whether the provider runs the user's own coding-agent CLI.
+func IsCLIProvider(name string) bool {
+	return providerDefaultsMap[LLMProvider(name)].cli
 }
 
 func IsLLMAvailable(c Config) bool {
@@ -150,37 +287,9 @@ func DetectProvider() LLMProvider {
 	return ""
 }
 
-func DetectCLIProvider() LLMProvider {
-	if IsCLIAvailable("gemini") {
-		return ProviderGeminiCLI
-	}
-	if IsCLIAvailable("claude") {
-		return ProviderClaude
-	}
-	if IsCLIAvailable("codex") {
-		return ProviderCodex
-	}
-	if IsCursorAgentAvailable() {
-		return ProviderCursor
-	}
-	return ""
-}
-
 func IsCLIAvailable(command string) bool {
 	_, err := exec.LookPath(command)
 	return err == nil
-}
-
-func IsCursorAgentAvailable() bool {
-	if !IsCLIAvailable("agent") {
-		return false
-	}
-	cmd := exec.Command("agent", "--version")
-	b, err := cmd.CombinedOutput()
-	if err != nil {
-		return false
-	}
-	return strings.Contains(strings.ToLower(string(b)), "cursor")
 }
 
 func GetCLIAuthCommand(provider LLMProvider) []string {

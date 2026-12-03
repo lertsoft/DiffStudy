@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 go-source/.gocache/
+__pycache__/
 
 # Environment
 .env
@@ -25,4 +26,4 @@ npm-debug.log*
 
 # Test coverage
 coverage/
-go-source/difflearn-go
+go-source/diffstudy-go

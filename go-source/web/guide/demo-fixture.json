@@ -1,0 +1,186 @@
+{
+  "title": "Demo PR: Session Guard & Job Retry Worker",
+  "repoPath": "/demo/acme-worker-service",
+  "diff": {
+    "summary": {
+      "files": 2,
+      "additions": 48,
+      "deletions": 8
+    },
+    "files": [
+      {
+        "oldFile": "src/auth/session.ts",
+        "newFile": "src/auth/session.ts",
+        "isNew": false,
+        "isDeleted": false,
+        "isRenamed": false,
+        "isBinary": false,
+        "additions": 21,
+        "deletions": 4,
+        "hunks": [
+          {
+            "header": "@@ -14,10 +14,27 @@ export async function authenticateRequest(req: Request, store: SessionStore)",
+            "oldStart": 14,
+            "oldLines": 10,
+            "newStart": 14,
+            "newLines": 27,
+            "lines": [
+              { "type": "context", "oldLineNumber": 14, "newLineNumber": 14, "content": "export async function authenticateRequest(req: Request, store: SessionStore) {" },
+              { "type": "delete", "oldLineNumber": 15, "content": "  const token = req.headers.get('x-session-token');" },
+              { "type": "delete", "oldLineNumber": 16, "content": "  if (!token) return null;" },
+              { "type": "delete", "oldLineNumber": 17, "content": "  return store.findByToken(token);" },
+              { "type": "add", "newLineNumber": 15, "content": "  const authHeader = req.headers.get('authorization') || '';" },
+              { "type": "add", "newLineNumber": 16, "content": "  const bearerToken = authHeader.replace(/^Bearer\\s+/i, '').trim();" },
+              { "type": "add", "newLineNumber": 17, "content": "  const queryToken = new URL(req.url).searchParams.get('token');" },
+              { "type": "add", "newLineNumber": 18, "content": "  const rawToken = bearerToken || queryToken;" },
+              { "type": "add", "newLineNumber": 19, "content": "  if (!rawToken) return null;" },
+              { "type": "add", "newLineNumber": 20, "content": "" },
+              { "type": "add", "newLineNumber": 21, "content": "  const session = await store.findByToken(rawToken);" },
+              { "type": "add", "newLineNumber": 22, "content": "  if (!session || session.revoked) return null;" },
+              { "type": "add", "newLineNumber": 23, "content": "  if (session.secret === rawToken && session.expiresAt > Date.now()) {" },
+              { "type": "add", "newLineNumber": 24, "content": "    return { userId: session.userId, role: session.role };" },
+              { "type": "add", "newLineNumber": 25, "content": "  }" },
+              { "type": "add", "newLineNumber": 26, "content": "  return null;" },
+              { "type": "context", "oldLineNumber": 18, "newLineNumber": 27, "content": "}" }
+            ]
+          }
+        ]
+      },
+      {
+        "oldFile": "src/jobs/retryWorker.ts",
+        "newFile": "src/jobs/retryWorker.ts",
+        "isNew": false,
+        "isDeleted": false,
+        "isRenamed": false,
+        "isBinary": false,
+        "additions": 27,
+        "deletions": 4,
+        "hunks": [
+          {
+            "header": "@@ -22,12 +22,35 @@ export async function runJobAttempt(job: JobRecord, runner: JobRunner, db: JobDB)",
+            "oldStart": 22,
+            "oldLines": 12,
+            "newStart": 22,
+            "newLines": 35,
+            "lines": [
+              { "type": "context", "oldLineNumber": 22, "newLineNumber": 22, "content": "export type JobStatus = 'pending' | 'running' | 'retrying' | 'completed' | 'failed';" },
+              { "type": "context", "oldLineNumber": 23, "newLineNumber": 23, "content": "" },
+              { "type": "context", "oldLineNumber": 24, "newLineNumber": 24, "content": "export async function runJobAttempt(job: JobRecord, runner: JobRunner, db: JobDB) {" },
+              { "type": "delete", "oldLineNumber": 25, "content": "  job.status = 'running';" },
+              { "type": "delete", "oldLineNumber": 26, "content": "  await runner.execute(job);" },
+              { "type": "delete", "oldLineNumber": 27, "content": "  job.status = 'completed';" },
+              { "type": "add", "newLineNumber": 25, "content": "  if (job.status !== 'pending' && job.status !== 'retrying') return;" },
+              { "type": "add", "newLineNumber": 26, "content": "  job.status = 'running';" },
+              { "type": "add", "newLineNumber": 27, "content": "  await db.save(job);" },
+              { "type": "add", "newLineNumber": 28, "content": "" },
+              { "type": "add", "newLineNumber": 29, "content": "  try {" },
+              { "type": "add", "newLineNumber": 30, "content": "    await runner.execute(job);" },
+              { "type": "add", "newLineNumber": 31, "content": "    job.status = 'completed';" },
+              { "type": "add", "newLineNumber": 32, "content": "    await db.save(job);" },
+              { "type": "add", "newLineNumber": 33, "content": "  } catch (err) {" },
+              { "type": "add", "newLineNumber": 34, "content": "    job.retries += 1;" },
+              { "type": "add", "newLineNumber": 35, "content": "    if (job.retries < job.maxRetries) {" },
+              { "type": "add", "newLineNumber": 36, "content": "      job.status = 'retrying';" },
+              { "type": "add", "newLineNumber": 37, "content": "      await db.save(job);" },
+              { "type": "add", "newLineNumber": 38, "content": "      setTimeout(() => void runJobAttempt(job, runner, db), 1000 * job.retries);" },
+              { "type": "add", "newLineNumber": 39, "content": "    } else {" },
+              { "type": "add", "newLineNumber": 40, "content": "      job.status = 'failed';" },
+              { "type": "add", "newLineNumber": 41, "content": "      await db.save(job);" },
+              { "type": "add", "newLineNumber": 42, "content": "    }" },
+              { "type": "add", "newLineNumber": 43, "content": "  }" },
+              { "type": "context", "oldLineNumber": 28, "newLineNumber": 44, "content": "}" }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "suggestions": {
+    "mode": "suggest",
+    "diffHash": "demo-fixture-v1",
+    "llmAvailable": true,
+    "suggestions": [
+      {
+        "kind": "security",
+        "skillId": "security-audit",
+        "label": "Security check",
+        "icon": "🛡️",
+        "reason": "Touches authentication, secrets and request parsing",
+        "evidence": [
+          "src/auth/session.ts:15",
+          "src/auth/session.ts:17",
+          "src/auth/session.ts:23"
+        ],
+        "autoRun": false
+      },
+      {
+        "kind": "state",
+        "skillId": "audit-state-machines",
+        "label": "State & workflow check",
+        "icon": "🔄",
+        "reason": "Changes state or workflow logic in 8 lines",
+        "evidence": [
+          "src/jobs/retryWorker.ts:25",
+          "src/jobs/retryWorker.ts:31",
+          "src/jobs/retryWorker.ts:36"
+        ],
+        "autoRun": false
+      }
+    ],
+    "ready": [
+      {
+        "skill": "explain-diff",
+        "label": "Study guide",
+        "icon": "📖",
+        "format": "html"
+      },
+      {
+        "skill": "anatomy",
+        "label": "Visual diagram",
+        "icon": "⚙️",
+        "format": "html"
+      }
+    ]
+  },
+  "responses": {
+    "explain": "### What This Change Does\n\nThis diff upgrades two core pieces of the service:\n\n1. **Bearer & Expiry Session Validation (`src/auth/session.ts`)**\n   - Replaces the custom `x-session-token` header with `Authorization: Bearer <token>` (plus a `?token=` query fallback).\n   - Verifies that the session is not `revoked`, matches `session.secret`, and has not expired (`session.expiresAt > Date.now()`).\n\n2. **Persistent Job Retry Loop (`src/jobs/retryWorker.ts`)**\n   - Guards execution so only `pending` or `retrying` jobs start.\n   - Persists each transition (`running`, `completed`, `retrying`, `failed`) through `db.save(job)`.\n   - Schedules linear backoff retries (`1000 * job.retries` ms) until `job.retries >= job.maxRetries`.\n\n> **Heads-up:** Both files introduce subtle edge cases — try clicking **Check** or asking *\"is this safe?\"* / *\"can this race?\"* to inspect them.",
+    "summary": "### Quick Summary\n\n- **2 files changed** (`+48 / -8`)\n- `src/auth/session.ts`: Switched auth lookup to `Authorization: Bearer` + `?token=` fallback with revocation & expiry checks.\n- `src/jobs/retryWorker.ts`: Added `pending → running → retrying → completed|failed` lifecycle persistence and timer-based backoff retries.",
+    "check": {
+      "sections": [
+        {
+          "id": "review",
+          "label": "Code review",
+          "icon": "📋",
+          "content": "### Key Review Findings\n\n1. **Bearer parsing accepts arbitrary prefixes** (`src/auth/session.ts:16`)\n   `authHeader.replace(/^Bearer\\s+/i, '')` silently treats `Basic dXNlcjpwYXNz` as a raw token instead of rejecting non-Bearer schemes.\n2. **In-memory `setTimeout` loses retries on restart** (`src/jobs/retryWorker.ts:38`)\n   If the process restarts while a job is in `retrying`, no persisted timer wakes it up — it remains stuck in `retrying`.\n3. **Missing error context** (`src/jobs/retryWorker.ts:33`)\n   `catch (err)` discards `err` without persisting `lastError` or logging why the job failed."
+        },
+        {
+          "id": "security-audit",
+          "label": "Security check",
+          "icon": "🛡️",
+          "content": "### Security Audit Findings\n\n#### 1. High — Credential Leakage via URL Query String (`src/auth/session.ts:17`)\n- **Violated invariant:** Session secrets must not appear in URLs.\n- **Impact:** `?token=` values are captured in reverse-proxy access logs, browser history, and `Referer` headers.\n- **Smallest fix:** Remove the `queryToken` fallback and accept tokens strictly via `Authorization: Bearer <token>`.\n\n#### 2. Medium — Non-Constant-Time Secret Comparison (`src/auth/session.ts:23`)\n- **Violated invariant:** Secret comparisons must avoid timing side-channels.\n- **Smallest fix:** Compare SHA-256 digests with `crypto.timingSafeEqual` (and require an explicit `^Bearer\\s+(.+)$` match at line 16)."
+        },
+        {
+          "id": "audit-state-machines",
+          "label": "State & workflow check",
+          "icon": "🔄",
+          "content": "### State Machine & Concurrency Audit\n\n**Discovered Machine:** `JobRecord.status` (`pending | running | retrying | completed | failed`)\n\n#### 1. High — Check-Then-Act Double Execution Race (`src/jobs/retryWorker.ts:25-27`)\n- **Invariant violated:** *At-most-one concurrent runner per job.*\n- **Counterexample trace (2 workers `w1`, `w2`):**\n  1. `w1` reads `job.status === 'pending'` (passes guard at line 25).\n  2. `w2` reads `job.status === 'pending'` before `w1` commits `db.save(job)` (line 27).\n  3. Both `w1` and `w2` call `runner.execute(job)` simultaneously.\n- **Fix:** Replace read-check-save with an atomic compare-and-swap: `UPDATE jobs SET status='running' WHERE id=? AND status IN ('pending','retrying')`.\n\n#### 2. Medium — Orphaned `retrying` State After Crash (`src/jobs/retryWorker.ts:37-38`)\n- Persisting `retrying` before an in-process `setTimeout` leaves jobs permanently wedged if the worker exits before the timer fires. Store `nextRetryAt` in DB and lease from a sweeper."
+        }
+      ],
+      "skipped": []
+    },
+    "security-audit": "### 🛡️ Security Audit — Demo PR\n\n1. **[High] Token accepted in URL query string** (`src/auth/session.ts:17`) — Leaks session secrets into proxy logs, telemetry, and `Referer` headers. Remove `searchParams.get('token')`.\n2. **[Medium] Weak Bearer header parsing** (`src/auth/session.ts:16`) — `replace(/^Bearer\\s+/i, '')` lets non-Bearer headers pass through as tokens. Match `/^Bearer\\s+([\\w.-]+)$/i` explicitly.\n3. **[Medium] Direct `===` comparison on `session.secret`** (`src/auth/session.ts:23`) — Use `crypto.timingSafeEqual` on fixed-length token hashes.\n\n**Recommended regression tests:** Reject `Authorization: Basic ...`, reject `?token=...`, and verify expired/revoked sessions return `null`.",
+    "audit-state-machines": "### 🔄 State & Workflow Audit — Demo PR\n\n| From | Event | Guard | To | Risk |\n| :--- | :--- | :--- | :--- | :--- |\n| `pending` / `retrying` | `runJobAttempt` | `status ∈ {pending, retrying}` | `running` | **TOCTOU race** before `db.save` |\n| `running` | `execute` resolves | none | `completed` | Stale worker overwrite if doubled |\n| `running` | `execute` throws | `retries < maxRetries` | `retrying` | **Lost wakeup** on crash (`setTimeout`) |\n| `running` | `execute` throws | `retries >= maxRetries` | `failed` | Terminal |\n\n**Guardrail:** Enforce atomic CAS (`claimJob(id)`) in `JobDB` and persist `nextRetryAt` instead of scheduling in-memory timers.",
+    "hunkSession": "### Hunk Walkthrough — `src/auth/session.ts` (lines 14–27)\n\nThis hunk migrates authentication from a custom `x-session-token` header to `Authorization: Bearer`, adds a `?token=` fallback, and checks `session.revoked`, `session.secret`, and `session.expiresAt`.\n\n**Two things to watch closely:**\n- Line 16 uses `.replace(...)` instead of `.match(...)`, so a `Basic ...` header isn't rejected.\n- Line 17 reads `?token=` from the URL query string, which leaks credentials into access logs.",
+    "hunkRetry": "### Hunk Walkthrough — `src/jobs/retryWorker.ts` (lines 22–44)\n\nThis hunk turns `runJobAttempt` into a 5-state lifecycle (`pending`, `running`, `retrying`, `completed`, `failed`) with linear backoff retries.\n\n**Two things to watch closely:**\n- Lines 25–27 check `job.status` in memory and call `await db.save(job)` afterward — two workers can pass line 25 at the same time.\n- Line 38 relies on `setTimeout`, so a worker crash leaves the row permanently stuck in `retrying`.",
+    "genericAsk": "In this demo diff, `src/auth/session.ts` updates how bearer tokens are parsed and checked for revocation/expiry, while `src/jobs/retryWorker.ts` adds retry persistence and backoff transitions.\n\nTry asking **\"is this safe?\"** (routes to 🛡️ Security check), **\"can this race?\"** (routes to 🔄 State & workflow check), **\"walk me through it\"** (opens 📖 Study guide), or **\"draw how this works\"** (opens ⚙️ Visual diagram)!",
+    "tutor": [
+      "### 🎓 Socratic Tutor — Session Guard & Job Retry\n\nI've mapped this diff into 3 subskills:\n\n```text\nTopic: Auth & Retry Correctness            overall: ██░░░░░░░░ 20%\n------------------------------------------------------------------\n1. Token extraction & log safety           [██░░░░░░░░] 1/5 <- focus\n2. Atomic job claiming (CAS)               [██░░░░░░░░] 1/5\n3. Crash-safe retry scheduling             [██░░░░░░░░] 1/5\n------------------------------------------------------------------\n```\n\n**Diagnostic Question 1/3:** Look at `src/auth/session.ts:16`:\n```ts\nconst bearerToken = authHeader.replace(/^Bearer\\s+/i, '').trim();\n```\nIf a client sends `Authorization: Basic dXNlcjpwYXNz`, what value ends up in `bearerToken`, and what happens next?",
+      "Good catch! Because `.replace()` returns the original string unchanged when the regex doesn't match, `bearerToken` becomes `'Basic dXNlcjpwYXNz'` and gets forwarded straight to `store.findByToken()`.\n\n```text\nTopic: Auth & Retry Correctness            overall: █████░░░░░ 53%\n------------------------------------------------------------------\n1. Token extraction & log safety           [███████░░░] 3/5 * progressing\n2. Atomic job claiming (CAS)               [██░░░░░░░░] 1/5 <- focus\n3. Crash-safe retry scheduling             [██░░░░░░░░] 1/5\n------------------------------------------------------------------\n```\n\n**Question 2/3:** Now look at `src/jobs/retryWorker.ts:25-27`. Suppose Worker A and Worker B both receive the same `pending` job 1 millisecond apart. Why doesn't `if (job.status !== 'pending' && job.status !== 'retrying') return;` stop both of them from calling `runner.execute(job)`?",
+      "Exactly right — there is an async gap between checking `job.status` in memory and persisting `status = 'running'` via `await db.save(job)`, so both workers pass the check before either write lands. An atomic database compare-and-swap closes that window!\n\n```text\nTopic: Auth & Retry Correctness            overall: ████████░░ 80%\n------------------------------------------------------------------\n1. Token extraction & log safety           [████████░░] 4/5 * independent\n2. Atomic job claiming (CAS)               [████████░░] 4/5 * independent\n3. Crash-safe retry scheduling             [██████░░░░] 3/5 <- focus\n------------------------------------------------------------------\n```\n\n**Final Question 3/3:** Suppose a job fails once, `db.save(job)` writes `status = 'retrying'`, and the Node/Bun container restarts 200 ms later before `setTimeout` fires. What state is the job stuck in, and what minimal database field would let a new worker recover it? *(Type any answer, or click **End** when finished.)*"
+    ]
+  },
+  "artifacts": {
+    "explain-diff": "/guide/samples/study-guide-sample.html",
+    "anatomy": "/guide/samples/anatomy-sample.html"
+  }
+}
