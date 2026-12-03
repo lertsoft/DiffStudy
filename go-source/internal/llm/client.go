@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -201,10 +202,26 @@ func apiError(status int, body []byte) error {
 	return fmt.Errorf("%d %s", status, message)
 }
 
+// sdkBaseURL is the base URL the provider's TypeScript SDK would use: the
+// trimmed environment variable (OPENAI_BASE_URL, ANTHROPIC_BASE_URL), else the
+// public API.
+func sdkBaseURL(envKey, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(envKey)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// joinURL joins a base URL and a path the way the SDKs do, dropping one
+// doubled slash.
+func joinURL(base, path string) string {
+	return strings.TrimSuffix(base, "/") + path
+}
+
 func (c *Client) chatOpenAICompat(messages []ChatMessage) (LLMResponse, error) {
-	url := "https://api.openai.com/v1/chat/completions"
+	url := joinURL(sdkBaseURL("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/chat/completions")
 	if c.cfg.Provider == config.ProviderOllama || c.cfg.Provider == config.ProviderLMStudio {
-		url = strings.TrimRight(c.cfg.BaseURL, "/") + "/chat/completions"
+		url = joinURL(c.cfg.BaseURL, "/chat/completions")
 	}
 
 	payload := map[string]any{
@@ -245,7 +262,7 @@ func (c *Client) chatOpenAICompat(messages []ChatMessage) (LLMResponse, error) {
 }
 
 func (c *Client) chatAnthropic(messages []ChatMessage) (LLMResponse, error) {
-	url := "https://api.anthropic.com/v1/messages"
+	url := joinURL(sdkBaseURL("ANTHROPIC_BASE_URL", "https://api.anthropic.com"), "/v1/messages")
 	system := ""
 	msgs := make([]map[string]string, 0)
 	for _, m := range messages {

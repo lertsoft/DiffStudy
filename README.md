@@ -525,7 +525,13 @@ export DIFFSTUDY_LLM_PROVIDER=google
 
 # Optional: Custom model
 export DIFFSTUDY_MODEL=gpt-4o-mini
+
+# Optional: Send requests through a proxy or gateway instead of the public API
+export OPENAI_BASE_URL=https://gateway.example.com/v1
+export ANTHROPIC_BASE_URL=https://gateway.example.com
 ```
+
+`DIFFSTUDY_BASE_URL` applies only to Ollama and LM Studio.
 
 ### Configuration File
 

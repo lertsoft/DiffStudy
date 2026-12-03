@@ -242,6 +242,9 @@ the TypeScript code. Copies stay identical through `npm run sync:go`, and
 - `internal/cli/testdata/help.json` is the TypeScript CLI's help and parse
   errors. The Go test `TestHelpMatchesTheTypeScriptCLI` checks Go's against it.
 
+The Go client calls the provider APIs directly instead of through the SDKs, so
+it reads the SDK variables itself: `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`.
+
 Known differences: Go's `config` has no interactive setup (it shows the status,
 or saves a provider with `--use <provider>`), and `skills <name>` shows the path
 of Go's extracted copy of the skill.
