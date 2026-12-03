@@ -90,3 +90,38 @@ func NoticeFromSnapshots(snapshots []harness.Snapshot, cfg config.Config) Unavai
 	}
 	return notice
 }
+
+// BuildUnavailableNotice probes the coding-agent CLIs (cached, refreshed in
+// the background) and builds the notice.
+func BuildUnavailableNotice(cfg config.Config) UnavailableNotice {
+	snapshots := []harness.Snapshot{}
+	func() {
+		defer func() { _ = recover() }()
+		snapshots = harness.GetSnapshots(harness.GetOptions{StaleWhileRevalidate: true})
+	}()
+	return NoticeFromSnapshots(snapshots, cfg)
+}
+
+// FormatUnavailable is the notice as lines of text. Surface is "cli" or
+// "mcp"; fallback is the brief that does the job without DiffStudy's model.
+func FormatUnavailable(n UnavailableNotice, surface, fallback, matched string) string {
+	lines := []string{n.Title}
+	if matched != "" {
+		lines = append(lines, matched)
+	}
+	if n.Reason != "" {
+		lines = append(lines, n.Reason)
+	}
+	if n.FoundLine != nil && *n.FoundLine != "" {
+		lines = append(lines, *n.FoundLine)
+	}
+	lines = append(lines, n.Fix)
+	if fallback != "" {
+		if surface == "mcp" {
+			lines = append(lines, "Build it yourself instead: "+fallback)
+		} else {
+			lines = append(lines, "Or let your AI app do it: "+fallback)
+		}
+	}
+	return strings.Join(lines, "\n")
+}

@@ -69,10 +69,11 @@ type Snapshot struct {
 	Status        string       `json:"status"`
 	Auth          SnapshotAuth `json:"auth"`
 	Compatibility string       `json:"compatibility"`
-	BlockedReason string       `json:"blockedReason,omitempty"`
+	// CheckedAt comes before the optional fields, matching the TypeScript key order.
+	CheckedAt     string `json:"checkedAt"`
+	BlockedReason string `json:"blockedReason,omitempty"`
 	// Message is one sentence for the user: what is wrong and the command that fixes it.
-	Message   string `json:"message,omitempty"`
-	CheckedAt string `json:"checkedAt"`
+	Message string `json:"message,omitempty"`
 }
 
 // VersionString is the version, or "" when unknown.

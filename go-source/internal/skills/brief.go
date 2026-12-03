@@ -4,11 +4,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"diffstudy-go/internal/config"
 	"diffstudy-go/internal/git"
 )
 
@@ -30,7 +33,8 @@ type BriefOptions struct {
 	// Include: Check only, audits to run even without a matching signal.
 	Include       []string
 	CommitSubject string
-	// MaxDiffLines: rendered diff lines to inline; 0 means the brief budget.
+	// MaxDiffLines: rendered diff lines to inline; 0 means the brief budget,
+	// NoLimit means every line.
 	MaxDiffLines int
 	// Delivery is cli (default) or mcp.
 	Delivery string
@@ -230,9 +234,15 @@ func destinationFor(o BriefOptions, filename string, m ArtifactMetadata) string 
 	return ReserveArtifactPath(target, m)
 }
 
+// NoLimit as MaxDiffLines inlines every diff line (`--max-diff-lines 0`).
+const NoLimit = -1
+
 func briefBudget(n int) int {
 	if n > 0 {
 		return n
+	}
+	if n < 0 {
+		return 0
 	}
 	return git.BudgetBrief
 }
@@ -467,11 +477,106 @@ func FormatBriefCommand(skill string, target git.DiffTarget, o BriefCommandOptio
 	if o.Theme != "" {
 		parts = append(parts, "--theme "+o.Theme)
 	}
-	if o.MaxDiffLines > 0 && o.MaxDiffLines != git.BudgetBrief {
+	if o.MaxDiffLines < 0 {
+		parts = append(parts, "--max-diff-lines 0")
+	} else if o.MaxDiffLines > 0 && o.MaxDiffLines != git.BudgetBrief {
 		parts = append(parts, fmt.Sprintf("--max-diff-lines %d", o.MaxDiffLines))
 	}
 	if o.Focus != "" {
 		parts = append(parts, "--focus "+git.ShellQuote(o.Focus))
 	}
 	return strings.Join(parts, " ")
+}
+
+// BriefDir is where the CLI writes briefs: ~/.diffstudy/briefs.
+func BriefDir() string {
+	return filepath.Join(config.DiffStudyHome(), "briefs")
+}
+
+// WriteBriefFile writes a brief to dir (BriefDir when empty) and pre-records
+// library metadata for the result the agent will save. A second brief for
+// the same subject gets `-2`, never the first one's file.
+func WriteBriefFile(b SkillBrief, dir string) (string, error) {
+	if dir == "" {
+		dir = BriefDir()
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	stem := time.Now().UTC().Format("2006-01-02") + "-" + b.SkillID + "-" + b.Label
+	if b.OutputPath != "" {
+		base := filepath.Base(b.OutputPath)
+		stem = strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	briefPath := filepath.Join(dir, stem+".brief.md")
+	for n := 2; ; n++ {
+		file, err := os.OpenFile(briefPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err == nil {
+			_, err = file.WriteString(b.Text)
+			closeErr := file.Close()
+			if err != nil {
+				return "", err
+			}
+			if closeErr != nil {
+				return "", closeErr
+			}
+			break
+		}
+		if !os.IsExist(err) || n > 999 {
+			return "", err
+		}
+		briefPath = filepath.Join(dir, fmt.Sprintf("%s-%d.brief.md", stem, n))
+	}
+	if b.OutputPath != "" {
+		WriteArtifactMetadata(b.OutputPath, ArtifactMetadata{
+			Skill:     b.SkillID,
+			Label:     b.Label,
+			Repo:      b.Repo,
+			Project:   b.Project,
+			Scope:     b.Scope,
+			Focus:     b.Focus,
+			Source:    "agent",
+			CreatedAt: ISOTime(time.Now()),
+		})
+	}
+	return briefPath, nil
+}
+
+func formatSize(bytes int) string {
+	if bytes >= 1024 {
+		return fmt.Sprintf("%d KB", int(math.Round(float64(bytes)/1024)))
+	}
+	return fmt.Sprintf("%d B", bytes)
+}
+
+// FormatBriefSummary is the short summary the CLI prints instead of the whole brief.
+func FormatBriefSummary(b SkillBrief, briefPath string, target git.DiffTarget, o BriefCommandOptions) string {
+	title := "DiffStudy brief: " + b.Title
+	if b.SkillID != CheckBriefID {
+		title += " (" + b.SkillID + ")"
+	}
+	subject := "Subject: " + b.Scope
+	if len(b.OmittedFiles) > 0 {
+		subject += fmt.Sprintf(" (%d file(s) left out to keep it short; listed in the brief)", len(b.OmittedFiles))
+	}
+	output := "Output: conversation in chat"
+	if b.OutputPath != "" {
+		output = "Save to: " + b.OutputPath
+	}
+	retry := o
+	if retry.Include == nil {
+		retry.Include = b.Include
+	}
+	if retry.Focus == "" {
+		retry.Focus = b.Focus
+	}
+	return strings.Join([]string{
+		title,
+		subject,
+		fmt.Sprintf("Brief: %s (%s)", briefPath, formatSize(len(b.Text))),
+		output,
+		"",
+		"Read the whole brief file before you start. Its Deliver section says how to hand back the result.",
+		"To print it here instead: " + FormatBriefCommand(b.SkillID, target, retry) + " --stdout",
+	}, "\n")
 }

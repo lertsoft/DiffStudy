@@ -525,3 +525,6 @@ func ReadArtifact(entry ArtifactEntry, dir string) (string, error) {
 	data, err := os.ReadFile(entry.Path)
 	return string(data), err
 }
+
+// FormatLocalDateTime is `YYYY-MM-DD HH:MM` in local time.
+func FormatLocalDateTime(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }

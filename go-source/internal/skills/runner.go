@@ -72,6 +72,9 @@ func budgetOf(n int) int {
 	if n > 0 {
 		return n
 	}
+	if n < 0 {
+		return 0
+	}
 	return git.BudgetModel
 }
 
@@ -309,6 +312,8 @@ type CheckOptions struct {
 	Cache        *ResultCache[SkillRunResult]
 	Refresh      bool
 	MaxDiffLines int
+	// OnSectionDone reports each part as it finishes (one call at a time).
+	OnSectionDone func(section CheckSection, done, total int)
 }
 
 // CheckResult is a combined check.
@@ -374,6 +379,8 @@ func RunCheck(client ChatCapable, diffs []git.ParsedDiff, o CheckOptions) CheckR
 
 	sections := make([]CheckSection, len(jobs))
 	var wg sync.WaitGroup
+	var progress sync.Mutex
+	done := 0
 	for i, job := range jobs {
 		wg.Add(1)
 		go func(i int, job checkJob) {
@@ -389,6 +396,12 @@ func RunCheck(client ChatCapable, diffs []git.ParsedDiff, o CheckOptions) CheckR
 				section.Verdict = ExtractVerdict(result.Content)
 			}
 			sections[i] = section
+			if o.OnSectionDone != nil {
+				progress.Lock()
+				done++
+				o.OnSectionDone(section, done, len(jobs))
+				progress.Unlock()
+			}
 		}(i, job)
 	}
 	wg.Wait()

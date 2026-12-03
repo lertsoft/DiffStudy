@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"diffstudy-go/internal/jsonx"
 )
 
 // TargetKind is which code a request is about.
@@ -465,4 +467,28 @@ func GetTargetDiffs(g *GitExtractor, t DiffTarget, surface Surface) ([]ParsedDif
 		diffs = []ParsedDiff{}
 	}
 	return diffs, nil
+}
+
+// TargetToArgs is the target as MCP tool arguments, in the TypeScript key
+// order: {} for local changes, {staged}, {commit[, compare]},
+// {base, head[, direct]} or {project}.
+func TargetToArgs(t DiffTarget) jsonx.Obj {
+	args := jsonx.Obj{}
+	switch t.Kind {
+	case TargetStaged:
+		args = args.Set("staged", true)
+	case TargetCommit:
+		args = args.Set("commit", t.Commit)
+		if t.Compare != "" {
+			args = args.Set("compare", t.Compare)
+		}
+	case TargetBranch:
+		args = args.Set("base", t.Base).Set("head", t.Head)
+		if t.Direct {
+			args = args.Set("direct", true)
+		}
+	case TargetProject:
+		args = args.Set("project", true)
+	}
+	return args
 }

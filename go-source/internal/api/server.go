@@ -65,6 +65,11 @@ func defaultHarnessSource(refresh bool) []harness.Snapshot {
 // StartAPIServer serves the web UI and REST API, on loopback unless
 // $DIFFSTUDY_HOST says otherwise.
 func StartAPIServer(port int, repoPath string) error {
+	return StartAPIServerWith(port, repoPath, nil)
+}
+
+// StartAPIServerWith is StartAPIServer with a callback for the URL it serves on.
+func StartAPIServerWith(port int, repoPath string, onReady func(url string)) error {
 	if port == 0 {
 		port = 3000
 	}
@@ -101,6 +106,9 @@ func StartAPIServer(port int, repoPath string) error {
 	}
 	fmt.Printf("\n🔍 DiffStudy Web UI running at http://%s:%d\n", display, current)
 	fmt.Printf("   API available at http://%s:%d/status\n\n", display, current)
+	if onReady != nil {
+		onReady(fmt.Sprintf("http://%s:%d", display, current))
+	}
 	return http.Serve(listener, handler)
 }
 

@@ -1,6 +1,7 @@
 package git
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -134,16 +135,25 @@ func (f *DiffFormatter) ToMarkdown(diffs []ParsedDiff) string {
 }
 
 func (f *DiffFormatter) ToJSON(diffs []ParsedDiff) string {
-	payload := map[string]any{
-		"summary": map[string]any{
-			"files":     len(diffs),
-			"additions": sumAdds(diffs),
-			"deletions": sumDels(diffs),
-		},
-		"files": diffs,
+	// Ordered and without HTML escaping, so the output matches JSON.stringify.
+	type summary struct {
+		Files     int `json:"files"`
+		Additions int `json:"additions"`
+		Deletions int `json:"deletions"`
 	}
-	b, _ := json.MarshalIndent(payload, "", "  ")
-	return string(b)
+	payload := struct {
+		Summary summary      `json:"summary"`
+		Files   []ParsedDiff `json:"files"`
+	}{summary{len(diffs), sumAdds(diffs), sumDels(diffs)}, diffs}
+	if payload.Files == nil {
+		payload.Files = []ParsedDiff{}
+	}
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	_ = encoder.Encode(payload)
+	return strings.TrimSuffix(out.String(), "\n")
 }
 
 func (f *DiffFormatter) ToSummary(diffs []ParsedDiff) string {
