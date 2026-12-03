@@ -94,6 +94,33 @@ describe('help and command names', () => {
         expect(stdout).not.toContain('Other:');
     });
 
+    test('help <command> shows that command\'s help, and help is listed under Setup', async () => {
+        const check = await runCLI(['help', 'check']);
+        expect(check.exitCode).toBe(0);
+        expect(check.stdout).toStartWith('Usage: diffstudy check [options]');
+
+        const install = await runCLI(['harness', 'help', 'install']);
+        expect(install.exitCode).toBe(0);
+        expect(install.stdout).toStartWith('Usage: diffstudy harness install [options]');
+
+        const root = await runCLI(['--help']);
+        expect(root.stdout).toMatch(/^Setup:\n(?:  .*\n)*  help \[command\] +display help for command$/m);
+    });
+
+    test('parse errors point at the command\'s help, and extra words are refused', async () => {
+        const option = await runCLI(['explain', '--stagd']);
+        expect(option.exitCode).toBe(1);
+        expect(option.stderr).toBe("error: unknown option '--stagd'\n(Did you mean --staged?)\nSee the options: diffstudy explain --help\n");
+
+        const extra = await runCLI(['history', 'extra']);
+        expect(extra.exitCode).toBe(1);
+        expect(extra.stdout).toBe('');
+        expect(extra.stderr).toBe("error: too many arguments for 'history'. Expected 0 arguments but got 1.\nSee the options: diffstudy history --help\n");
+
+        const question = await runCLI(['ask', 'is', 'this', 'safe?', '--print-prompt']);
+        expect(question.stderr).not.toContain('too many arguments');
+    });
+
     test('--version prints the version', async () => {
         const { stdout, exitCode } = await runCLI(['--version']);
         expect(exitCode).toBe(0);

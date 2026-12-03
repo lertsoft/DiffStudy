@@ -850,6 +850,20 @@ program
 
 registerHarnessCommand(program);
 
+// `diffstudy help [command]`. Commander drops its help command when the root
+// has an action, which ours does.
+program.helpCommand(true);
+
+/** Every parse error points at the command's help; subcommands reject words they do not take. */
+function strictCommands(command: Command, path: string): void {
+    command.showHelpAfterError(chalk.gray(`See the options: ${path} --help`));
+    for (const sub of command.commands) {
+        sub.allowExcessArguments(false);
+        strictCommands(sub, `${path} ${sub.name()}`);
+    }
+}
+strictCommands(program, 'diffstudy');
+
 program.configureOutput({
     outputError: (text, write) => write(chalk.red(text)),
 });

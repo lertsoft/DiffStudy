@@ -192,6 +192,12 @@ return the MCP brief. Resources: `diff://local`, `diff://staged`,
 The hint uses the surface's own words (CLI flags, MCP argument names, Web
 controls). Stack traces are never shown to users.
 
+CLI parse errors use commander's wording, then point at the command's help:
+`error: unknown option '--stagd'`, `(Did you mean --staged?)`,
+`See the options: diffstudy explain --help`. Commands refuse words they do not
+take (`too many arguments for 'history'`), and `diffstudy help <command>` shows
+a command's help.
+
 ## 7. Provenance
 
 Every result from DiffStudy's model carries one footer:
