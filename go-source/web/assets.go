@@ -2,6 +2,8 @@ package webassets
 
 import "embed"
 
-// Assets bundles the web UI files into the binary.
-//go:embed index.html app.js styles.css guide
+// Assets bundles the web UI files into the binary. scripts/sync-web.mjs keeps
+// this directory a copy of src/web.
+//
+//go:embed index.html app.js styles.css js guide
 var Assets embed.FS
