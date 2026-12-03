@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 // @ts-expect-error - plain ESM script without type declarations
 import { findDrift, syncAll, EXECUTABLES_FILE } from '../scripts/sync-web.mjs';
+import { catalogDrift, CATALOG_FILE } from '../scripts/sync-go-mcp';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 
@@ -17,6 +18,10 @@ function writeFile(root: string, rel: string, content: string, mode = 0o644) {
 describe('Go copies of src/web and skills/', () => {
     test('go-source matches the sources (run `node scripts/sync-web.mjs` to fix)', () => {
         expect(findDrift(ROOT)).toEqual([]);
+    });
+
+    test(`${CATALOG_FILE} matches the TypeScript tool definitions (run \`bun scripts/sync-go-mcp.ts\` to fix)`, () => {
+        expect(catalogDrift(ROOT)).toBe(false);
     });
 
     test('drift is reported and sync repairs it, keeping Go files', () => {

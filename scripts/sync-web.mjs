@@ -5,6 +5,7 @@
  *
  *   src/web/  -> go-source/web/                    (Go files there are kept)
  *   skills/   -> go-source/internal/skills/bundled/ (plus executables.txt)
+ *   harness/diffstudy/ -> go-source/internal/install/skill/ (the agent skill)
  *
  * `go:embed` cannot reach outside the Go module, so these are real copies.
  * `node scripts/sync-web.mjs --check` lists drift and exits 1 instead of
@@ -24,6 +25,7 @@ const SKIPPED_EXTENSIONS = new Set(['.pyc', '.pyo']);
 export const SYNC_TARGETS = [
     { name: 'web', from: 'src/web', to: 'go-source/web', keep: (rel) => rel.endsWith('.go') },
     { name: 'skills', from: 'skills', to: 'go-source/internal/skills/bundled', keep: () => false },
+    { name: 'harness-skill', from: 'harness/diffstudy', to: 'go-source/internal/install/skill', keep: () => false },
 ];
 
 /** Paths (relative to skills/) that must stay executable after unpacking. */

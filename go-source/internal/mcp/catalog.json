@@ -1,0 +1,1620 @@
+{
+  "instructions": "DiffStudy explains and checks code changes. Skills: `study` (Study guide), `diagram` (Visual diagram), `quiz` (Quiz me), `security-check` (Security check), and `state-check` (State & workflow check), plus `check`, a code review with the checks the diff needs that ends with a verdict. By default your own model does the work: call `get_skill_brief` (with `project: true` for a whole codebase instead of a diff), follow its Deliver section, and save HTML results with `save_artifact`. Call `explain_changes`, `run_skill`, `run_check`, or `ask_about_diff` only when the user asks DiffStudy itself to run them: they spend DiffStudy's configured model, and `diffstudy_status` says whether one is set up. Choose the code with at most one of `staged`, `commit` (+`compare`), or `base` (+`head`); none means local changes. `list_commits` finds SHAs, `suggest_skills` says which skills a diff calls for, and `list_artifacts` and `open_artifact` find saved results. Always pass `repo` as an absolute path. If you do not know which repository the user means, ask them instead of guessing.",
+  "modelToolNotice": "Runs DiffStudy's configured model (spends tokens or subscription). Use only when the user asks DiffStudy to run it; otherwise use get_skill_brief.",
+  "tools": [
+    {
+      "name": "diffstudy_status",
+      "title": "DiffStudy status",
+      "description": "Show how DiffStudy is set up: AI provider and model, whether it can run, coding-agent CLIs found on this machine, default repository, library folder, allowed repository roots, diff budgets, and version. Call it first when unsure whether DiffStudy can run its own model.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "providerSource": {
+            "type": "string"
+          },
+          "codingAgents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "usable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "status",
+                "usable"
+              ]
+            }
+          },
+          "transport": {
+            "type": "string"
+          },
+          "defaultRepo": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "isGitRepo": {
+                "type": "boolean"
+              },
+              "branch": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "isGitRepo"
+            ]
+          },
+          "artifactsDir": {
+            "type": "string"
+          },
+          "allowedRepoRoots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "budgets": {
+            "type": "object",
+            "properties": {
+              "brief": {
+                "type": "number"
+              },
+              "mcp": {
+                "type": "number"
+              },
+              "model": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "required": [
+          "version",
+          "provider",
+          "model",
+          "available",
+          "codingAgents",
+          "transport",
+          "artifactsDir",
+          "budgets"
+        ]
+      },
+      "annotations": {
+        "title": "DiffStudy status",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_diff",
+      "title": "Get a diff",
+      "description": "Get the changes for a target as Markdown, JSON, or a raw unified diff. Choose the code with at most one of `staged`, `commit` (+`compare`), or `base` (+`head`, `direct`); none means local changes, including untracked files. Large diffs are trimmed to a line budget (default 800); files left out are listed with their +/- counts and the git command that shows them. Use `stat: true` for just the file list, and `files` to read specific files.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "Staged changes (index vs HEAD) instead of local changes."
+          },
+          "commit": {
+            "type": "string",
+            "description": "One commit (`<sha>^..<sha>`), or the older side of a range with `compare`. `HEAD` is the last commit."
+          },
+          "compare": {
+            "type": "string",
+            "description": "Newer commit of a range; needs `commit`."
+          },
+          "base": {
+            "type": "string",
+            "description": "Base branch, like a pull request: `base...head` from the merge base."
+          },
+          "head": {
+            "type": "string",
+            "description": "Branch compared with `base`. Default: HEAD. Needs `base`."
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "With `base`: compare `base..head` directly instead of from the merge base."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "json",
+              "raw"
+            ],
+            "description": "Output format. Default: markdown."
+          },
+          "stat": {
+            "type": "boolean",
+            "description": "Only list changed files with +/- counts."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these files (repository-relative paths or folder prefixes)."
+          },
+          "maxDiffLines": {
+            "type": "number",
+            "description": "Rendered diff lines to include. 0 disables the budget. Default: 800."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "additions": {
+                  "type": "number"
+                },
+                "deletions": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "file",
+                "additions",
+                "deletions"
+              ]
+            }
+          },
+          "additions": {
+            "type": "number"
+          },
+          "deletions": {
+            "type": "number"
+          },
+          "omitted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "additions": {
+                  "type": "number"
+                },
+                "deletions": {
+                  "type": "number"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "budget, generated, binary, too-large or file-limit (the last two were not read)."
+                },
+                "untracked": {
+                  "type": "boolean",
+                  "description": "New and untracked: read the file itself; git diff shows nothing for it."
+                }
+              },
+              "required": [
+                "file",
+                "additions",
+                "deletions"
+              ]
+            }
+          },
+          "gitCommand": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "files",
+          "additions",
+          "deletions"
+        ]
+      },
+      "annotations": {
+        "title": "Get a diff",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_commits",
+      "title": "List recent commits",
+      "description": "List recent commits (newest first) with short SHAs, so you can pass one as `commit` to the other tools.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          },
+          "limit": {
+            "type": "number",
+            "description": "How many commits. Default: 10, at most 100."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string"
+          },
+          "commits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sha": {
+                  "type": "string"
+                },
+                "shortSha": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "author": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sha",
+                "shortSha",
+                "subject"
+              ]
+            }
+          }
+        },
+        "required": [
+          "commits"
+        ]
+      },
+      "annotations": {
+        "title": "List recent commits",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "suggest_skills",
+      "title": "Suggest skills for a diff",
+      "description": "Without calling any model, inspect a diff for signals (security-sensitive code, state and workflow logic, large changes) and say which DiffStudy skills would help, with evidence. Each suggestion includes the exact `get_skill_brief` arguments. Choose the code with at most one of `staged`, `commit` (+`compare`), or `base` (+`head`, `direct`); none means local changes, including untracked files.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "Staged changes (index vs HEAD) instead of local changes."
+          },
+          "commit": {
+            "type": "string",
+            "description": "One commit (`<sha>^..<sha>`), or the older side of a range with `compare`. `HEAD` is the last commit."
+          },
+          "compare": {
+            "type": "string",
+            "description": "Newer commit of a range; needs `commit`."
+          },
+          "base": {
+            "type": "string",
+            "description": "Base branch, like a pull request: `base...head` from the merge base."
+          },
+          "head": {
+            "type": "string",
+            "description": "Branch compared with `base`. Default: HEAD. Needs `base`."
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "With `base`: compare `base..head` directly instead of from the merge base."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "skill": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "briefArgs": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "skill",
+                "id",
+                "label",
+                "reason",
+                "evidence",
+                "briefArgs"
+              ]
+            }
+          },
+          "checkArgs": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "scope",
+          "suggestions"
+        ]
+      },
+      "annotations": {
+        "title": "Suggest skills for a diff",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_skill",
+      "title": "Get skill instructions",
+      "description": "Without `skill`, list DiffStudy's skills: `study` (Study guide), `diagram` (Visual diagram), `quiz` (Quiz me), `security-check` (Security check), `state-check` (State & workflow check). With `skill`, return its SKILL.md instructions, or one reference file with `reference`. To run a skill on code, prefer get_skill_brief, which bundles the instructions with the diff.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "string",
+            "description": "Skill name (study, diagram, quiz, security-check, state-check), id, or label."
+          },
+          "reference": {
+            "type": "string",
+            "description": "A file in the skill's references/ folder, e.g. `craft.md`."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "goal": {
+                  "type": "string"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "cost": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "label",
+                "summary"
+              ]
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dir": {
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "title": "Get skill instructions",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_skill_brief",
+      "title": "Get a skill brief (your model does the work)",
+      "description": "Get everything you need to run a DiffStudy skill with your own model, without DiffStudy calling one: the instructions, the diff (trimmed to a budget) or a whole-project subject, and how to save and show the result. `skill` is `study` (Study guide), `diagram` (Visual diagram), `quiz` (Quiz me), `security-check` (Security check), `state-check` (State & workflow check), or `check` for the pre-merge check. Choose the code with at most one of `staged`, `commit` (+`compare`), or `base` (+`head`, `direct`); none means local changes, including untracked files. Follow the brief's Deliver section; it ends with `save_artifact` for HTML results.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "string",
+            "description": "study, diagram, quiz, security-check, state-check, or check."
+          },
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "Staged changes (index vs HEAD) instead of local changes."
+          },
+          "commit": {
+            "type": "string",
+            "description": "One commit (`<sha>^..<sha>`), or the older side of a range with `compare`. `HEAD` is the last commit."
+          },
+          "compare": {
+            "type": "string",
+            "description": "Newer commit of a range; needs `commit`."
+          },
+          "base": {
+            "type": "string",
+            "description": "Base branch, like a pull request: `base...head` from the merge base."
+          },
+          "head": {
+            "type": "string",
+            "description": "Branch compared with `base`. Default: HEAD. Needs `base`."
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "With `base`: compare `base..head` directly instead of from the merge base."
+          },
+          "project": {
+            "type": "boolean",
+            "description": "The whole project as it is today instead of a diff. Combine with `focus` to pick a module or question."
+          },
+          "focus": {
+            "type": "string",
+            "description": "The user's question, or the area to center the result on."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "html",
+              "markdown",
+              "notion"
+            ],
+            "description": "Output format for study and diagram. Default: html."
+          },
+          "theme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "description": "Theme for diagram. Default: light."
+          },
+          "maxDiffLines": {
+            "type": "number",
+            "description": "Rendered diff lines to inline. 0 disables the budget. Default: 800."
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "security-check",
+                "state-check"
+              ]
+            },
+            "description": "check only: audits to include even when the diff shows no sign of needing them."
+          }
+        },
+        "required": [
+          "skill"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": "string"
+          },
+          "omittedFiles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "additions": {
+                  "type": "number"
+                },
+                "deletions": {
+                  "type": "number"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "budget, generated, binary, too-large or file-limit (the last two were not read)."
+                },
+                "untracked": {
+                  "type": "boolean",
+                  "description": "New and untracked: read the file itself; git diff shows nothing for it."
+                }
+              },
+              "required": [
+                "file",
+                "additions",
+                "deletions"
+              ]
+            }
+          },
+          "repo": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "focus": {
+            "type": "string"
+          },
+          "saveArgs": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "skill",
+          "title",
+          "label",
+          "scope",
+          "format",
+          "repo",
+          "project"
+        ]
+      },
+      "annotations": {
+        "title": "Get a skill brief (your model does the work)",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "save_artifact",
+      "title": "Save a result to the library",
+      "description": "Save a result you built (a complete HTML document or a Markdown report) to the DiffStudy library. Never overwrites: a taken name gets -2, -3. Pass the `label`, `repo`, `scope`, and `focus` from the brief so the library can filter it. Returns the path and an `artifact://` link.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "string",
+            "description": "Skill that produced it (study, diagram, quiz, security-check, state-check) or check."
+          },
+          "content": {
+            "type": "string",
+            "description": "The complete HTML document or Markdown report."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "html",
+              "markdown"
+            ],
+            "description": "Default: html when `content` contains an HTML document, otherwise markdown."
+          },
+          "label": {
+            "type": "string",
+            "description": "Short subject for the file name, e.g. the brief's `label`."
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository the result is about (absolute path)."
+          },
+          "scope": {
+            "type": "string",
+            "description": "What it covers, e.g. \"Commit abc1234\"."
+          },
+          "focus": {
+            "type": "string",
+            "description": "The question or area it centers on."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Also open it in the user's browser (local stdio server only). Default: false."
+          }
+        },
+        "required": [
+          "skill",
+          "content"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "skill": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "modifiedAt": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "focus": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "opened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "uri",
+          "format",
+          "opened"
+        ]
+      },
+      "annotations": {
+        "title": "Save a result to the library",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_artifacts",
+      "title": "List saved results",
+      "description": "List results saved in the DiffStudy library (study guides, diagrams, checks), newest first, across every project.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number",
+            "description": "How many. 0 means all. Default: 20."
+          },
+          "skill": {
+            "type": "string",
+            "description": "Only one kind: study, diagram, quiz, security-check, state-check, or check."
+          },
+          "project": {
+            "type": "string",
+            "description": "Only results for this project (folder name)."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string"
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "uri": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "skill": {
+                  "type": "string"
+                },
+                "format": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "number"
+                },
+                "modifiedAt": {
+                  "type": "string"
+                },
+                "project": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string"
+                },
+                "focus": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "path",
+                "uri",
+                "format"
+              ]
+            }
+          }
+        },
+        "required": [
+          "dir",
+          "artifacts"
+        ]
+      },
+      "annotations": {
+        "title": "List saved results",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "open_artifact",
+      "title": "Open or read a saved result",
+      "description": "Find a saved result by `latest`, file name, `artifact://` link, or path (not a list position; those move as results arrive). Returns an `artifact://` link; `read: true` also returns its content, and `open: true` opens it in the user's browser (local stdio server only).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "`latest`, a file name or `artifact://` link from list_artifacts, or (over stdio) a path. Default: latest."
+          },
+          "read": {
+            "type": "boolean",
+            "description": "Return the content too."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Open it in the browser."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "skill": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "modifiedAt": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "focus": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "opened": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "uri",
+          "format",
+          "opened"
+        ]
+      },
+      "annotations": {
+        "title": "Open or read a saved result",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "explain_changes",
+      "title": "Explain changes (DiffStudy's model)",
+      "description": "Runs DiffStudy's configured model (spends tokens or subscription). Use only when the user asks DiffStudy to run it; otherwise use get_skill_brief. Explain what changed and why in plain language, then offer deeper follow-ups (study guide, diagram, quiz). Choose the code with at most one of `staged`, `commit` (+`compare`), or `base` (+`head`, `direct`); none means local changes, including untracked files.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "Staged changes (index vs HEAD) instead of local changes."
+          },
+          "commit": {
+            "type": "string",
+            "description": "One commit (`<sha>^..<sha>`), or the older side of a range with `compare`. `HEAD` is the last commit."
+          },
+          "compare": {
+            "type": "string",
+            "description": "Newer commit of a range; needs `commit`."
+          },
+          "base": {
+            "type": "string",
+            "description": "Base branch, like a pull request: `base...head` from the merge base."
+          },
+          "head": {
+            "type": "string",
+            "description": "Branch compared with `base`. Default: HEAD. Needs `base`."
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "With `base`: compare `base..head` directly instead of from the merge base."
+          },
+          "focus": {
+            "type": "string",
+            "description": "A question or area to focus the explanation on."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "followUps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "skill": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "args": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "skill",
+                "label",
+                "args"
+              ]
+            }
+          },
+          "provenance": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number"
+              },
+              "cached": {
+                "type": "boolean"
+              },
+              "usage": {
+                "type": "object",
+                "properties": {
+                  "inputTokens": {
+                    "type": "number"
+                  },
+                  "outputTokens": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "model",
+              "cached"
+            ]
+          }
+        },
+        "required": [
+          "scope",
+          "provenance"
+        ]
+      },
+      "annotations": {
+        "title": "Explain changes (DiffStudy's model)",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "run_skill",
+      "title": "Run a skill (DiffStudy's model)",
+      "description": "Runs DiffStudy's configured model (spends tokens or subscription). Use only when the user asks DiffStudy to run it; otherwise use get_skill_brief. Run one skill on a diff: `study` (Study guide), `diagram` (Visual diagram), `quiz` (Quiz me), `security-check` (Security check), `state-check` (State & workflow check). HTML results are saved to the library and returned as a path and `artifact://` link; `quiz` returns the first question (continue with ask_about_diff, `skill: \"quiz\"` and `history`). For checks before merging, use run_check. Choose the code with at most one of `staged`, `commit` (+`compare`), or `base` (+`head`, `direct`); none means local changes, including untracked files.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "string",
+            "description": "study, diagram, quiz, security-check, state-check (ids and labels work too)."
+          },
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "Staged changes (index vs HEAD) instead of local changes."
+          },
+          "commit": {
+            "type": "string",
+            "description": "One commit (`<sha>^..<sha>`), or the older side of a range with `compare`. `HEAD` is the last commit."
+          },
+          "compare": {
+            "type": "string",
+            "description": "Newer commit of a range; needs `commit`."
+          },
+          "base": {
+            "type": "string",
+            "description": "Base branch, like a pull request: `base...head` from the merge base."
+          },
+          "head": {
+            "type": "string",
+            "description": "Branch compared with `base`. Default: HEAD. Needs `base`."
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "With `base`: compare `base..head` directly instead of from the merge base."
+          },
+          "focus": {
+            "type": "string",
+            "description": "A question or area to center the result on."
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "html",
+              "markdown",
+              "notion"
+            ],
+            "description": "Output format for study and diagram. Default: html."
+          },
+          "theme": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ],
+            "description": "Theme for diagram. Default: light."
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Ignore a cached result and run again."
+          }
+        },
+        "required": [
+          "skill"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number"
+              },
+              "cached": {
+                "type": "boolean"
+              },
+              "usage": {
+                "type": "object",
+                "properties": {
+                  "inputTokens": {
+                    "type": "number"
+                  },
+                  "outputTokens": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "model",
+              "cached"
+            ]
+          }
+        },
+        "required": [
+          "skill",
+          "id",
+          "label",
+          "scope",
+          "format",
+          "provenance"
+        ]
+      },
+      "annotations": {
+        "title": "Run a skill (DiffStudy's model)",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "run_check",
+      "title": "Pre-merge check (DiffStudy's model)",
+      "description": "Runs DiffStudy's configured model (spends tokens or subscription). Use only when the user asks DiffStudy to run it; otherwise use get_skill_brief. Run a code review plus the security and state & workflow checks the diff calls for, in parallel, and start with one verdict over all of them (the most severe wins; never \"Ready to merge\" when a part failed or gave none). Choose the code with at most one of `staged`, `commit` (+`compare`), or `base` (+`head`, `direct`); none means local changes, including untracked files.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "Staged changes (index vs HEAD) instead of local changes."
+          },
+          "commit": {
+            "type": "string",
+            "description": "One commit (`<sha>^..<sha>`), or the older side of a range with `compare`. `HEAD` is the last commit."
+          },
+          "compare": {
+            "type": "string",
+            "description": "Newer commit of a range; needs `commit`."
+          },
+          "base": {
+            "type": "string",
+            "description": "Base branch, like a pull request: `base...head` from the merge base."
+          },
+          "head": {
+            "type": "string",
+            "description": "Branch compared with `base`. Default: HEAD. Needs `base`."
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "With `base`: compare `base..head` directly instead of from the merge base."
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "security-check",
+                "state-check"
+              ]
+            },
+            "description": "Checks to run even when the diff shows no sign of needing them."
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Ignore cached results and run again."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "verdictLevel": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "small-fixes",
+              "needs-changes",
+              "incomplete"
+            ],
+            "description": "The most severe part wins; incomplete when a part failed or gave no verdict."
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "cached": {
+                  "type": "boolean"
+                },
+                "error": {
+                  "type": "boolean"
+                },
+                "verdict": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "cached"
+              ]
+            }
+          },
+          "incomplete": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Parts that failed or gave no verdict."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "reason"
+              ]
+            }
+          },
+          "provenance": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number"
+              },
+              "cached": {
+                "type": "boolean"
+              },
+              "usage": {
+                "type": "object",
+                "properties": {
+                  "inputTokens": {
+                    "type": "number"
+                  },
+                  "outputTokens": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "model",
+              "cached"
+            ]
+          }
+        },
+        "required": [
+          "scope",
+          "sections",
+          "skipped",
+          "provenance"
+        ]
+      },
+      "annotations": {
+        "title": "Pre-merge check (DiffStudy's model)",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "ask_about_diff",
+      "title": "Ask about a diff (DiffStudy's model)",
+      "description": "Runs DiffStudy's configured model (spends tokens or subscription). Use only when the user asks DiffStudy to run it; otherwise use get_skill_brief. Answer a question about a diff. Questions that call for a skill (\"Is this safe?\", \"Can this race?\", \"Quiz me\", \"Walk me through it\", \"Is this branch safe to merge?\") are answered with that skill or the check; the result says which. Pass `skill: \"quiz\"` with `history` to continue a quiz. Choose the code with at most one of `staged`, `commit` (+`compare`), or `base` (+`head`, `direct`); none means local changes, including untracked files.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "The question, or the learner's answer when continuing a quiz."
+          },
+          "repo": {
+            "type": "string",
+            "description": "Absolute path of the git repository (`~` is expanded). Defaults to the server's repository. If you do not know the path, ask the user."
+          },
+          "staged": {
+            "type": "boolean",
+            "description": "Staged changes (index vs HEAD) instead of local changes."
+          },
+          "commit": {
+            "type": "string",
+            "description": "One commit (`<sha>^..<sha>`), or the older side of a range with `compare`. `HEAD` is the last commit."
+          },
+          "compare": {
+            "type": "string",
+            "description": "Newer commit of a range; needs `commit`."
+          },
+          "base": {
+            "type": "string",
+            "description": "Base branch, like a pull request: `base...head` from the merge base."
+          },
+          "head": {
+            "type": "string",
+            "description": "Branch compared with `base`. Default: HEAD. Needs `base`."
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "With `base`: compare `base..head` directly instead of from the merge base."
+          },
+          "route": {
+            "type": "boolean",
+            "description": "Set to false to answer plainly instead of with a matching skill. Default: true."
+          },
+          "skill": {
+            "type": "string",
+            "description": "Answer with this skill (study, diagram, quiz, security-check, state-check) or check, e.g. \"quiz\" to continue a quiz."
+          },
+          "history": {
+            "type": "array",
+            "description": "Earlier turns of this conversation, oldest first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "role",
+                "content"
+              ]
+            }
+          }
+        },
+        "required": [
+          "question"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "answeredWith": {
+            "type": "string"
+          },
+          "skill": {
+            "type": "string"
+          },
+          "matched": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "verdictLevel": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "small-fixes",
+              "needs-changes",
+              "incomplete"
+            ],
+            "description": "The most severe part wins; incomplete when a part failed or gave no verdict."
+          },
+          "path": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              },
+              "durationMs": {
+                "type": "number"
+              },
+              "cached": {
+                "type": "boolean"
+              },
+              "usage": {
+                "type": "object",
+                "properties": {
+                  "inputTokens": {
+                    "type": "number"
+                  },
+                  "outputTokens": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "required": [
+              "provider",
+              "model",
+              "cached"
+            ]
+          }
+        },
+        "required": [
+          "scope",
+          "answeredWith",
+          "provenance"
+        ]
+      },
+      "annotations": {
+        "title": "Ask about a diff (DiffStudy's model)",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    }
+  ],
+  "promptTargetArguments": [
+    {
+      "name": "repo",
+      "description": "Absolute path of the git repository",
+      "required": false
+    },
+    {
+      "name": "staged",
+      "description": "Set to \"true\" for staged changes",
+      "required": false
+    },
+    {
+      "name": "commit",
+      "description": "One commit, or the older side of a range with compare",
+      "required": false
+    },
+    {
+      "name": "compare",
+      "description": "Newer commit of a range (needs commit)",
+      "required": false
+    },
+    {
+      "name": "base",
+      "description": "Base branch (base...head, like a pull request)",
+      "required": false
+    },
+    {
+      "name": "head",
+      "description": "Branch compared with base (default HEAD)",
+      "required": false
+    },
+    {
+      "name": "direct",
+      "description": "Set to \"true\" to compare base..head directly",
+      "required": false
+    }
+  ],
+  "promptProjectArgument": {
+    "name": "project",
+    "description": "Set to \"true\" for the whole project instead of a diff",
+    "required": false
+  }
+}

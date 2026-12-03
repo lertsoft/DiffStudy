@@ -26,8 +26,8 @@
     "serve:api": "bun run src/api/server.ts",
     "serve:web": "bun run src/cli/index.tsx serve --api",
     "demos:record": "node scripts/demos/record-web.mjs",
-    "sync:go": "node scripts/sync-web.mjs",
-    "sync:go:check": "node scripts/sync-web.mjs --check"
+    "sync:go": "node scripts/sync-web.mjs && bun scripts/sync-go-mcp.ts",
+    "sync:go:check": "node scripts/sync-web.mjs --check && bun scripts/sync-go-mcp.ts --check"
   },
   "dependencies": {
     "ink": "^5.0.1",
