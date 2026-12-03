@@ -16,7 +16,8 @@ by hand: reviewing a teammate's pull request, catching up on a branch after
 time away, reading changes an AI coding agent made before committing them, or
 learning an unfamiliar project among the many repositories they have cloned.
 They work at a desk with a terminal, an editor, and usually an AI coding agent
-(Claude Code, Codex, Cursor, Gemini CLI) open at the same time. _(inferred)_
+(Claude Code, Codex, Cursor, Antigravity, Pi, Gemini CLI) open at the same
+time. _(inferred)_
 
 ## Product Purpose
 
@@ -41,6 +42,10 @@ _(inferred from README and harness design)_
 - Four surfaces over one engine: the CLI and terminal dashboard, the local Web
   UI (`diffstudy web`, loopback only), the MCP server, and an Agent Skill
   installed into coding agents. See `docs/specs/surface-cohesion.md`.
+- Two builds ship the same four surfaces: the TypeScript build (Bun) and the
+  Go port in `go-source/`. The Go build serves a synced copy of the Web UI,
+  skills and MCP catalog, and drift tests keep the copies identical
+  (`go-source/README.md`).
 - The Web UI is a companion opened next to the editor on `localhost`, often on
   a large monitor, sometimes in a narrow side pane. _(inferred)_
 - Developers jump between many local repositories; DiffStudy is pointed at one
@@ -78,7 +83,9 @@ _(inferred from README and harness design)_
 - Demo fixture: `src/web/guide/demo-fixture.json` (synthetic sample PR).
 - Sample outputs: `src/web/guide/samples/study-guide-sample.html`,
   `src/web/guide/samples/anatomy-sample.html`.
-- Recorded demos: `src/web/guide/demos/*.webm`; illustrations:
+- Recorded demos: `src/web/guide/demos/*.webm`, re-recorded with
+  `npm run demos:record` against a throwaway repository and home folder (the
+  terminal clip shows captured CLI output); illustrations:
   `src/web/guide/visuals/*.svg`; `DiffStudy_Demo.gif`.
 - No user counts, testimonials, or benchmarks exist; do not invent them.
 
