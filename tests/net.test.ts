@@ -1,5 +1,6 @@
 import { describe, test, expect, afterEach } from 'bun:test';
 import {
+    assertHarnessNotExposed,
     DEFAULT_BIND_HOST,
     isLoopbackHostname,
     isOriginAllowed,
@@ -93,25 +94,53 @@ describe('parseAllowedOrigins', () => {
     });
 });
 
+describe('assertHarnessNotExposed', () => {
+    const subscription = () => ({ provider: 'claude-code' as const, useCLI: true });
+    const apiKey = () => ({ provider: 'anthropic' as const, useCLI: false });
+
+    test('allows subscription harnesses on loopback', () => {
+        expect(() => assertHarnessNotExposed('127.0.0.1', subscription)).not.toThrow();
+        expect(() => assertHarnessNotExposed('localhost', subscription)).not.toThrow();
+    });
+
+    test('refuses to serve a subscription harness on the network', () => {
+        expect(() => assertHarnessNotExposed('0.0.0.0', subscription)).toThrow('Refusing to bind 0.0.0.0');
+        expect(() => assertHarnessNotExposed('192.168.1.20', subscription)).toThrow("'claude-code'");
+    });
+
+    test('leaves API-key providers free to bind wider', () => {
+        expect(() => assertHarnessNotExposed('0.0.0.0', apiKey)).not.toThrow();
+    });
+
+    test('does not load config for loopback binds', () => {
+        let loaded = false;
+        assertHarnessNotExposed('127.0.0.1', () => {
+            loaded = true;
+            return subscription();
+        });
+        expect(loaded).toBe(false);
+    });
+});
+
 describe('resolveBindHost', () => {
-    const original = process.env.DIFFLEARN_HOST;
+    const original = process.env.DIFFSTUDY_HOST;
 
     afterEach(() => {
         if (original === undefined) {
-            delete process.env.DIFFLEARN_HOST;
+            delete process.env.DIFFSTUDY_HOST;
         } else {
-            process.env.DIFFLEARN_HOST = original;
+            process.env.DIFFSTUDY_HOST = original;
         }
     });
 
     test('defaults to loopback so servers are not network-visible', () => {
-        delete process.env.DIFFLEARN_HOST;
+        delete process.env.DIFFSTUDY_HOST;
         expect(resolveBindHost()).toBe(DEFAULT_BIND_HOST);
         expect(DEFAULT_BIND_HOST).toBe('127.0.0.1');
     });
 
-    test('honors DIFFLEARN_HOST, and an explicit argument over it', () => {
-        process.env.DIFFLEARN_HOST = '0.0.0.0';
+    test('honors DIFFSTUDY_HOST, and an explicit argument over it', () => {
+        process.env.DIFFSTUDY_HOST = '0.0.0.0';
         expect(resolveBindHost()).toBe('0.0.0.0');
         expect(resolveBindHost('127.0.0.1')).toBe('127.0.0.1');
     });

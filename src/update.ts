@@ -1,12 +1,12 @@
 /**
- * Update checking module for DiffLearn
+ * Update checking module for DiffStudy
  * Checks GitHub releases for new versions and provides update instructions
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 
-const GITHUB_REPO = 'lertsoft/DiffLearn';
+const GITHUB_REPO = 'lertsoft/DiffStudy';
 const GITHUB_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 
 export interface UpdateInfo {
@@ -56,7 +56,7 @@ export async function getLatestRelease(): Promise<{
         const response = await fetch(GITHUB_API_URL, {
             headers: {
                 'Accept': 'application/vnd.github.v3+json',
-                'User-Agent': 'DiffLearn-Update-Checker',
+                'User-Agent': 'DiffStudy-Update-Checker',
             },
         });
 

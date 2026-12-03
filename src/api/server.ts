@@ -1,42 +1,257 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { cors } from 'hono/cors';
-import { GitExtractor, DiffFormatter, getGitExtractor, resolveAllowedRepoDir, type BranchDiffMode } from '../git';
-import { loadConfig, isLLMAvailable } from '../config';
-import { LLMClient, SYSTEM_PROMPT, createExplainPrompt, createReviewPrompt, createQuestionPrompt, createSummaryPrompt } from '../llm';
+import {
+    DiffFormatter,
+    DiffStudyError,
+    describeTarget,
+    emptyDiffError,
+    formatCliCommand,
+    getGitExtractor,
+    getTargetDiffs,
+    parseTarget,
+    resolveAllowedRepoDir,
+    resolveTargetRefs,
+    toUserError,
+    type DiffTarget,
+    type GitExtractor,
+    type ParsedDiff,
+} from '../git';
+import { loadConfig, isLLMAvailable, type Config } from '../config';
+import {
+    LLMClient,
+    type ChatMessage,
+    createExplainPrompt,
+    createReviewPrompt,
+    createQuestionPrompt,
+    createSummaryPrompt,
+    type AnatomyTheme,
+} from '../llm';
+import { noticeFromSnapshots, serializeNotice } from '../llm/unavailable';
+import { formatProvenance, provenanceFrom } from '../llm/provenance';
+import {
+    listSkills,
+    loadSkill,
+    loadSkillReference,
+    getSkillEntry,
+    resolveSkill,
+    requireSkill,
+    describeSkillEntry,
+    getFollowUpSkills,
+    routeQuestion,
+    suggestSkills,
+    getSkillsBackgroundMode,
+    hashDiffs,
+    SkillResultCache,
+    buildArtifactLabel,
+    saveSkillArtifact,
+    isLibraryFile,
+    listArtifacts,
+    readArtifactMetadata,
+    getDefaultArtifactDir,
+    type ArtifactEntry,
+    type QuestionRoute,
+    type SkillEntry,
+} from '../skills';
+import {
+    CHECK_VERDICT_INSTRUCTION,
+    defaultSkillCache,
+    extractVerdict,
+    formatCheckResult,
+    listCachedResults,
+    planCheck,
+    runCheck,
+    runPromptOnDiffs,
+    runSkillOnDiffs,
+    type ChatCapable,
+    type CheckResult,
+    type SkillRunResult,
+} from '../skills/runner';
+import { buildSkillBrief, CHECK_BRIEF_ID, formatBriefCommand } from '../harness/brief';
 import { VERSION } from '../version';
-import { defaultAllowedOrigins, isOriginAllowed, parsePort, resolveBindHost } from '../net';
-import { join, dirname, resolve } from 'path';
+import { getHarnessSnapshots, type HarnessSnapshot } from '../harness/registry';
+import { assertHarnessNotExposed, defaultAllowedOrigins, isOriginAllowed, parsePort, resolveBindHost } from '../net';
+import { join, dirname, resolve, extname, sep, basename } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync } from 'fs';
+import { createHash } from 'crypto';
+import { existsSync, realpathSync, statSync } from 'fs';
 
 const formatter = new DiffFormatter();
 
-// Resolve a repo-specific extractor from a `repo` query param (GET) so a single
-// server can serve diffs from many local repos seamlessly.
-function gitFromQuery(c: Context): GitExtractor {
-    return getGitExtractor(resolveAllowedRepoDir(c.req.query('repo')));
+type Body = Record<string, unknown>;
+
+/** A failure with an HTTP status, shown to the user as is. */
+class HttpError extends Error {
+    constructor(readonly status: ContentfulStatusCode, message: string, readonly hint?: string, readonly code?: string) {
+        super(message);
+    }
 }
 
-function gitFromBody(repo?: string): GitExtractor {
-    return getGitExtractor(resolveAllowedRepoDir(repo));
+interface TargetContext {
+    git: GitExtractor;
+    repoDir: string;
+    /** Set when the caller chose the repository, so printed commands carry `-C`. */
+    repoArg?: string;
+    target: DiffTarget;
 }
 
-interface DiffRequestBody {
-    staged?: boolean;
-    commit?: string;
-    branchBase?: string;
-    branchTarget?: string;
-    branchMode?: BranchDiffMode;
-    repo?: string;
+function str(value: unknown): string | undefined {
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    return trimmed || undefined;
 }
 
-interface BranchComparisonMetadata {
-    baseResolved: string;
-    targetResolved: string;
-    mode: BranchDiffMode;
-    localizedBranches: string[];
-    messages: string[];
+function resolveTargetContext(input: Body): TargetContext {
+    const repoParam = str(input.repo);
+    const repoDir = resolveAllowedRepoDir(repoParam);
+    const target = parseTarget(input, 'web');
+    return { git: getGitExtractor(repoDir), repoDir, repoArg: repoParam ? repoDir : undefined, target };
+}
+
+async function readBody(c: Context): Promise<Body> {
+    const body = await c.req.json().catch(() => ({}));
+    return body && typeof body === 'object' && !Array.isArray(body) ? body as Body : {};
+}
+
+function firstLine(message: string): string {
+    return message.split('\n').map((line) => line.trim()).find(Boolean) ?? 'Unknown error';
+}
+
+function failure(c: Context, error: unknown, context: { target?: DiffTarget; repo?: string } = {}) {
+    if (error instanceof HttpError) {
+        return c.json({ success: false, error: error.message, ...(error.hint ? { hint: error.hint } : {}), ...(error.code ? { code: error.code } : {}) }, error.status);
+    }
+
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith('Repository path is not allowed')) {
+        return c.json({ success: false, error: firstLine(message), code: 'repo-not-allowed' }, 403);
+    }
+    if (message.startsWith('Unknown skill')) {
+        return c.json({ success: false, error: firstLine(message), code: 'unknown-skill' }, 400);
+    }
+
+    const userError = toUserError(error, { ...context, surface: 'web' });
+    if (userError instanceof DiffStudyError) {
+        const status = userError.code === 'ref-not-found' ? 404 : 400;
+        return c.json({ success: false, error: userError.message, ...(userError.hint ? { hint: userError.hint } : {}), code: userError.code }, status);
+    }
+    return c.json({ success: false, error: firstLine(userError.message) }, 500);
+}
+
+function sanitizeHistory(raw: unknown): ChatMessage[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+        .filter((entry): entry is { role: 'user' | 'assistant'; content: string } =>
+            typeof entry === 'object'
+            && entry !== null
+            && ((entry as { role?: unknown }).role === 'user' || (entry as { role?: unknown }).role === 'assistant')
+            && typeof (entry as { content?: unknown }).content === 'string',
+        )
+        .slice(-40)
+        .map((entry) => ({ role: entry.role, content: entry.content }));
+}
+
+function parseFormat(value: unknown): 'html' | 'markdown' | undefined {
+    return value === 'html' || value === 'markdown' ? value : undefined;
+}
+
+/** Check's forced audits from ids, commands or labels; anything else is ignored. */
+function parseInclude(value: unknown): string[] {
+    return Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === 'string').map((item) => resolveSkill(item)?.id ?? item)
+        : [];
+}
+
+function parseTheme(value: unknown): AnatomyTheme | undefined {
+    return value === 'light' || value === 'dark' ? value : undefined;
+}
+
+function diffStats(diffs: ParsedDiff[]) {
+    return {
+        files: diffs.length,
+        additions: diffs.reduce((sum, diff) => sum + diff.additions, 0),
+        deletions: diffs.reduce((sum, diff) => sum + diff.deletions, 0),
+    };
+}
+
+async function commitSubjectFor(context: TargetContext): Promise<string | undefined> {
+    if (context.target.kind !== 'commit' || context.target.compare) return undefined;
+    return await context.git.getCommitSubject(context.target.commit) ?? undefined;
+}
+
+function followUpOf(entry: SkillEntry) {
+    return { id: entry.id, label: entry.label, icon: entry.icon, name: entry.name, summary: entry.summary };
+}
+
+function artifactUrl(name: string): string {
+    return `/artifacts/${encodeURIComponent(name)}`;
+}
+
+function serializeArtifact(entry: ArtifactEntry) {
+    return { ...entry, modifiedAt: entry.modifiedAt.toISOString(), url: artifactUrl(entry.name) };
+}
+
+function artifactInfo(path: string, skillId: string) {
+    const name = basename(path);
+    return { name, path, url: artifactUrl(name), label: skillId === CHECK_BRIEF_ID ? 'Check' : getSkillEntry(skillId)?.label ?? 'Saved result' };
+}
+
+const ARTIFACT_EXTENSIONS = new Set(['.html', '.md']);
+
+/** A library file by name (or `latest`); nothing outside the library directory. */
+function resolveLibraryFile(rawName: string): string {
+    const name = rawName.trim();
+    if (name === 'latest') {
+        const latest = listArtifacts({ limit: 1 })[0];
+        if (!latest) throw new HttpError(404, 'The library is empty.', 'Run a study guide or diagram and it is saved here automatically.', 'artifact-not-found');
+        if (!isLibraryFile(latest.path, getDefaultArtifactDir())) {
+            throw new HttpError(403, 'Forbidden', undefined, 'artifact-outside-library');
+        }
+        return latest.path;
+    }
+    if (!name || name.includes('/') || name.includes('\\') || name.includes('\0') || name.startsWith('.')
+        || !ARTIFACT_EXTENSIONS.has(extname(name).toLowerCase())) {
+        throw new HttpError(400, 'Invalid saved result name.', 'Use a name from GET /artifacts.', 'invalid-artifact-name');
+    }
+
+    const dir = resolve(getDefaultArtifactDir());
+    const filePath = resolve(dir, name);
+    if (dirname(filePath) !== dir || !existsSync(filePath) || !statSync(filePath).isFile()) {
+        throw new HttpError(404, `No saved result named '${name}'.`, 'Use a name from GET /artifacts.', 'artifact-not-found');
+    }
+    if (!isLibraryFile(filePath, dir)) {
+        throw new HttpError(403, 'Forbidden', undefined, 'artifact-outside-library');
+    }
+    return filePath;
+}
+
+// Saved results run their own scripts, but must not act as this origin: no
+// same-origin access to the API, no network, no forms.
+const ARTIFACT_CSP = [
+    'sandbox allow-scripts',
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    'img-src data: blob:',
+    'font-src data:',
+    'media-src data: blob:',
+    "connect-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+].join('; ');
+
+const REVIEW_ID = 'review';
+
+interface BriefRequest {
+    /** Skill id, command or label, or `check`. */
+    skill: string;
+    focus?: string;
+    format?: 'html' | 'markdown';
+    theme?: AnatomyTheme;
+    /** Check only: audits the caller forced. */
+    include?: string[];
 }
 
 // Get the directory of this file for serving static files
@@ -64,103 +279,260 @@ function findWebDir(): string {
 
 const webDir = findWebDir();
 
-function normalizeBranchMode(mode?: string): BranchDiffMode {
-    return mode === 'double' ? 'double' : 'triple';
-}
+const STATIC_MIME_TYPES: Record<string, string> = {
+    '.js': 'application/javascript; charset=utf-8',
+    '.mjs': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.json': 'application/json; charset=utf-8',
+    '.html': 'text/html; charset=utf-8',
+    '.webm': 'video/webm',
+    '.mp4': 'video/mp4',
+    '.webp': 'image/webp',
+    '.png': 'image/png',
+    '.ico': 'image/x-icon',
+    '.woff2': 'font/woff2',
+};
 
-function parseFormattedDiff(diffs: Awaited<ReturnType<GitExtractor['getLocalDiff']>>, comparison?: BranchComparisonMetadata) {
-    const data = JSON.parse(formatter.toJSON(diffs));
-    if (comparison) {
-        return {
-            ...data,
-            comparison,
-        };
+/** A file under `root` for a URL path, or a status when it is unsafe or missing. */
+function resolveStaticFile(root: string, rawPath: string): string | 400 | 403 | 404 {
+    let decodedPath: string;
+    try {
+        decodedPath = decodeURIComponent(rawPath);
+    } catch {
+        return 400;
     }
+    if (!decodedPath || decodedPath.includes('\0') || decodedPath.includes('\\')) return 400;
 
-    return data;
-}
-
-// Helper function to get commit diff, handling comparison format (sha1..sha2)
-async function getCommitDiffWithCompare(git: GitExtractor, commit: string) {
-    if (commit.includes('..')) {
-        const [sha1, sha2] = commit.split('..');
-        if (sha1 && sha2) {
-            return await git.getCommitDiff(sha1, sha2);
-        }
-    }
-
-    return await git.getCommitDiff(commit);
-}
-
-async function resolveBranchComparison(git: GitExtractor, base: string, target: string, mode: BranchDiffMode) {
-    const baseResolution = await git.ensureLocalBranch(base);
-    const targetResolution = await git.ensureLocalBranch(target);
-
-    const diffs = await git.getBranchDiff(
-        baseResolution.resolvedLocalBranch,
-        targetResolution.resolvedLocalBranch,
-        mode,
-    );
-
-    const localizedBranches: string[] = [];
-    if (baseResolution.localized) {
-        localizedBranches.push(baseResolution.resolvedLocalBranch);
-    }
-    if (targetResolution.localized && !localizedBranches.includes(targetResolution.resolvedLocalBranch)) {
-        localizedBranches.push(targetResolution.resolvedLocalBranch);
-    }
-
-    const messages: string[] = [];
-    if (baseResolution.message) {
-        messages.push(baseResolution.message);
-    }
-    if (targetResolution.message && targetResolution.message !== baseResolution.message) {
-        messages.push(targetResolution.message);
-    }
-
-    const comparison: BranchComparisonMetadata = {
-        baseResolved: baseResolution.resolvedLocalBranch,
-        targetResolved: targetResolution.resolvedLocalBranch,
-        mode,
-        localizedBranches,
-        messages,
-    };
-
-    return { diffs, comparison };
-}
-
-async function getDiffForRequest(body: DiffRequestBody) {
-    const git = gitFromBody(body.repo);
-    const staged = body.staged || false;
-    const commit = body.commit;
-
-    if (body.branchBase && body.branchTarget) {
-        const mode = normalizeBranchMode(body.branchMode);
-        const comparison = await resolveBranchComparison(git, body.branchBase, body.branchTarget, mode);
-        return comparison.diffs;
-    }
-
-    if (commit) {
-        return await getCommitDiffWithCompare(git, commit);
-    }
-
-    return await git.getLocalDiff({ staged });
+    const rootDir = resolve(root);
+    const targetPath = resolve(rootDir, decodedPath);
+    if (targetPath === rootDir || !targetPath.startsWith(rootDir + sep)) return 403;
+    if (!existsSync(targetPath) || !statSync(targetPath).isFile()) return 404;
+    return targetPath;
 }
 
 export interface APIServerOptions {
     /**
      * Browser origins permitted to call this server, on top of loopback
      * origins which are always allowed. Defaults to
-     * `$DIFFLEARN_ALLOWED_ORIGINS`; use `['*']` to disable the check.
+     * `$DIFFSTUDY_ALLOWED_ORIGINS`; use `['*']` to disable the check.
      */
     allowedOrigins?: string[];
-    /** Address to bind. Defaults to `$DIFFLEARN_HOST`, then loopback. */
+    /** Address to bind. Defaults to `$DIFFSTUDY_HOST`, then loopback. */
     hostname?: string;
+    /** Where `/harnesses` and the no-provider notice get snapshots. Defaults to the cached harness registry. */
+    harnesses?: (refresh: boolean) => Promise<HarnessSnapshot[]>;
+    /** Configuration source. Defaults to `loadConfig`. */
+    config?: () => Config;
+    /** Model client for a configuration. Defaults to `LLMClient`. */
+    llm?: (config: Config) => ChatCapable;
 }
+
+function defaultHarnessSource(refresh: boolean): Promise<HarnessSnapshot[]> {
+    return getHarnessSnapshots(refresh ? { refresh: true } : { staleWhileRevalidate: true });
+}
+
+const MAX_REMEMBERED_ARTIFACTS = 200;
 
 export function createAPIApp(options: APIServerOptions = {}) {
     const app = new Hono();
     const allowedOrigins = options.allowedOrigins ?? defaultAllowedOrigins();
+    const harnessSource = options.harnesses ?? defaultHarnessSource;
+    const getConfig = options.config ?? loadConfig;
+    const createLLM = options.llm ?? ((config: Config) => new LLMClient(config));
+    const plainCache = new SkillResultCache<SkillRunResult>(50);
+    // Library path per cached result, so a cache hit does not save a duplicate.
+    const savedArtifacts = new Map<string, string>();
+
+    const buildNotice = async (config: Config) => {
+        const snapshots = await harnessSource(false).catch(() => [] as HarnessSnapshot[]);
+        return noticeFromSnapshots(snapshots, config);
+    };
+
+    const provenance = (config: Config, result: { cached?: boolean; usage?: SkillRunResult['usage'] }, durationMs?: number) => {
+        const value = provenanceFrom(config, result, durationMs);
+        return { ...value, text: formatProvenance(value) };
+    };
+
+    const buildBrief = async (context: TargetContext, diffs: ParsedDiff[], request: BriefRequest) => {
+        const isCheck = request.skill.trim().toLowerCase() === CHECK_BRIEF_ID;
+        const entry = isCheck ? undefined : requireSkill(request.skill);
+        const project = context.target.kind === 'project';
+        if (isCheck && project) {
+            throw new HttpError(400, 'Check needs a diff, not the whole project.', 'Pick local changes, Staged, a commit, or a branch.', 'project-needs-diff');
+        }
+        const brief = buildSkillBrief({
+            skillId: entry?.id ?? CHECK_BRIEF_ID,
+            repoDir: context.repoDir,
+            target: await resolveTargetRefs(context.git, context.target).catch(() => context.target),
+            diffs: project ? undefined : diffs,
+            focus: request.focus,
+            format: request.format,
+            theme: request.theme,
+            commitSubject: await commitSubjectFor(context),
+            delivery: 'cli',
+            reserve: false,
+            include: request.include,
+        });
+        const command = formatBriefCommand(entry?.id ?? CHECK_BRIEF_ID, context.target, {
+            repoArg: context.repoArg,
+            focus: request.focus,
+            format: request.format,
+            theme: request.theme,
+            include: brief.include,
+        });
+        return {
+            skillId: brief.skillId,
+            title: brief.title,
+            text: brief.text,
+            command,
+            outputPath: brief.outputPath,
+            omittedFiles: brief.omittedFiles,
+        };
+    };
+
+    type RoutePayload = { kind: 'skill' | 'check'; skillId?: string; label: string; matched: string | null };
+
+    const unavailable = async (
+        config: Config,
+        context: TargetContext,
+        diffs: ParsedDiff[],
+        brief: BriefRequest | null,
+        route?: RoutePayload | null,
+    ) => {
+        const notice = await buildNotice(config);
+        const briefPayload = brief ? await buildBrief(context, diffs, brief) : undefined;
+        const matched = route && route.matched !== null ? `Matched ${route.label}, not run` : undefined;
+        return {
+            llmAvailable: false as const,
+            notice: serializeNotice(notice, { matched, briefCommand: briefPayload?.command }),
+            ...(route !== undefined ? { route } : {}),
+            ...(matched ? { matched } : {}),
+            ...(briefPayload ? { brief: { skillId: briefPayload.skillId, title: briefPayload.title, text: briefPayload.text, command: briefPayload.command } } : {}),
+        };
+    };
+
+    interface ModelRequest {
+        context: TargetContext;
+        config: Config;
+        available: boolean;
+        diffs: ParsedDiff[];
+    }
+
+    /** Resolve target, diff and config for a model endpoint; empty diffs are errors. */
+    const prepareModelRequest = async (body: Body): Promise<ModelRequest> => {
+        const context = resolveTargetContext(body);
+        const config = getConfig();
+        const diffs = await getTargetDiffs(context.git, context.target, 'web');
+        if (context.target.kind !== 'project' && diffs.length === 0) throw emptyDiffError(context.target, 'web');
+        return { context, config, available: isLLMAvailable(config), diffs };
+    };
+
+    const assertRunnable = (request: ModelRequest) => {
+        if (request.context.target.kind === 'project') {
+            throw new HttpError(
+                400,
+                "DiffStudy's model works on a diff; a whole-project explainer is built by your AI app.",
+                'Copy the brief for your AI app (POST /brief with project: true).',
+                'project-needs-agent',
+            );
+        }
+    };
+
+    /**
+     * Save a result to the shared library, once per distinct result: a cached
+     * answer returns the artifact saved the first time instead of a copy.
+     */
+    const saveToLibrary = async (
+        request: ModelRequest,
+        skillId: string,
+        body: { html: string } | { content: string },
+        identity: { diffHash: string; focus?: string; extra?: string },
+    ) => {
+        const text = 'html' in body ? body.html : body.content;
+        const key = [skillId, identity.diffHash, identity.focus ?? '', identity.extra ?? '', createHash('sha256').update(text).digest('hex').slice(0, 16)].join('|');
+        const known = savedArtifacts.get(key);
+        if (known && existsSync(known)) return artifactInfo(known, skillId);
+
+        const { context, config } = request;
+        const description = describeTarget(await resolveTargetRefs(context.git, context.target).catch(() => context.target));
+        const project = basename(context.repoDir);
+        const path = saveSkillArtifact({
+            skillId,
+            ...('html' in body ? { html: body.html } : { content: body.content, extension: 'md' }),
+            label: buildArtifactLabel(project, description.slug, identity.focus),
+            metadata: {
+                source: 'diffstudy',
+                model: `${config.provider}/${config.model}`,
+                repo: context.repoDir,
+                project,
+                scope: description.scope,
+                focus: identity.focus,
+            },
+        });
+        savedArtifacts.set(key, path);
+        while (savedArtifacts.size > MAX_REMEMBERED_ARTIFACTS) {
+            const oldest = savedArtifacts.keys().next().value;
+            if (oldest === undefined) break;
+            savedArtifacts.delete(oldest);
+        }
+        return artifactInfo(path, skillId);
+    };
+
+    /**
+     * Skill results go to the library like they do in the terminal UI: HTML
+     * pages, and Markdown reports (security and state checks). Quiz turns are
+     * a conversation, and an HTML skill that returned no page is not saved.
+     */
+    const saveSkillResult = async (request: ModelRequest, result: SkillRunResult, theme?: string) => {
+        const identity = { diffHash: result.diffHash, focus: result.focus, extra: `${result.format}|${theme ?? ''}` };
+        if (result.html) return saveToLibrary(request, result.skillId, { html: result.html }, identity);
+        if (result.format === 'html' || result.skillId === 'socratic-tutor' || !result.content.trim()) return undefined;
+        return saveToLibrary(request, result.skillId, { content: result.content }, identity);
+    };
+
+    const skillPayload = async (request: ModelRequest, result: SkillRunResult, theme?: string) => {
+        const artifact = await saveSkillResult(request, result, theme);
+        return {
+            llmAvailable: true as const,
+            skillId: result.skillId,
+            label: result.label,
+            content: result.content,
+            ...(result.html ? { html: result.html } : {}),
+            ...(artifact ? { artifact } : {}),
+            cached: result.cached,
+            provenance: provenance(request.config, result, result.durationMs),
+            ...(result.skillId === 'socratic-tutor' ? { quiz: true } : {}),
+        };
+    };
+
+    const checkPayload = (request: ModelRequest, include: string[], result: CheckResult, durationMs: number, artifact?: ReturnType<typeof artifactInfo>) => {
+        const allCached = result.sections.every((section) => section.cached);
+        return {
+            llmAvailable: true as const,
+            plan: planCheck(request.diffs, include),
+            verdict: result.verdict ?? null,
+            verdictLevel: result.verdictLevel ?? null,
+            sections: result.sections,
+            ...(artifact ? { artifact } : {}),
+            provenance: provenance(request.config, { cached: allCached }, durationMs),
+        };
+    };
+
+    const runCheckFor = async (request: ModelRequest, include: string[], refresh: boolean) => {
+        const started = Date.now();
+        const result = await runCheck(createLLM(request.config), request.diffs, {
+            scope: describeTarget(request.context.target).scope,
+            include,
+            refresh,
+        });
+        const durationMs = Date.now() - started;
+        // A check where every part failed has nothing worth keeping.
+        const artifact = result.sections.every((section) => section.error)
+            ? undefined
+            : await saveToLibrary(request, CHECK_BRIEF_ID, { content: formatCheckResult(result) }, { diffHash: result.diffHash });
+        return { result, payload: checkPayload(request, include, result, durationMs, artifact) };
+    };
 
     // This server reads local repositories and can switch branches, so a page
     // the user merely visits must not be able to drive it. Browsers always send
@@ -178,394 +550,668 @@ export function createAPIApp(options: APIServerOptions = {}) {
         origin: (origin) => (isOriginAllowed(origin, allowedOrigins) ? origin : null),
     }));
 
-    app.get('/styles.css', async (c) => {
-        const filePath = join(webDir, 'styles.css');
+    const serveIndex = (c: Context) => {
+        const filePath = join(webDir, 'index.html');
         if (!existsSync(filePath)) {
-            return c.text('File not found: ' + filePath, 404);
+            return c.text(`Web UI not found. Looking in: ${webDir}\n\nMake sure you're running from the DiffStudy project directory, or the web files exist.`, 404);
         }
-        const file = Bun.file(filePath);
-        return new Response(file, {
-            headers: { 'Content-Type': 'text/css' },
+        return new Response(Bun.file(filePath), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    };
+
+    app.get('/', serveIndex);
+    app.get('/guide', serveIndex);
+
+    app.get('/guide/*', async (c) => {
+        const resolved = resolveStaticFile(join(webDir, 'guide'), c.req.path.slice('/guide/'.length));
+        if (resolved === 400) return c.text('Invalid asset path', 400);
+        if (resolved === 403) return c.text('Forbidden', 403);
+        if (resolved === 404) return c.text('Guide asset not found', 404);
+
+        const contentType = STATIC_MIME_TYPES[extname(resolved).toLowerCase()] || 'application/octet-stream';
+        return new Response(Bun.file(resolved), {
+            headers: {
+                'Content-Type': contentType,
+                'Cache-Control': 'public, max-age=300',
+            },
         });
     });
 
-    app.get('/app.js', async (c) => {
-        const filePath = join(webDir, 'app.js');
-        if (!existsSync(filePath)) {
-            return c.text('File not found: ' + filePath, 404);
-        }
-        const file = Bun.file(filePath);
-        return new Response(file, {
-            headers: { 'Content-Type': 'application/javascript' },
-        });
-    });
-
-    app.get('/', async (c) => {
-        const accept = c.req.header('Accept') || '';
-
-        if (accept.includes('text/html')) {
-            const filePath = join(webDir, 'index.html');
-            if (!existsSync(filePath)) {
-                return c.text(`Web UI not found. Looking in: ${webDir}\n\nMake sure you're running from the DiffLearn project directory, or the web files exist.`, 404);
-            }
-            const file = Bun.file(filePath);
-            return new Response(file, {
-                headers: { 'Content-Type': 'text/html' },
-            });
-        }
-
-        const config = loadConfig();
-        return c.json({
-            name: 'difflearn',
-            version: VERSION,
-            status: 'running',
-            llmAvailable: isLLMAvailable(config),
-            llmProvider: config.provider,
-            cwd: process.cwd(),
-        });
-    });
-
-    app.get('/branches', async (c) => {
+    app.get('/status', async (c) => {
         try {
-            const git = gitFromQuery(c);
-            const [branches, currentBranch] = await Promise.all([
-                git.getBranchesDetailed(),
-                git.getCurrentBranch(),
-            ]);
-
+            const repoDir = resolveAllowedRepoDir(str(c.req.query('repo')));
+            const config = getConfig();
+            const available = isLLMAvailable(config);
             return c.json({
                 success: true,
                 data: {
-                    currentBranch,
-                    branches,
+                    version: VERSION,
+                    repo: repoDir,
+                    repoName: basename(repoDir),
+                    llm: {
+                        available,
+                        provider: config.provider,
+                        model: config.model,
+                        providerSource: config.providerSource ?? 'default',
+                    },
+                    ...(available ? {} : { notice: serializeNotice(await buildNotice(config)) }),
+                    skillsBackground: getSkillsBackgroundMode(),
                 },
             });
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
+            return failure(c, error);
         }
     });
 
-    app.get('/diff/local', async (c) => {
-        const staged = c.req.query('staged') === 'true';
-        const format = c.req.query('format') || 'json';
-
-        try {
-            const git = gitFromQuery(c);
-            const diffs = await git.getLocalDiff({ staged });
-
-            switch (format) {
-                case 'markdown':
-                    return c.text(formatter.toMarkdown(diffs));
-                case 'raw':
-                    const raw = await git.getRawDiff(staged ? 'staged' : 'local');
-                    return c.text(raw);
-                default:
-                    return c.json({
-                        success: true,
-                        data: parseFormattedDiff(diffs),
-                    });
+    // Installed coding-agent CLIs: version, sign-in state, and whether DiffStudy can
+    // use them. Snapshots carry no account details (no emails, ids, or tokens).
+    const harnessResponse = async (refresh: boolean) => {
+        const config = (() => {
+            try {
+                return getConfig();
+            } catch {
+                return undefined;
             }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
-        }
-    });
+        })();
+        return { success: true, data: { provider: config?.provider ?? null, harnesses: await harnessSource(refresh) } };
+    };
 
-    app.get('/diff/commit/:sha', async (c) => {
-        const sha = c.req.param('sha');
-        const sha2 = c.req.query('compare');
-        const format = c.req.query('format') || 'json';
+    app.get('/harnesses', async (c) => c.json(await harnessResponse(false)));
 
+    app.post('/harnesses/refresh', async (c) => c.json(await harnessResponse(true)));
+
+    app.get('/diff', async (c) => {
+        const query = c.req.query();
+        let target: DiffTarget | undefined;
         try {
-            const git = gitFromQuery(c);
-            const diffs = await git.getCommitDiff(sha, sha2);
+            const context = resolveTargetContext(query);
+            target = context.target;
+            const diffs = await getTargetDiffs(context.git, context.target, 'web');
 
-            switch (format) {
-                case 'markdown':
-                    return c.text(formatter.toMarkdown(diffs));
-                default:
-                    return c.json({
-                        success: true,
-                        data: parseFormattedDiff(diffs),
-                    });
+            if (query.format === 'markdown') {
+                return new Response(formatter.toMarkdown(diffs), { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } });
             }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
-        }
-    });
 
-    app.get('/diff/branch', async (c) => {
-        const base = c.req.query('base');
-        const target = c.req.query('target');
-        const mode = normalizeBranchMode(c.req.query('mode'));
-        const format = c.req.query('format') || 'json';
-
-        if (!base || !target) {
-            return c.json({ success: false, error: 'base and target are required' }, 400);
-        }
-
-        try {
-            const git = gitFromQuery(c);
-            const { diffs, comparison } = await resolveBranchComparison(git, base, target, mode);
-
-            switch (format) {
-                case 'markdown':
-                    return c.text(formatter.toMarkdown(diffs));
-                default:
-                    return c.json({
-                        success: true,
-                        data: parseFormattedDiff(diffs, comparison),
-                    });
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
-        }
-    });
-
-    // Backward compatibility route.
-    app.get('/diff/branch/:branch1/:branch2', async (c) => {
-        const branch1 = c.req.param('branch1');
-        const branch2 = c.req.param('branch2');
-        const mode = normalizeBranchMode(c.req.query('mode'));
-        const format = c.req.query('format') || 'json';
-
-        try {
-            const git = gitFromQuery(c);
-            const { diffs, comparison } = await resolveBranchComparison(git, branch1, branch2, mode);
-
-            switch (format) {
-                case 'markdown':
-                    return c.text(formatter.toMarkdown(diffs));
-                default:
-                    return c.json({
-                        success: true,
-                        data: parseFormattedDiff(diffs, comparison),
-                    });
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
-        }
-    });
-
-    app.post('/branch/switch', async (c) => {
-        const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
-        const branch = typeof body.branch === 'string' ? body.branch : '';
-        const autoStash = body.autoStash !== false;
-
-        if (!branch) {
-            return c.json({ success: false, error: 'branch is required' }, 400);
-        }
-
-        try {
-            const git = gitFromBody(typeof body.repo === 'string' ? body.repo : undefined);
-            const result = await git.switchBranch(branch, { autoStash });
+            const commitSubject = await commitSubjectFor(context);
             return c.json({
                 success: true,
-                data: result,
+                data: {
+                    target: context.target,
+                    scope: describeTarget(context.target).scope,
+                    files: diffs,
+                    stats: diffStats(diffs),
+                    ...(commitSubject ? { commitSubject } : {}),
+                },
             });
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
+            return failure(c, error, { target });
         }
     });
 
     app.get('/history', async (c) => {
-        const limit = parseInt(c.req.query('limit') || '10', 10);
+        const parsed = parseInt(c.req.query('limit') || '20', 10);
+        const limit = Number.isFinite(parsed) ? Math.min(Math.max(parsed, 1), 200) : 20;
+        let repo: string | undefined;
 
         try {
-            const git = gitFromQuery(c);
-            const commits = await git.getCommitHistory(limit);
+            repo = resolveAllowedRepoDir(str(c.req.query('repo')));
+            const commits = await getGitExtractor(repo).getCommitHistory(limit);
+            return c.json({ success: true, data: commits });
+        } catch (error) {
+            return failure(c, error, { repo });
+        }
+    });
+
+    app.get('/branches', async (c) => {
+        let repo: string | undefined;
+        try {
+            repo = resolveAllowedRepoDir(str(c.req.query('repo')));
+            const git = getGitExtractor(repo);
+            const [branches, currentBranch] = await Promise.all([
+                git.getBranchesDetailed(),
+                git.getCurrentBranch(),
+            ]);
+            return c.json({ success: true, data: { currentBranch, branches } });
+        } catch (error) {
+            return failure(c, error, { repo });
+        }
+    });
+
+    // Switching can stash uncommitted work and fetch from a remote, so the
+    // caller must see a preview first and confirm it explicitly.
+    app.post('/branches/switch', async (c) => {
+        const body = await readBody(c);
+        const branch = str(body.branch);
+        if (!branch) {
+            return c.json({ success: false, error: 'branch is required' }, 400);
+        }
+
+        let repo: string | undefined;
+        try {
+            repo = resolveAllowedRepoDir(str(body.repo));
+            const git = getGitExtractor(repo);
+
+            const autoStash = body.autoStash !== false;
+            const [branches, currentBranch, tree] = await Promise.all([
+                git.getBranchesDetailed(),
+                git.getCurrentBranch(),
+                readWorkingTree(repo),
+            ]);
+            const entry = branches.find((candidate) => candidate.name === branch || candidate.ref === branch);
+            if (!entry) throw new Error(`Branch not found: ${branch}`);
+
+            const { changedFiles } = tree;
+            const destination = entry.kind === 'remote' ? entry.localName : entry.name;
+            const alreadyThere = destination === currentBranch;
+            const willFetch = entry.kind === 'remote';
+            const wouldStash = changedFiles > 0 && autoStash && !alreadyThere;
+            const steps = [
+                willFetch ? `fetch ${entry.name}` : null,
+                wouldStash ? `stash ${changedFiles} changed file${changedFiles === 1 ? '' : 's'} (restore them later with \`git stash pop\`)` : null,
+            ].filter(Boolean);
+            const message = alreadyThere
+                ? `Already on ${currentBranch}.`
+                : `Switching to ${destination} will ${steps.length > 0 ? `${steps.join(' and ')}, then ` : ''}check it out.`;
+            // What the user agrees to: this branch, from this branch, with exactly
+            // these uncommitted changes. Any difference at confirm time voids it.
+            const token = createHash('sha256')
+                .update(JSON.stringify([repo, entry.ref, entry.commit, destination, currentBranch, autoStash, tree.fingerprint]))
+                .digest('hex')
+                .slice(0, 32);
+            const preview = { branch: destination, currentBranch, wouldStash, changedFiles, willFetch, message, token };
+
+            if (body.confirm !== true) {
+                return c.json({
+                    success: false,
+                    error: message,
+                    hint: 'Send the same request with confirm: true and expect: preview.token to switch.',
+                    code: 'confirm-required',
+                    preview,
+                }, 409);
+            }
+            if (str(body.expect) !== token) {
+                const changed = str(body.expect)
+                    ? 'The branch or your uncommitted changes changed since the preview, so nothing was switched or stashed.'
+                    : 'Confirming a switch needs the token from its preview, so nothing was switched or stashed.';
+                return c.json({
+                    success: false,
+                    error: changed,
+                    hint: 'Read the new preview, then confirm again with its token.',
+                    code: 'preview-changed',
+                    preview,
+                }, 409);
+            }
+
+            const result = await git.switchBranch(branch, { autoStash });
+            return c.json({ success: true, data: result });
+        } catch (error) {
+            return failure(c, error, { repo });
+        }
+    });
+
+    app.get('/skills', (c) => {
+        try {
+            const skills = listSkills().map((skill) => {
+                const entry = getSkillEntry(skill.id);
+                return {
+                    ...(entry ? describeSkillEntry(entry) : {}),
+                    id: skill.id,
+                    description: skill.description,
+                    references: skill.references,
+                };
+            });
+            return c.json({ success: true, data: skills, backgroundMode: getSkillsBackgroundMode() });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    // Local, model-free hints about which skills would help with the selected diff.
+    app.get('/skills/suggest', async (c) => {
+        const query = c.req.query();
+        let target: DiffTarget | undefined;
+        try {
+            const context = resolveTargetContext(query);
+            target = context.target;
+            const diffs = await getTargetDiffs(context.git, context.target, 'web');
+            const mode = getSkillsBackgroundMode();
+            const suggestions = suggestSkills(diffs, mode).map((suggestion) => {
+                const entry = getSkillEntry(suggestion.skillId);
+                const name = entry?.name ?? suggestion.skillId;
+                return {
+                    ...suggestion,
+                    name,
+                    command: formatCliCommand(name, context.target, context.repoArg),
+                    briefCommand: formatCliCommand(`brief ${name}`, context.target, context.repoArg),
+                };
+            });
             return c.json({
                 success: true,
-                data: commits,
+                data: {
+                    mode,
+                    diffHash: diffs.length > 0 ? hashDiffs(diffs) : null,
+                    llmAvailable: isLLMAvailable(getConfig()),
+                    suggestions,
+                },
+            });
+        } catch (error) {
+            return failure(c, error, { target });
+        }
+    });
+
+    // Results already generated for this diff, so the UI can show them as ready.
+    app.get('/skills/cached', async (c) => {
+        const query = c.req.query();
+        let target: DiffTarget | undefined;
+        try {
+            const context = resolveTargetContext(query);
+            target = context.target;
+            const diffs = await getTargetDiffs(context.git, context.target, 'web');
+            if (diffs.length === 0) {
+                return c.json({ success: true, data: { diffHash: null, results: [] } });
+            }
+            const diffHash = hashDiffs(diffs);
+            const results = listCachedResults(diffHash)
+                .filter((result) => getSkillEntry(result.skillId))
+                .map((result) => {
+                    const entry = getSkillEntry(result.skillId)!;
+                    const saved = [...savedArtifacts.entries()]
+                        .find(([key, path]) => key.startsWith(`${result.skillId}|${diffHash}|${result.format}|`) && key.endsWith(`|${result.createdAt}`) && existsSync(path));
+                    return {
+                        skillId: result.skillId,
+                        label: entry.label,
+                        icon: entry.icon,
+                        name: entry.name,
+                        format: result.format,
+                        createdAt: new Date(result.createdAt).toISOString(),
+                        ...(saved ? { artifact: artifactInfo(saved[1], result.skillId) } : { content: result.content }),
+                        ...(result.html && !saved ? { html: result.html } : {}),
+                    };
+                });
+            return c.json({ success: true, data: { diffHash, results } });
+        } catch (error) {
+            return failure(c, error, { target });
+        }
+    });
+
+    app.get('/skills/:id', (c) => {
+        const input = c.req.param('id');
+        const id = resolveSkill(input)?.id ?? input;
+        const reference = c.req.query('reference');
+
+        try {
+            if (reference) {
+                return c.json({ success: true, data: { skill: id, reference, content: loadSkillReference(id, reference) } });
+            }
+
+            const skill = loadSkill(id);
+            const entry = getSkillEntry(skill.id);
+            return c.json({
+                success: true,
+                data: {
+                    ...(entry ? describeSkillEntry(entry) : {}),
+                    id: skill.id,
+                    description: skill.description,
+                    references: skill.references,
+                    body: skill.body,
+                },
             });
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
+            const status = message.startsWith('Invalid ') ? 400 : message.includes('Unknown skill') || message.includes('not found') ? 404 : 500;
+            return c.json({ success: false, error: firstLine(message) }, status);
+        }
+    });
+
+    // Everything an AI app needs to build a result with its own model. No model call.
+    app.post('/brief', async (c) => {
+        const body = await readBody(c);
+        const skill = str(body.skill);
+        if (!skill) {
+            return c.json({ success: false, error: 'skill is required', hint: 'Use a skill name such as study, diagram, quiz, security-check, state-check, or check.' }, 400);
+        }
+        let target: DiffTarget | undefined;
+        try {
+            const context = resolveTargetContext(body);
+            target = context.target;
+            const diffs = await getTargetDiffs(context.git, context.target, 'web');
+            if (context.target.kind !== 'project' && diffs.length === 0) throw emptyDiffError(context.target, 'web');
+            const brief = await buildBrief(context, diffs, {
+                skill,
+                focus: str(body.focus),
+                format: parseFormat(body.format),
+                theme: parseTheme(body.theme),
+                include: parseInclude(body.include),
+            });
+            return c.json({ success: true, data: brief });
+        } catch (error) {
+            return failure(c, error, { target });
         }
     });
 
     app.post('/explain', async (c) => {
-        const body = await c.req.json().catch(() => ({} as DiffRequestBody));
-
+        const body = await readBody(c);
         try {
-            const config = loadConfig();
-            const diffs = await getDiffForRequest(body);
-
-            if (diffs.length === 0) {
-                return c.json({ success: true, data: { explanation: 'No changes to explain.' } });
+            const request = await prepareModelRequest(body);
+            const focus = str(body.focus);
+            if (!request.available) {
+                return c.json({ success: true, data: await unavailable(request.config, request.context, request.diffs, { skill: 'explain-diff', focus }) });
             }
+            assertRunnable(request);
 
-            if (!isLLMAvailable(config)) {
+            const result = await runPromptOnDiffs(createLLM(request.config), request.diffs, {
+                id: 'explain',
+                label: 'Explanation',
+                prompt: (diffs) => createExplainPrompt(diffs) + (focus ? `\n\nFocus on: ${focus}` : ''),
+                cache: plainCache,
+                focus,
+                refresh: body.refresh === true,
+            });
+            return c.json({
+                success: true,
+                data: {
+                    llmAvailable: true,
+                    content: result.content,
+                    cached: result.cached,
+                    provenance: provenance(request.config, result, result.durationMs),
+                    followUps: getFollowUpSkills().map(followUpOf),
+                },
+            });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    app.post('/run', async (c) => {
+        const body = await readBody(c);
+        const skill = str(body.skill);
+        if (!skill) {
+            return c.json({ success: false, error: 'skill is required', hint: 'Use one of: study, diagram, quiz, security-check, state-check.' }, 400);
+        }
+        try {
+            const entry = requireSkill(skill);
+            const request = await prepareModelRequest(body);
+            const focus = str(body.focus);
+            const format = parseFormat(body.format);
+            const theme = parseTheme(body.theme);
+            if (!request.available) {
+                return c.json({ success: true, data: await unavailable(request.config, request.context, request.diffs, { skill: entry.id, focus, format, theme }) });
+            }
+            assertRunnable(request);
+
+            const result = await runSkillOnDiffs(createLLM(request.config), entry.id, request.diffs, {
+                format: format ?? (entry.output === 'html' ? 'html' : 'markdown'),
+                theme,
+                scope: describeTarget(request.context.target).scope,
+                focus,
+                refresh: body.refresh === true,
+            });
+            return c.json({ success: true, data: await skillPayload(request, result, theme) });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    // Pre-merge check: code review plus whichever audits the diff calls for, in parallel.
+    app.post('/check', async (c) => {
+        const body = await readBody(c);
+        try {
+            const request = await prepareModelRequest(body);
+            const include = parseInclude(body.include);
+            if (request.context.target.kind === 'project') {
+                throw new HttpError(400, 'Check needs a diff, not the whole project.', 'Pick local changes, Staged, a commit, or a branch.', 'project-needs-diff');
+            }
+            if (!request.available) {
                 return c.json({
                     success: true,
                     data: {
-                        llmAvailable: false,
-                        prompt: createExplainPrompt(diffs),
-                        message: 'No LLM API key configured. Use the prompt with your own LLM.',
+                        ...await unavailable(request.config, request.context, request.diffs, { skill: CHECK_BRIEF_ID, include }),
+                        plan: planCheck(request.diffs, include),
                     },
                 });
             }
 
-            const llm = new LLMClient(config);
-            const response = await llm.chat([
-                { role: 'system', content: SYSTEM_PROMPT },
-                { role: 'user', content: createExplainPrompt(diffs) }
-            ]);
-
-            return c.json({
-                success: true,
-                data: {
-                    explanation: response.content,
-                    usage: response.usage,
-                },
-            });
+            const { payload } = await runCheckFor(request, include, body.refresh === true);
+            return c.json({ success: true, data: payload });
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
+            return failure(c, error);
         }
     });
 
     app.post('/review', async (c) => {
-        const body = await c.req.json().catch(() => ({} as DiffRequestBody));
-
+        const body = await readBody(c);
         try {
-            const config = loadConfig();
-            const diffs = await getDiffForRequest(body);
-
-            if (diffs.length === 0) {
-                return c.json({ success: true, data: { review: 'No changes to review.' } });
+            const request = await prepareModelRequest(body);
+            if (request.context.target.kind === 'project') {
+                throw new HttpError(400, 'Code review needs a diff, not the whole project.', 'Pick local changes, Staged, a commit, or a branch.', 'project-needs-diff');
+            }
+            if (!request.available) {
+                return c.json({ success: true, data: await unavailable(request.config, request.context, request.diffs, { skill: CHECK_BRIEF_ID }) });
             }
 
-            if (!isLLMAvailable(config)) {
-                return c.json({
-                    success: true,
-                    data: {
-                        llmAvailable: false,
-                        prompt: createReviewPrompt(diffs),
-                        message: 'No LLM API key configured. Use the prompt with your own LLM.',
-                    },
-                });
-            }
-
-            const llm = new LLMClient(config);
-            const response = await llm.chat([
-                { role: 'system', content: SYSTEM_PROMPT },
-                { role: 'user', content: createReviewPrompt(diffs) }
-            ]);
-
+            // Same cache entry as the review inside Check, so either one reuses the other.
+            const result = await runPromptOnDiffs(createLLM(request.config), request.diffs, {
+                id: REVIEW_ID,
+                label: 'Code review',
+                prompt: createReviewPrompt,
+                suffix: CHECK_VERDICT_INSTRUCTION,
+                cache: defaultSkillCache,
+                refresh: body.refresh === true,
+            });
             return c.json({
                 success: true,
                 data: {
-                    review: response.content,
-                    usage: response.usage,
+                    llmAvailable: true,
+                    skillId: REVIEW_ID,
+                    label: result.label,
+                    content: result.content,
+                    verdict: extractVerdict(result.content) ?? null,
+                    cached: result.cached,
+                    provenance: provenance(request.config, result, result.durationMs),
                 },
             });
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
-        }
-    });
-
-    app.post('/ask', async (c) => {
-        const body = await c.req.json().catch(() => ({} as DiffRequestBody & { question?: string }));
-        const question = body.question;
-
-        if (!question) {
-            return c.json({ success: false, error: 'Question is required' }, 400);
-        }
-
-        try {
-            const config = loadConfig();
-            const diffs = await getDiffForRequest(body);
-
-            if (diffs.length === 0) {
-                return c.json({ success: true, data: { answer: 'No changes to ask about.' } });
-            }
-
-            if (!isLLMAvailable(config)) {
-                return c.json({
-                    success: true,
-                    data: {
-                        llmAvailable: false,
-                        prompt: createQuestionPrompt(diffs, question),
-                        message: 'No LLM API key configured. Use the prompt with your own LLM.',
-                    },
-                });
-            }
-
-            const llm = new LLMClient(config);
-            const response = await llm.chat([
-                { role: 'system', content: SYSTEM_PROMPT },
-                { role: 'user', content: createQuestionPrompt(diffs, question) }
-            ]);
-
-            return c.json({
-                success: true,
-                data: {
-                    answer: response.content,
-                    usage: response.usage,
-                },
-            });
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
+            return failure(c, error);
         }
     });
 
     app.post('/summary', async (c) => {
-        const body = await c.req.json().catch(() => ({} as DiffRequestBody));
+        const body = await readBody(c);
+        try {
+            const request = await prepareModelRequest(body);
+            if (!request.available) {
+                return c.json({ success: true, data: await unavailable(request.config, request.context, request.diffs, null) });
+            }
+            assertRunnable(request);
+
+            const result = await runPromptOnDiffs(createLLM(request.config), request.diffs, {
+                id: 'summary',
+                label: 'Summary',
+                prompt: createSummaryPrompt,
+                cache: plainCache,
+                refresh: body.refresh === true,
+            });
+            return c.json({
+                success: true,
+                data: {
+                    llmAvailable: true,
+                    skillId: 'summary',
+                    label: result.label,
+                    content: result.content,
+                    cached: result.cached,
+                    provenance: provenance(request.config, result, result.durationMs),
+                },
+            });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    app.post('/ask', async (c) => {
+        const body = await readBody(c);
+        const question = str(body.question);
+        if (!question) {
+            return c.json({ success: false, error: 'Question is required', hint: 'Send { "question": "..." }.' }, 400);
+        }
 
         try {
-            const config = loadConfig();
-            const diffs = await getDiffForRequest(body);
+            const explicit = str(body.skill) ? requireSkill(str(body.skill)!) : undefined;
+            const routed: QuestionRoute | null = explicit
+                ? { kind: 'skill', skillId: explicit.id, entry: explicit, matched: '' }
+                : body.route === false ? null : routeQuestion(question);
+            const route: RoutePayload | null = !routed
+                ? null
+                : routed.kind === 'check'
+                    ? { kind: 'check', label: routed.label, matched: routed.matched }
+                    : { kind: 'skill', skillId: routed.skillId, label: routed.entry.label, matched: explicit ? null : routed.matched };
+            const history = sanitizeHistory(body.history);
+            const theme = parseTheme(body.theme);
 
-            if (diffs.length === 0) {
-                return c.json({ success: true, data: { summary: 'No changes to summarize.' } });
+            const request = await prepareModelRequest(body);
+            if (!request.available) {
+                const brief: BriefRequest = routed?.kind === 'check'
+                    ? { skill: CHECK_BRIEF_ID }
+                    : { skill: routed?.skillId ?? 'explain-diff', focus: history.length > 0 ? undefined : question };
+                return c.json({ success: true, data: await unavailable(request.config, request.context, request.diffs, brief, route) });
             }
+            assertRunnable(request);
 
-            const basicSummary = formatter.toSummary(diffs);
-
-            if (!isLLMAvailable(config)) {
+            if (routed?.kind === 'check') {
+                const { result, payload } = await runCheckFor(request, [], body.refresh === true);
                 return c.json({
                     success: true,
                     data: {
-                        summary: basicSummary,
-                        llmAvailable: false,
+                        llmAvailable: true,
+                        route,
+                        content: formatCheckResult(result),
+                        provenance: payload.provenance,
+                        ...(payload.artifact ? { artifact: payload.artifact } : {}),
+                        check: { plan: payload.plan, verdict: payload.verdict, verdictLevel: payload.verdictLevel, sections: payload.sections },
                     },
                 });
             }
 
-            const llm = new LLMClient(config);
-            const response = await llm.chat([
-                { role: 'system', content: SYSTEM_PROMPT },
-                { role: 'user', content: createSummaryPrompt(diffs) }
-            ]);
+            if (routed?.kind === 'skill') {
+                const isQuiz = routed.skillId === 'socratic-tutor';
+                const continuing = isQuiz && history.length > 0;
+                const result = await runSkillOnDiffs(createLLM(request.config), routed.skillId, request.diffs, {
+                    format: routed.entry.output === 'html' ? 'html' : 'markdown',
+                    theme,
+                    scope: describeTarget(request.context.target).scope,
+                    focus: continuing ? undefined : question,
+                    history: continuing ? history : undefined,
+                    message: continuing ? question : undefined,
+                    refresh: body.refresh === true,
+                });
+                const payload = await skillPayload(request, result, theme);
+                return c.json({ success: true, data: { ...payload, route } });
+            }
 
+            const result = await runPromptOnDiffs(createLLM(request.config), request.diffs, {
+                id: 'ask',
+                label: 'Answer',
+                prompt: (diffs) => createQuestionPrompt(diffs, question),
+                cache: plainCache,
+                focus: question,
+                history,
+                refresh: body.refresh === true,
+            });
             return c.json({
                 success: true,
                 data: {
-                    summary: response.content,
-                    basicSummary,
-                    usage: response.usage,
+                    llmAvailable: true,
+                    route: null,
+                    content: result.content,
+                    cached: result.cached,
+                    provenance: provenance(request.config, result, result.durationMs),
                 },
             });
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Unknown error';
-            return c.json({ success: false, error: message }, 500);
+            return failure(c, error);
         }
+    });
+
+    app.get('/artifacts', (c) => {
+        try {
+            const parsed = parseInt(c.req.query('limit') ?? '20', 10);
+            const limit = Number.isFinite(parsed) && parsed >= 0 ? parsed : 20;
+            const entries = listArtifacts({ limit, skill: str(c.req.query('skill')), project: str(c.req.query('project')) });
+            return c.json({ success: true, data: entries.map(serializeArtifact) });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    app.get('/artifacts/:name/meta', (c) => {
+        try {
+            const filePath = resolveLibraryFile(c.req.param('name'));
+            const entry = listArtifacts({ limit: 0 }).find((candidate) => candidate.path === filePath);
+            if (!entry) throw new HttpError(404, `No saved result named '${basename(filePath)}'.`, undefined, 'artifact-not-found');
+            return c.json({ success: true, data: { ...serializeArtifact(entry), metadata: readArtifactMetadata(filePath) } });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    app.get('/artifacts/:name', (c) => {
+        try {
+            const filePath = resolveLibraryFile(c.req.param('name'));
+            const isHtml = extname(filePath).toLowerCase() === '.html';
+            // Serve the canonical file that was just checked, not whatever the name points to later.
+            return new Response(Bun.file(realpathSync(filePath)), {
+                headers: {
+                    'Content-Type': isHtml ? 'text/html; charset=utf-8' : 'text/markdown; charset=utf-8',
+                    'Content-Security-Policy': isHtml ? ARTIFACT_CSP : 'sandbox; default-src \'none\'',
+                    'X-Content-Type-Options': 'nosniff',
+                    'Cache-Control': 'no-store',
+                },
+            });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    // Web UI assets (`/app.js`, `/styles.css`, and anything else under src/web).
+    app.get('/*', (c) => {
+        const resolved = resolveStaticFile(webDir, c.req.path.replace(/^\/+/, ''));
+        if (typeof resolved === 'number') {
+            return c.json({ success: false, error: 'Not found' }, resolved);
+        }
+        const contentType = STATIC_MIME_TYPES[extname(resolved).toLowerCase()];
+        if (!contentType) return c.json({ success: false, error: 'Not found' }, 404);
+        return new Response(Bun.file(resolved), { headers: { 'Content-Type': contentType } });
     });
 
     return app;
 }
 
+/** Changed, staged and untracked files, as `git status` counts them. */
+/** Changed paths in the working tree, plus a fingerprint of exactly which ones and how. */
+async function readWorkingTree(repoDir: string): Promise<{ changedFiles: number; fingerprint: string }> {
+    const proc = Bun.spawn(['git', '--no-optional-locks', 'status', '--porcelain', '-z'], {
+        cwd: repoDir,
+        stdout: 'pipe',
+        stderr: 'pipe',
+    });
+    const [output, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    if (exitCode !== 0) {
+        throw new Error(firstLine(await new Response(proc.stderr).text()) || 'git status failed');
+    }
+    const records = output.split('\0').filter(Boolean);
+    let count = 0;
+    for (let index = 0; index < records.length; index++) {
+        count += 1;
+        // Renames and copies are followed by their original path.
+        if (/^[RC]/.test(records[index])) index += 1;
+    }
+    return { changedFiles: count, fingerprint: createHash('sha256').update(output).digest('hex') };
+}
+
 export async function startAPIServer(port: number = 3000, options: APIServerOptions = {}) {
-    const app = createAPIApp(options);
     const hostname = resolveBindHost(options.hostname);
+    assertHarnessNotExposed(hostname, options.config ?? loadConfig);
+    const app = createAPIApp(options);
+    // Warm the harness cache so the web UI's provider panel opens instantly.
+    if (!options.harnesses) void defaultHarnessSource(false).catch(() => undefined);
 
     let server;
     let currentPort = port;
@@ -594,8 +1240,8 @@ export async function startAPIServer(port: number = 3000, options: APIServerOpti
         throw new Error(`Could not find an open port after ${maxRetries} attempts.`);
     }
 
-    console.log(`\n🔍 DiffLearn Web UI running at http://${hostname}:${currentPort}`);
-    console.log(`   API available at http://${hostname}:${currentPort}/diff/local\n`);
+    console.log(`\n🔍 DiffStudy Web UI running at http://${hostname}:${currentPort}`);
+    console.log(`   API available at http://${hostname}:${currentPort}/status\n`);
 
     return { port: currentPort, hostname };
 }

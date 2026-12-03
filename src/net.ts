@@ -7,6 +7,8 @@
  * page the user merely visits could reach the server via DNS rebinding.
  */
 
+import type { Config } from './config';
+
 /** Loopback bind address used unless the operator opts into something wider. */
 export const DEFAULT_BIND_HOST = '127.0.0.1';
 
@@ -20,16 +22,40 @@ export function isLoopbackHostname(hostname: string): boolean {
 }
 
 /**
- * Resolve the address to bind to: an explicit argument, then `$DIFFLEARN_HOST`,
- * then loopback. Set `DIFFLEARN_HOST=0.0.0.0` to expose a server on the
+ * Resolve the address to bind to: an explicit argument, then `$DIFFSTUDY_HOST`,
+ * then loopback. Set `DIFFSTUDY_HOST=0.0.0.0` to expose a server on the
  * network, which also requires listing the origins that may call it.
  */
 export function resolveBindHost(explicit?: string): string {
-    return explicit?.trim() || process.env.DIFFLEARN_HOST?.trim() || DEFAULT_BIND_HOST;
+    return explicit?.trim() || process.env.DIFFSTUDY_HOST?.trim() || DEFAULT_BIND_HOST;
 }
 
 /**
- * Parse a comma-separated origin allowlist, e.g. `$DIFFLEARN_ALLOWED_ORIGINS`.
+ * Refuse to serve a subscription harness beyond loopback.
+ *
+ * Claude, ChatGPT/Codex, Antigravity and Cursor plans, used directly or through
+ * Pi, may only serve the subscriber's own requests; none of them allow one plan
+ * to answer other people's. These servers have no authentication, so a wider binding would let
+ * anyone who can reach it spend the operator's plan. API-key and local-model
+ * providers are unaffected.
+ */
+export function assertHarnessNotExposed(
+    hostname: string,
+    getConfig: () => Pick<Config, 'provider' | 'useCLI'>,
+): void {
+    if (isLoopbackHostname(hostname)) return;
+    const config = getConfig();
+    if (!config.useCLI) return;
+    throw new Error(
+        `Refusing to bind ${hostname}: the '${config.provider}' provider runs your personal ` +
+        `subscription, which its terms limit to your own use. Keep the default loopback ` +
+        `binding, or switch to an API-key provider (openai, anthropic, google) or a local ` +
+        `model (ollama, lmstudio) to serve DiffStudy on a network.`,
+    );
+}
+
+/**
+ * Parse a comma-separated origin allowlist, e.g. `$DIFFSTUDY_ALLOWED_ORIGINS`.
  * A single `*` entry disables origin checking entirely.
  */
 export function parseAllowedOrigins(raw?: string): string[] {
@@ -40,7 +66,7 @@ export function parseAllowedOrigins(raw?: string): string[] {
 }
 
 /**
- * Decide whether a request's `Origin` may talk to a local DiffLearn server.
+ * Decide whether a request's `Origin` may talk to a local DiffStudy server.
  *
  * Loopback origins are always allowed so the bundled web UI keeps working.
  * Requests with no `Origin` at all are allowed because non-browser clients
@@ -61,9 +87,9 @@ export function isOriginAllowed(origin: string | undefined | null, allowed: stri
     }
 }
 
-/** Origins allowed by default, from `$DIFFLEARN_ALLOWED_ORIGINS`. */
+/** Origins allowed by default, from `$DIFFSTUDY_ALLOWED_ORIGINS`. */
 export function defaultAllowedOrigins(): string[] {
-    return parseAllowedOrigins(process.env.DIFFLEARN_ALLOWED_ORIGINS);
+    return parseAllowedOrigins(process.env.DIFFSTUDY_ALLOWED_ORIGINS);
 }
 
 /**

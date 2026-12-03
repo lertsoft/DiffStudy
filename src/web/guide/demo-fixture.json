@@ -1,0 +1,305 @@
+{
+  "title": "Demo PR: Session guard and job retry worker",
+  "project": "acme-worker-service",
+  "provenance": { "provider": "demo", "model": "prepared answer", "cached": true, "text": "Demo · prepared answer, no model ran" },
+  "diff": {
+    "target": { "kind": "branch", "base": "main", "head": "feature/session-guard", "direct": false },
+    "scope": "Branch main...feature/session-guard",
+    "stats": { "files": 5, "additions": 69, "deletions": 11 },
+    "files": [
+      {
+        "oldFile": "src/auth/session.ts",
+        "newFile": "src/auth/session.ts",
+        "isNew": false, "isDeleted": false, "isRenamed": false, "isBinary": false,
+        "additions": 12, "deletions": 3,
+        "hunks": [
+          {
+            "header": "@@ -14,5 +14,14 @@ export async function authenticateRequest(req: Request, store: SessionStore)",
+            "oldStart": 14, "oldLines": 5, "newStart": 14, "newLines": 14,
+            "lines": [
+              { "type": "context", "oldLineNumber": 14, "newLineNumber": 14, "content": "export async function authenticateRequest(req: Request, store: SessionStore) {" },
+              { "type": "delete", "oldLineNumber": 15, "content": "  const token = req.headers.get('x-session-token');" },
+              { "type": "delete", "oldLineNumber": 16, "content": "  if (!token) return null;" },
+              { "type": "delete", "oldLineNumber": 17, "content": "  return store.findByToken(token);" },
+              { "type": "add", "newLineNumber": 15, "content": "  const authHeader = req.headers.get('authorization') || '';" },
+              { "type": "add", "newLineNumber": 16, "content": "  const bearerToken = authHeader.replace(/^Bearer\\s+/i, '').trim();" },
+              { "type": "add", "newLineNumber": 17, "content": "  const queryToken = new URL(req.url).searchParams.get('token');" },
+              { "type": "add", "newLineNumber": 18, "content": "  const rawToken = bearerToken || queryToken;" },
+              { "type": "add", "newLineNumber": 19, "content": "  if (!rawToken) return null;" },
+              { "type": "add", "newLineNumber": 20, "content": "" },
+              { "type": "add", "newLineNumber": 21, "content": "  const session = await store.findByToken(rawToken);" },
+              { "type": "add", "newLineNumber": 22, "content": "  if (!session || session.revoked) return null;" },
+              { "type": "add", "newLineNumber": 23, "content": "  if (session.secret === rawToken && session.expiresAt > Date.now()) {" },
+              { "type": "add", "newLineNumber": 24, "content": "    return { userId: session.userId, role: session.role };" },
+              { "type": "add", "newLineNumber": 25, "content": "  }" },
+              { "type": "add", "newLineNumber": 26, "content": "  return null;" },
+              { "type": "context", "oldLineNumber": 18, "newLineNumber": 27, "content": "}" }
+            ]
+          }
+        ]
+      },
+      {
+        "oldFile": "src/jobs/retryWorker.ts",
+        "newFile": "src/jobs/retryWorker.ts",
+        "isNew": false, "isDeleted": false, "isRenamed": false, "isBinary": false,
+        "additions": 19, "deletions": 3,
+        "hunks": [
+          {
+            "header": "@@ -22,7 +22,23 @@ export type JobStatus = 'pending' | 'running' | 'retrying' | 'completed' | 'failed';",
+            "oldStart": 22, "oldLines": 7, "newStart": 22, "newLines": 23,
+            "lines": [
+              { "type": "context", "oldLineNumber": 22, "newLineNumber": 22, "content": "export type JobStatus = 'pending' | 'running' | 'retrying' | 'completed' | 'failed';" },
+              { "type": "context", "oldLineNumber": 23, "newLineNumber": 23, "content": "" },
+              { "type": "context", "oldLineNumber": 24, "newLineNumber": 24, "content": "export async function runJobAttempt(job: JobRecord, runner: JobRunner, db: JobDB) {" },
+              { "type": "delete", "oldLineNumber": 25, "content": "  job.status = 'running';" },
+              { "type": "delete", "oldLineNumber": 26, "content": "  await runner.execute(job);" },
+              { "type": "delete", "oldLineNumber": 27, "content": "  job.status = 'completed';" },
+              { "type": "add", "newLineNumber": 25, "content": "  if (job.status !== 'pending' && job.status !== 'retrying') return;" },
+              { "type": "add", "newLineNumber": 26, "content": "  job.status = 'running';" },
+              { "type": "add", "newLineNumber": 27, "content": "  await db.save(job);" },
+              { "type": "add", "newLineNumber": 28, "content": "" },
+              { "type": "add", "newLineNumber": 29, "content": "  try {" },
+              { "type": "add", "newLineNumber": 30, "content": "    await runner.execute(job);" },
+              { "type": "add", "newLineNumber": 31, "content": "    job.status = 'completed';" },
+              { "type": "add", "newLineNumber": 32, "content": "    await db.save(job);" },
+              { "type": "add", "newLineNumber": 33, "content": "  } catch (err) {" },
+              { "type": "add", "newLineNumber": 34, "content": "    job.retries += 1;" },
+              { "type": "add", "newLineNumber": 35, "content": "    if (job.retries < job.maxRetries) {" },
+              { "type": "add", "newLineNumber": 36, "content": "      job.status = 'retrying';" },
+              { "type": "add", "newLineNumber": 37, "content": "      await db.save(job);" },
+              { "type": "add", "newLineNumber": 38, "content": "      setTimeout(() => void runJobAttempt(job, runner, db), 1000 * job.retries);" },
+              { "type": "add", "newLineNumber": 39, "content": "    } else {" },
+              { "type": "add", "newLineNumber": 40, "content": "      job.status = 'failed';" },
+              { "type": "add", "newLineNumber": 41, "content": "      await db.save(job);" },
+              { "type": "add", "newLineNumber": 42, "content": "    }" },
+              { "type": "add", "newLineNumber": 43, "content": "  }" },
+              { "type": "context", "oldLineNumber": 28, "newLineNumber": 44, "content": "}" }
+            ]
+          }
+        ]
+      },
+      {
+        "oldFile": "tests/jobs/retryWorker.test.ts",
+        "newFile": "tests/jobs/retryWorker.test.ts",
+        "isNew": true, "isDeleted": false, "isRenamed": false, "isBinary": false,
+        "additions": 30, "deletions": 0,
+        "hunks": [
+          {
+            "header": "@@ -0,0 +1,30 @@",
+            "oldStart": 0, "oldLines": 0, "newStart": 1, "newLines": 30,
+            "lines": [
+              { "type": "add", "newLineNumber": 1, "content": "import { describe, expect, test } from 'bun:test';" },
+              { "type": "add", "newLineNumber": 2, "content": "import { runJobAttempt } from '../../src/jobs/retryWorker';" },
+              { "type": "add", "newLineNumber": 3, "content": "import { fakeDb, fakeRunner, makeJob } from './helpers';" },
+              { "type": "add", "newLineNumber": 4, "content": "" },
+              { "type": "add", "newLineNumber": 5, "content": "describe('runJobAttempt', () => {" },
+              { "type": "add", "newLineNumber": 6, "content": "  test('completes a pending job and saves each step', async () => {" },
+              { "type": "add", "newLineNumber": 7, "content": "    const db = fakeDb();" },
+              { "type": "add", "newLineNumber": 8, "content": "    const job = makeJob({ status: 'pending' });" },
+              { "type": "add", "newLineNumber": 9, "content": "    await runJobAttempt(job, fakeRunner(), db);" },
+              { "type": "add", "newLineNumber": 10, "content": "    expect(db.saved.map((j) => j.status)).toEqual(['running', 'completed']);" },
+              { "type": "add", "newLineNumber": 11, "content": "  });" },
+              { "type": "add", "newLineNumber": 12, "content": "" },
+              { "type": "add", "newLineNumber": 13, "content": "  test('moves to retrying when the runner throws', async () => {" },
+              { "type": "add", "newLineNumber": 14, "content": "    const db = fakeDb();" },
+              { "type": "add", "newLineNumber": 15, "content": "    const job = makeJob({ status: 'pending', maxRetries: 3 });" },
+              { "type": "add", "newLineNumber": 16, "content": "    await runJobAttempt(job, fakeRunner({ fail: true }), db);" },
+              { "type": "add", "newLineNumber": 17, "content": "    expect(job.status).toBe('retrying');" },
+              { "type": "add", "newLineNumber": 18, "content": "    expect(job.retries).toBe(1);" },
+              { "type": "add", "newLineNumber": 19, "content": "  });" },
+              { "type": "add", "newLineNumber": 20, "content": "" },
+              { "type": "add", "newLineNumber": 21, "content": "  test('fails after the last retry', async () => {" },
+              { "type": "add", "newLineNumber": 22, "content": "    const job = makeJob({ status: 'retrying', retries: 2, maxRetries: 3 });" },
+              { "type": "add", "newLineNumber": 23, "content": "    await runJobAttempt(job, fakeRunner({ fail: true }), fakeDb());" },
+              { "type": "add", "newLineNumber": 24, "content": "    expect(job.status).toBe('failed');" },
+              { "type": "add", "newLineNumber": 25, "content": "  });" },
+              { "type": "add", "newLineNumber": 26, "content": "" },
+              { "type": "add", "newLineNumber": 27, "content": "  test('ignores a job that is already running', async () => {" },
+              { "type": "add", "newLineNumber": 28, "content": "    expect(await runJobAttempt(makeJob({ status: 'running' }), fakeRunner(), fakeDb())).toBeUndefined();" },
+              { "type": "add", "newLineNumber": 29, "content": "  });" },
+              { "type": "add", "newLineNumber": 30, "content": "});" }
+            ]
+          }
+        ]
+      },
+      {
+        "oldFile": "README.md",
+        "newFile": "README.md",
+        "isNew": false, "isDeleted": false, "isRenamed": false, "isBinary": false,
+        "additions": 4, "deletions": 1,
+        "hunks": [
+          {
+            "header": "@@ -31,4 +31,7 @@ ## Authentication",
+            "oldStart": 31, "oldLines": 4, "newStart": 31, "newLines": 7,
+            "lines": [
+              { "type": "context", "oldLineNumber": 31, "newLineNumber": 31, "content": "## Authentication" },
+              { "type": "context", "oldLineNumber": 32, "newLineNumber": 32, "content": "" },
+              { "type": "delete", "oldLineNumber": 33, "content": "Send the session token in the `x-session-token` header." },
+              { "type": "add", "newLineNumber": 33, "content": "Send the session token as `Authorization: Bearer <token>`." },
+              { "type": "add", "newLineNumber": 34, "content": "For links that cannot set headers, `?token=<token>` is also accepted." },
+              { "type": "add", "newLineNumber": 35, "content": "" },
+              { "type": "add", "newLineNumber": 36, "content": "Revoked and expired sessions are rejected." },
+              { "type": "context", "oldLineNumber": 34, "newLineNumber": 37, "content": "" }
+            ]
+          }
+        ]
+      },
+      {
+        "oldFile": "bun.lock",
+        "newFile": "bun.lock",
+        "isNew": false, "isDeleted": false, "isRenamed": false, "isBinary": false,
+        "additions": 4, "deletions": 4,
+        "hunks": [
+          {
+            "header": "@@ -88,8 +88,8 @@",
+            "oldStart": 88, "oldLines": 8, "newStart": 88, "newLines": 8,
+            "lines": [
+              { "type": "delete", "oldLineNumber": 88, "content": "    \"bun-types\": [\"bun-types@1.2.4\", \"\", {}, \"sha512-0f1a\"]," },
+              { "type": "delete", "oldLineNumber": 89, "content": "    \"undici-types\": [\"undici-types@6.20.0\", \"\", {}, \"sha512-9b7c\"]," },
+              { "type": "delete", "oldLineNumber": 90, "content": "    \"typescript\": [\"typescript@5.7.2\", \"\", {}, \"sha512-3d2e\"]," },
+              { "type": "delete", "oldLineNumber": 91, "content": "    \"zod\": [\"zod@3.23.8\", \"\", {}, \"sha512-77aa\"]," },
+              { "type": "add", "newLineNumber": 88, "content": "    \"bun-types\": [\"bun-types@1.2.9\", \"\", {}, \"sha512-41bd\"]," },
+              { "type": "add", "newLineNumber": 89, "content": "    \"undici-types\": [\"undici-types@6.21.0\", \"\", {}, \"sha512-c0de\"]," },
+              { "type": "add", "newLineNumber": 90, "content": "    \"typescript\": [\"typescript@5.8.3\", \"\", {}, \"sha512-5e6f\"]," },
+              { "type": "add", "newLineNumber": 91, "content": "    \"zod\": [\"zod@3.24.2\", \"\", {}, \"sha512-88bb\"]," }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "suggest": {
+    "mode": "suggest",
+    "diffHash": "demo-session-guard-v2",
+    "llmAvailable": true,
+    "suggestions": [
+      {
+        "skillId": "security-audit",
+        "label": "Security check",
+        "icon": "🛡️",
+        "name": "security-audit",
+        "kind": "security",
+        "reason": "Touches authentication, session secrets and request parsing",
+        "evidence": ["src/auth/session.ts:16", "src/auth/session.ts:17", "src/auth/session.ts:23"],
+        "autoRun": false,
+        "command": "diffstudy security-check --base main --head feature/session-guard",
+        "briefCommand": "diffstudy brief security-check --base main --head feature/session-guard"
+      },
+      {
+        "skillId": "audit-state-machines",
+        "label": "State & workflow check",
+        "icon": "🔄",
+        "name": "audit-state-machines",
+        "kind": "state",
+        "reason": "Changes job status transitions and retries in 8 lines",
+        "evidence": ["src/jobs/retryWorker.ts:25", "src/jobs/retryWorker.ts:36", "src/jobs/retryWorker.ts:38"],
+        "autoRun": false,
+        "command": "diffstudy state-check --base main --head feature/session-guard",
+        "briefCommand": "diffstudy brief state-check --base main --head feature/session-guard"
+      }
+    ]
+  },
+  "responses": {
+    "explain": {
+      "content": "### What this change does\n\nTwo parts of the service change.\n\n1. **Session lookup** (`src/auth/session.ts`)\n   - Reads the token from `Authorization: Bearer <token>` instead of the custom `x-session-token` header, with a `?token=` query fallback.\n   - Rejects revoked sessions, checks the stored secret, and checks `expiresAt` before returning the user.\n2. **Job retries** (`src/jobs/retryWorker.ts`)\n   - Only `pending` or `retrying` jobs start.\n   - Every transition (`running`, `completed`, `retrying`, `failed`) is saved with `db.save(job)`.\n   - A failed attempt retries after `1000 * job.retries` ms until `maxRetries`.\n\nThe new test file covers the happy path, one retry, the final failure, and a job that is already running. The README documents the new header.\n\n**Worth a closer look:** the query-string token at `src/auth/session.ts:17` and the gap between the status check and the save at `src/jobs/retryWorker.ts:25`.",
+      "followUps": [
+        { "id": "explain-diff", "label": "Study guide", "icon": "📖", "name": "explain-diff", "summary": "A guided walkthrough with diagrams and a short quiz" },
+        { "id": "anatomy", "label": "Visual diagram", "icon": "⚙️", "name": "anatomy", "summary": "The retry mechanism drawn as an interactive figure" },
+        { "id": "socratic-tutor", "label": "Quiz me", "icon": "🎓", "name": "socratic-tutor", "summary": "Questions until you know the change" }
+      ]
+    },
+    "summary": "- **5 files** changed, +69 −11, on `feature/session-guard`.\n- `src/auth/session.ts`: bearer tokens with a `?token=` fallback, plus revocation and expiry checks.\n- `src/jobs/retryWorker.ts`: saved status transitions and timer-based retries.\n- `tests/jobs/retryWorker.test.ts`: four tests for the retry loop.\n- `README.md`: documents the new header. `bun.lock`: dependency bumps.",
+    "check": {
+      "plan": { "run": ["review", "security-audit", "audit-state-machines"], "skipped": [] },
+      "verdict": "Not ready to merge: the URL token leaks credentials and two workers can run the same job",
+      "verdictLevel": "needs-changes",
+      "incomplete": [],
+      "sections": [
+        {
+          "id": "review",
+          "verdict": "Needs changes — non-Bearer headers pass through and retries are lost on restart",
+          "label": "Code review",
+          "icon": "📋",
+          "cached": false,
+          "content": "1. **Non-Bearer headers pass through** (`src/auth/session.ts:16`). `replace(/^Bearer\\s+/i, '')` leaves `Basic dXNlcjpwYXNz` unchanged and sends it to `findByToken`. Match `^Bearer\\s+(\\S+)$` and reject anything else.\n2. **Retries are lost on restart** (`src/jobs/retryWorker.ts:38`). The timer lives in memory; a restart leaves the row in `retrying` forever.\n3. **The error is dropped** (`src/jobs/retryWorker.ts:33`). Save `err.message` as `lastError` so failed jobs can be diagnosed.\n\nTests cover the retry loop well; nothing covers the new header parsing."
+        },
+        {
+          "id": "security-audit",
+          "verdict": "Needs changes — the session token can leak through the URL",
+          "label": "Security check",
+          "icon": "🛡️",
+          "cached": false,
+          "content": "#### High: session token accepted in the URL (`src/auth/session.ts:17`)\n- Query strings end up in proxy access logs, browser history and `Referer` headers.\n- **Fix:** remove the `queryToken` fallback; accept `Authorization: Bearer` only.\n- **Test:** a request with `?token=` and no header returns `null`.\n\n#### Medium: secret compared with `===` (`src/auth/session.ts:23`)\n- String comparison can leak timing.\n- **Fix:** compare SHA-256 digests with `crypto.timingSafeEqual`."
+        },
+        {
+          "id": "audit-state-machines",
+          "verdict": "Needs changes — two workers can claim the same job",
+          "label": "State & workflow check",
+          "icon": "🔄",
+          "cached": false,
+          "content": "**Machine:** `JobRecord.status` (`pending`, `running`, `retrying`, `completed`, `failed`).\n\n#### High: two workers can run one job (`src/jobs/retryWorker.ts:25`)\n1. Worker A reads `pending` and passes the guard.\n2. Worker B reads `pending` before A's `db.save(job)` lands (line 27).\n3. Both call `runner.execute(job)`.\n\n**Fix:** claim the job atomically: `UPDATE jobs SET status='running' WHERE id=? AND status IN ('pending','retrying')`.\n\n#### Medium: `retrying` can be orphaned (`src/jobs/retryWorker.ts:38`)\nStore `nextRetryAt` and let a sweeper pick due jobs instead of an in-memory timer."
+        }
+      ]
+    },
+    "review": {
+      "verdict": "Needs changes: header parsing and lost retries",
+      "content": "1. **Non-Bearer headers pass through** (`src/auth/session.ts:16`). `replace(/^Bearer\\s+/i, '')` leaves `Basic dXNlcjpwYXNz` unchanged and sends it to `findByToken`.\n2. **Retries are lost on restart** (`src/jobs/retryWorker.ts:38`). The timer lives in memory.\n3. **The error is dropped** (`src/jobs/retryWorker.ts:33`)."
+    },
+    "skills": {
+      "security-audit": "#### High: session token accepted in the URL (`src/auth/session.ts:17`)\nQuery strings end up in proxy logs, browser history and `Referer` headers. Remove the `?token=` fallback.\n\n#### Medium: weak Bearer parsing (`src/auth/session.ts:16`)\nNon-Bearer headers pass through as tokens. Match `^Bearer\\s+(\\S+)$` explicitly.\n\n#### Medium: `===` on the secret (`src/auth/session.ts:23`)\nUse `crypto.timingSafeEqual` on fixed-length digests.\n\n**Regression tests:** reject `Authorization: Basic …`, reject `?token=…`, and return `null` for expired or revoked sessions.",
+      "audit-state-machines": "| From | Event | Guard | To | Risk |\n| :--- | :--- | :--- | :--- | :--- |\n| `pending`, `retrying` | attempt starts | status is pending or retrying | `running` | Race before `db.save` |\n| `running` | runner resolves | none | `completed` | Overwrite if doubled |\n| `running` | runner throws | `retries < maxRetries` | `retrying` | Lost on crash |\n| `running` | runner throws | `retries >= maxRetries` | `failed` | Terminal |\n\n**Fix:** claim jobs with an atomic update in `JobDB`, and store `nextRetryAt` instead of scheduling an in-memory timer (`src/jobs/retryWorker.ts:38`)."
+    },
+    "quiz": [
+      "I'll start by finding out what you already know. Three areas: token handling, claiming a job, and retries that survive a crash.\n\n**Question 1 of 3.** Look at `src/auth/session.ts:16`:\n\n```ts\nconst bearerToken = authHeader.replace(/^Bearer\\s+/i, '').trim();\n```\n\nA client sends `Authorization: Basic dXNlcjpwYXNz`. What ends up in `bearerToken`, and what happens next?",
+      "Right. `replace` returns the string unchanged when the pattern does not match, so `bearerToken` is `Basic dXNlcjpwYXNz` and it goes straight to `store.findByToken()`.\n\n**Question 2 of 3.** Now `src/jobs/retryWorker.ts:25-27`. Two workers receive the same `pending` job a millisecond apart. Why doesn't the guard on line 25 stop both of them from running it?",
+      "Exactly: there is an `await` between reading `job.status` in memory and saving `running`, so both workers pass the guard before either write lands. An atomic update closes that window.\n\n**Question 3 of 3.** A job fails once, `retrying` is saved, and the process restarts 200 ms later, before the timer fires. What state is the job stuck in, and what one field would let another worker pick it up?",
+      "Yes: it stays in `retrying` forever, because nothing outside the dead process knows to wake it. A saved `nextRetryAt` lets any worker find due jobs.\n\nYou answered all three. Say \"harder\" for another round, or press **End**."
+    ],
+    "ask": {
+      "generic": "This demo PR changes how `src/auth/session.ts` reads and checks session tokens, and how `src/jobs/retryWorker.ts` saves job status and retries failed attempts.\n\nTry \"is this safe?\" (Security check), \"can this race?\" (State & workflow check), \"walk me through it\" (Study guide), or \"quiz me\".",
+      "byFile": {
+        "src/auth/session.ts": "This station moves authentication from a custom `x-session-token` header to `Authorization: Bearer`, adds a `?token=` fallback, and checks `revoked`, `secret` and `expiresAt`.\n\nTwo lines deserve attention: line 16 uses `replace` instead of a match, so a `Basic …` header is not rejected, and line 17 reads the token from the URL, which leaks it into logs.",
+        "src/jobs/retryWorker.ts": "This station turns `runJobAttempt` into a five-state lifecycle with retries.\n\nLines 25 to 27 check the status in memory and save afterwards, so two workers can both pass the guard. Line 38 schedules the retry in memory, so a crash leaves the job in `retrying`.",
+        "tests/jobs/retryWorker.test.ts": "These four tests cover the happy path, one retry, the final failure, and a job that is already running. None of them runs two attempts at once, so the race at `src/jobs/retryWorker.ts:25` is untested."
+      },
+      "routes": [
+        { "pattern": "\\b(safe|secure|security|vulnerab|leak|token|xss|csrf)", "matched": "is this safe", "kind": "skill", "skillId": "security-audit", "label": "Security check" },
+        { "pattern": "\\b(race|racy|deadlock|stuck|concurren|state machine)", "matched": "can this race", "kind": "skill", "skillId": "audit-state-machines", "label": "State & workflow check" },
+        { "pattern": "\\b(merge|ship|ready)\\b", "matched": "can we merge", "kind": "check", "label": "Check" },
+        { "pattern": "\\b(quiz|teach|drill) me\\b|\\bhelp me master\\b", "matched": "quiz me", "kind": "skill", "skillId": "socratic-tutor", "label": "Quiz me" },
+        { "pattern": "\\b(draw|diagram|visuali[sz]e)\\b", "matched": "draw", "kind": "skill", "skillId": "anatomy", "label": "Visual diagram" },
+        { "pattern": "\\b(walk me through|study guide|step by step)\\b", "matched": "walk me through", "kind": "skill", "skillId": "explain-diff", "label": "Study guide" }
+      ]
+    }
+  },
+  "artifacts": [
+    {
+      "skillId": "explain-diff",
+      "name": "2026-12-01-study-guide-acme-worker-service-session-guard.html",
+      "path": "/guide/samples/study-guide-sample.html",
+      "url": "/guide/samples/study-guide-sample.html",
+      "format": "html",
+      "size": 14801,
+      "modifiedAt": "2026-12-01T15:20:00.000Z",
+      "kind": "study-guide",
+      "label": "Study guide",
+      "project": "acme-worker-service",
+      "scope": "Demo PR",
+      "source": "diffstudy"
+    },
+    {
+      "skillId": "anatomy",
+      "name": "2026-12-01-diagram-acme-worker-service-retry-worker.html",
+      "path": "/guide/samples/anatomy-sample.html",
+      "url": "/guide/samples/anatomy-sample.html",
+      "format": "html",
+      "size": 13463,
+      "modifiedAt": "2026-12-01T15:42:00.000Z",
+      "kind": "diagram",
+      "label": "Visual diagram",
+      "project": "acme-worker-service",
+      "scope": "Demo PR",
+      "source": "diffstudy"
+    }
+  ]
+}

@@ -7,7 +7,7 @@ import { loadConfig, isLLMAvailable, detectProvider, isCLIAvailable, getCLIComma
 describe('Config', () => {
     const originalEnv = { ...process.env };
 
-    // Pretend the developer has no ~/.difflearn, so these tests only exercise
+    // Pretend the developer has no ~/.diffstudy, so these tests only exercise
     // environment variables. Injected rather than mocked, because a global `fs`
     // mock would break unrelated tests running in the same process.
     beforeAll(() => setConfigFileSource({ exists: () => false }));
@@ -15,14 +15,14 @@ describe('Config', () => {
 
     beforeEach(() => {
         // Clear all LLM-related env vars before each test
-        delete process.env.DIFFLEARN_LLM_PROVIDER;
+        delete process.env.DIFFSTUDY_LLM_PROVIDER;
         delete process.env.OPENAI_API_KEY;
         delete process.env.ANTHROPIC_API_KEY;
         delete process.env.GOOGLE_AI_API_KEY;
-        delete process.env.DIFFLEARN_MODEL;
-        delete process.env.DIFFLEARN_TEMPERATURE;
-        delete process.env.DIFFLEARN_MAX_TOKENS;
-        delete process.env.DIFFLEARN_BASE_URL;
+        delete process.env.DIFFSTUDY_MODEL;
+        delete process.env.DIFFSTUDY_TEMPERATURE;
+        delete process.env.DIFFSTUDY_MAX_TOKENS;
+        delete process.env.DIFFSTUDY_BASE_URL;
     });
 
     afterEach(() => {
@@ -49,8 +49,8 @@ describe('Config', () => {
             expect(config.apiKey).toBe('test-key');
         });
 
-        test('should respect DIFFLEARN_LLM_PROVIDER env var', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'anthropic';
+        test('should respect DIFFSTUDY_LLM_PROVIDER env var', () => {
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'anthropic';
             process.env.ANTHROPIC_API_KEY = 'test-key';
             const config = loadConfig();
 
@@ -58,16 +58,30 @@ describe('Config', () => {
         });
 
         test('should use CLI provider without API key', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'gemini-cli';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'antigravity';
             const config = loadConfig();
 
-            expect(config.provider).toBe('gemini-cli');
+            expect(config.provider).toBe('antigravity');
             expect(config.useCLI).toBe(true);
             expect(config.apiKey).toBe('local');
         });
 
+        test('should point removed gemini-cli configs at antigravity', () => {
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'gemini-cli';
+
+            expect(() => loadConfig()).toThrow('DIFFSTUDY_LLM_PROVIDER=antigravity');
+        });
+
+        test('should leave the Pi model to Pi unless DIFFSTUDY_MODEL is set', () => {
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'pi';
+            expect(loadConfig().model).toBe('pi');
+
+            process.env.DIFFSTUDY_MODEL = 'openai/gpt-5';
+            expect(loadConfig().model).toBe('openai/gpt-5');
+        });
+
         test('should use Ollama provider with default base URL', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'ollama';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'ollama';
             const config = loadConfig();
 
             expect(config.provider).toBe('ollama');
@@ -77,7 +91,7 @@ describe('Config', () => {
         });
 
         test('should use LM Studio provider with default base URL', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'lmstudio';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'lmstudio';
             const config = loadConfig();
 
             expect(config.provider).toBe('lmstudio');
@@ -86,16 +100,16 @@ describe('Config', () => {
         });
 
         test('should use custom base URL for local providers', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'ollama';
-            process.env.DIFFLEARN_BASE_URL = 'http://localhost:8080/v1';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'ollama';
+            process.env.DIFFSTUDY_BASE_URL = 'http://localhost:8080/v1';
             const config = loadConfig();
 
             expect(config.baseUrl).toBe('http://localhost:8080/v1');
         });
 
         test('should use custom model for Ollama', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'ollama';
-            process.env.DIFFLEARN_MODEL = 'codellama';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'ollama';
+            process.env.DIFFSTUDY_MODEL = 'codellama';
             const config = loadConfig();
 
             expect(config.model).toBe('codellama');
@@ -103,7 +117,7 @@ describe('Config', () => {
 
         test('should use custom model when specified', () => {
             process.env.OPENAI_API_KEY = 'test-key';
-            process.env.DIFFLEARN_MODEL = 'gpt-4-turbo';
+            process.env.DIFFSTUDY_MODEL = 'gpt-4-turbo';
             const config = loadConfig();
 
             expect(config.model).toBe('gpt-4-turbo');
@@ -111,7 +125,7 @@ describe('Config', () => {
 
         test('should parse temperature as float', () => {
             process.env.OPENAI_API_KEY = 'test-key';
-            process.env.DIFFLEARN_TEMPERATURE = '0.7';
+            process.env.DIFFSTUDY_TEMPERATURE = '0.7';
             const config = loadConfig();
 
             expect(config.temperature).toBe(0.7);
@@ -119,14 +133,14 @@ describe('Config', () => {
 
         test('should parse maxTokens as integer', () => {
             process.env.OPENAI_API_KEY = 'test-key';
-            process.env.DIFFLEARN_MAX_TOKENS = '8192';
+            process.env.DIFFSTUDY_MAX_TOKENS = '8192';
             const config = loadConfig();
 
             expect(config.maxTokens).toBe(8192);
         });
 
         test('should throw for unknown provider', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'unknown-provider';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'unknown-provider';
 
             expect(() => loadConfig()).toThrow('Unknown LLM provider');
         });
@@ -141,7 +155,7 @@ describe('Config', () => {
         });
 
         test('should return true for CLI providers', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'gemini-cli';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'pi';
             const config = loadConfig();
 
             expect(isLLMAvailable(config)).toBe(true);
@@ -159,14 +173,14 @@ describe('Config', () => {
         });
 
         test('should return true for Ollama provider', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'ollama';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'ollama';
             const config = loadConfig();
 
             expect(isLLMAvailable(config)).toBe(true);
         });
 
         test('should return true for LM Studio provider', () => {
-            process.env.DIFFLEARN_LLM_PROVIDER = 'lmstudio';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'lmstudio';
             const config = loadConfig();
 
             expect(isLLMAvailable(config)).toBe(true);
@@ -205,8 +219,8 @@ describe('Config', () => {
     });
 
     describe('getCLICommand()', () => {
-        test('should return correct command for gemini-cli', () => {
-            expect(getCLICommand('gemini-cli')).toBe('gemini');
+        test('should return correct command for pi', () => {
+            expect(getCLICommand('pi')).toBe('pi');
         });
 
         test('should return correct command for claude-code', () => {
@@ -217,18 +231,22 @@ describe('Config', () => {
             expect(getCLICommand('cursor-cli')).toBe('agent');
         });
 
+        test('should return correct command for antigravity', () => {
+            expect(getCLICommand('antigravity')).toBe('agy');
+        });
+
         test('should return undefined for non-CLI providers', () => {
             expect(getCLICommand('openai')).toBeUndefined();
         });
     });
 
     describe('getCLIAuthCommand()', () => {
-        test('should return correct auth command for gemini-cli', () => {
-            expect(getCLIAuthCommand('gemini-cli')).toEqual(['gemini']);
+        test('should return correct auth command for antigravity', () => {
+            expect(getCLIAuthCommand('antigravity')).toEqual(['agy']);
         });
 
         test('should return correct auth command for claude-code', () => {
-            expect(getCLIAuthCommand('claude-code')).toEqual(['claude']);
+            expect(getCLIAuthCommand('claude-code')).toEqual(['claude', 'auth', 'login']);
         });
 
         test('should return correct auth command for cursor-cli', () => {

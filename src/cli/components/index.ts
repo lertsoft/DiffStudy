@@ -1,4 +1,2 @@
-export { DiffViewer } from './DiffViewer';
-export { ChatPanel } from './ChatPanel';
-export { App, type DiffMode } from './App';
+export { UnifiedDashboard, type DashboardServices } from './UnifiedDashboard';
 export { ConfigWizard } from './ConfigWizard';

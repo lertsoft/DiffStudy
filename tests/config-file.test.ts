@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import { existsSync, statSync } from 'fs';
 import { join } from 'path';
-import { loadConfig, setConfigFileSource } from '../src/config';
+import { harnessEnv, loadConfig, setConfigFileSource } from '../src/config';
 
 let fileContent = '';
 
@@ -11,7 +11,7 @@ describe('Config file loading', () => {
     // A fake config file, injected rather than mocked: a global `fs` mock would
     // break every other module in the process that touches the filesystem.
     beforeAll(() => setConfigFileSource({
-        file: '/mock/home/.difflearn',
+        file: '/mock/home/.diffstudy',
         exists: () => true,
         read: () => fileContent,
     }));
@@ -20,12 +20,12 @@ describe('Config file loading', () => {
 
     beforeEach(() => {
         process.env = { ...originalEnv };
-        delete process.env.DIFFLEARN_LLM_PROVIDER;
+        delete process.env.DIFFSTUDY_LLM_PROVIDER;
         delete process.env.OPENAI_API_KEY;
-        delete process.env.DIFFLEARN_MODEL;
-        delete process.env.DIFFLEARN_BASE_URL;
-        delete process.env.DIFFLEARN_TEMPERATURE;
-        delete process.env.DIFFLEARN_MAX_TOKENS;
+        delete process.env.DIFFSTUDY_MODEL;
+        delete process.env.DIFFSTUDY_BASE_URL;
+        delete process.env.DIFFSTUDY_TEMPERATURE;
+        delete process.env.DIFFSTUDY_MAX_TOKENS;
         fileContent = '';
     });
 
@@ -34,14 +34,14 @@ describe('Config file loading', () => {
         fileContent = '';
     });
 
-    test('loads values from ~/.difflearn', () => {
+    test('loads values from ~/.diffstudy', () => {
         fileContent = [
-            '# DiffLearn config',
-            'DIFFLEARN_LLM_PROVIDER=ollama',
-            'DIFFLEARN_MODEL=llama3.2',
-            'DIFFLEARN_BASE_URL=http://localhost:11434/v1',
-            'DIFFLEARN_TEMPERATURE=0.6',
-            'DIFFLEARN_MAX_TOKENS=8000',
+            '# DiffStudy config',
+            'DIFFSTUDY_LLM_PROVIDER=ollama',
+            'DIFFSTUDY_MODEL=llama3.2',
+            'DIFFSTUDY_BASE_URL=http://localhost:11434/v1',
+            'DIFFSTUDY_TEMPERATURE=0.6',
+            'DIFFSTUDY_MAX_TOKENS=8000',
             '',
         ].join('\n');
 
@@ -57,16 +57,40 @@ describe('Config file loading', () => {
     });
 
     test('environment variables override file config', () => {
-        fileContent = 'DIFFLEARN_LLM_PROVIDER=ollama\nDIFFLEARN_MODEL=llama3.2\n';
-        process.env.DIFFLEARN_LLM_PROVIDER = 'openai';
+        fileContent = 'DIFFSTUDY_LLM_PROVIDER=ollama\nDIFFSTUDY_MODEL=llama3.2\n';
+        process.env.DIFFSTUDY_LLM_PROVIDER = 'openai';
         process.env.OPENAI_API_KEY = 'test-key';
-        process.env.DIFFLEARN_MODEL = 'gpt-4o-mini';
+        process.env.DIFFSTUDY_MODEL = 'gpt-4o-mini';
 
         const config = loadConfig();
 
         expect(config.provider).toBe('openai');
         expect(config.apiKey).toBe('test-key');
         expect(config.model).toBe('gpt-4o-mini');
+    });
+
+    // `claude -p` bills ANTHROPIC_API_KEY over the user's plan whenever it is
+    // set, so a key saved for the `anthropic` provider must not reach it.
+    test('keeps API keys from ~/.diffstudy out of subscription harnesses', () => {
+        delete process.env.ANTHROPIC_API_KEY;
+        fileContent = 'DIFFSTUDY_LLM_PROVIDER=claude-code\nANTHROPIC_API_KEY=sk-from-file\n';
+
+        const config = loadConfig();
+        const env = harnessEnv();
+
+        expect(config.provider).toBe('claude-code');
+        expect(process.env.ANTHROPIC_API_KEY).toBe('sk-from-file');
+        expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+        expect(env.DIFFSTUDY_LLM_PROVIDER).toBe('claude-code');
+    });
+
+    test('passes through API keys the user exported in their shell', () => {
+        process.env.OPENAI_API_KEY = 'sk-from-shell';
+        fileContent = 'DIFFSTUDY_LLM_PROVIDER=codex\nOPENAI_API_KEY=sk-from-file\n';
+
+        loadConfig();
+
+        expect(harnessEnv().OPENAI_API_KEY).toBe('sk-from-shell');
     });
 
     // Guards against reintroducing `mock.module('fs', ...)`, which is

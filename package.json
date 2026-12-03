@@ -1,22 +1,22 @@
 {
-  "name": "difflearn",
+  "name": "diffstudy",
   "author": "lertsoft",
   "version": "0.4.0",
   "description": "Interactive git diff learning tool with LLM-powered explanations",
   "type": "module",
   "bin": {
-    "difflearn": "./src/cli/index.tsx"
+    "diffstudy": "./src/cli/index.tsx"
   },
   "scripts": {
     "dev": "bun run src/cli/index.tsx",
     "web": "bun run src/cli/index.tsx web",
     "build": "bun build src/cli/index.tsx --outdir dist/cli --target node",
-    "build:macos": "bun build src/cli/index.tsx --compile --outfile dist/difflearn-macos",
-    "build:macos-arm": "bun build src/cli/index.tsx --compile --target=bun-darwin-arm64 --outfile dist/difflearn-macos-arm64",
-    "build:macos-x64": "bun build src/cli/index.tsx --compile --target=bun-darwin-x64 --outfile dist/difflearn-macos-x64",
-    "build:linux": "bun build src/cli/index.tsx --compile --target=bun-linux-x64 --outfile dist/difflearn-linux-x64",
-    "build:linux-arm": "bun build src/cli/index.tsx --compile --target=bun-linux-arm64 --outfile dist/difflearn-linux-arm64",
-    "build:windows": "bun build src/cli/index.tsx --compile --target=bun-windows-x64 --outfile dist/difflearn-windows-x64.exe",
+    "build:macos": "bun build src/cli/index.tsx --compile --outfile dist/diffstudy-macos",
+    "build:macos-arm": "bun build src/cli/index.tsx --compile --target=bun-darwin-arm64 --outfile dist/diffstudy-macos-arm64",
+    "build:macos-x64": "bun build src/cli/index.tsx --compile --target=bun-darwin-x64 --outfile dist/diffstudy-macos-x64",
+    "build:linux": "bun build src/cli/index.tsx --compile --target=bun-linux-x64 --outfile dist/diffstudy-linux-x64",
+    "build:linux-arm": "bun build src/cli/index.tsx --compile --target=bun-linux-arm64 --outfile dist/diffstudy-linux-arm64",
+    "build:windows": "bun build src/cli/index.tsx --compile --target=bun-windows-x64 --outfile dist/diffstudy-windows-x64.exe",
     "build:all": "bun run build:macos-arm && bun run build:macos-x64 && bun run build:linux && bun run build:linux-arm && bun run build:windows",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
@@ -63,7 +63,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/lertsoft/DiffLearn"
+    "url": "https://github.com/lertsoft/DiffStudy"
   },
   "engines": {
     "bun": ">=1.0.0"

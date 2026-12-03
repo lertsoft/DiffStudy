@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DiffStudy Visual Diagram — Session Gate &amp; Retry Escapement</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --plate: #131922;
+      --border: #2a3340;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --bad: #f85149;
+      --mono: 'JetBrains Mono', ui-monospace, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .iso-plate {
+      width: min(980px, 100%);
+      background: var(--plate);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px 18px;
+      box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45);
+    }
+    .plate-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .kicker {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      font-weight: 600;
+    }
+    h1 { margin: 2px 0 4px; font-size: 20px; }
+    .hint { margin: 0; font-size: 12.5px; color: var(--muted); }
+    .readout {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .pill {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #0d1117;
+      border: 1px solid var(--border);
+    }
+    .pill strong { color: var(--accent); }
+    .pill.ok strong { color: var(--ok); }
+    .pill.warn strong { color: var(--warn); }
+    .pill.bad strong { color: var(--bad); }
+    .stage {
+      width: 100%;
+      background: radial-gradient(circle at 50% 35%, #1a2332 0%, #0d1117 78%);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    svg { display: block; width: 100%; height: auto; }
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .btn-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    button {
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 7px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #1c2430;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active { background: var(--accent); border-color: var(--accent); color: #09111a; font-weight: 600; }
+    .caption {
+      font-size: 12.5px;
+      color: var(--muted);
+      flex: 1;
+      min-width: 220px;
+      text-align: right;
+    }
+  </style>
+</head>
+<body>
+  <div class="iso-plate">
+    <div class="plate-top">
+      <div>
+        <div class="kicker">⚙️ DiffStudy · anatomy Sample Isometric Figure</div>
+        <h1>Session Gate &amp; Retry Escapement Rig</h1>
+        <p class="hint">Click a state below to actuate the isometric lock-pins, retry ratchet, and live dial gauge.</p>
+      </div>
+      <div class="readout" aria-live="polite">
+        <div class="pill" id="statePill">STATE: <strong>PENDING</strong></div>
+        <div class="pill" id="retryPill">RETRIES: <strong>0 / 3</strong></div>
+        <div class="pill" id="lockPill">CAS LOCK: <strong>OPEN</strong></div>
+      </div>
+    </div>
+
+    <div class="stage">
+      <svg viewBox="0 0 880 430" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive isometric machine illustrating session token validation and job retry state machine">
+        <defs>
+          <linearGradient id="railTop" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#38475c"/>
+            <stop offset="100%" stop-color="#253040"/>
+          </linearGradient>
+          <linearGradient id="accentFace" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#6cb6ff"/>
+            <stop offset="100%" stop-color="#316dca"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Isometric bench base plate -->
+        <polygon points="440,38 815,212 440,388 65,212" fill="#18212e" stroke="#2c394b" stroke-width="1.5"/>
+        <polygon points="65,212 440,388 440,404 65,228" fill="#101720" stroke="#253142"/>
+        <polygon points="815,212 440,388 440,404 815,228" fill="#0c1118" stroke="#202a38"/>
+
+        <!-- Bench grid ticks -->
+        <g stroke="#253244" stroke-width="1" opacity="0.65">
+          <line x1="190" y1="154" x2="565" y2="330"/>
+          <line x1="315" y1="96" x2="690" y2="272"/>
+          <line x1="190" y1="270" x2="565" y2="94"/>
+          <line x1="315" y1="328" x2="690" y2="152"/>
+        </g>
+
+        <!-- Left assembly: Session Pin-Tumbler Gate -->
+        <g id="gateAssembly">
+          <!-- Housing block -->
+          <polygon points="245,152 345,199 265,237 165,190" fill="#2d394b" stroke="#475973"/>
+          <polygon points="165,190 265,237 265,286 165,239" fill="#1e2734" stroke="#36465c"/>
+          <polygon points="345,199 265,237 265,286 345,248" fill="#161d27" stroke="#2d3a4d"/>
+          <!-- Three brass pins (Bearer, Not Revoked, Not Expired) -->
+          <g id="pin1" transform="translate(0,0)">
+            <ellipse cx="220" cy="184" rx="10" ry="5" fill="#e2b969"/>
+            <rect x="210" y="156" width="20" height="28" fill="#c99a44" stroke="#8f6b29"/>
+            <ellipse cx="220" cy="156" rx="10" ry="5" fill="#f6d88b"/>
+          </g>
+          <g id="pin2" transform="translate(0,0)">
+            <ellipse cx="255" cy="200" rx="10" ry="5" fill="#e2b969"/>
+            <rect x="245" y="172" width="20" height="28" fill="#c99a44" stroke="#8f6b29"/>
+            <ellipse cx="255" cy="172" rx="10" ry="5" fill="#f6d88b"/>
+          </g>
+          <g id="pin3" transform="translate(0,0)">
+            <ellipse cx="290" cy="216" rx="10" ry="5" fill="#e2b969"/>
+            <rect x="280" y="188" width="20" height="28" fill="#c99a44" stroke="#8f6b29"/>
+            <ellipse cx="290" cy="188" rx="10" ry="5" fill="#f6d88b"/>
+          </g>
+          <text x="155" y="294" fill="#8b949e" font-size="11" font-family="JetBrains Mono, monospace">SESSION GATE (3 PINS)</text>
+        </g>
+
+        <!-- Conduit rail from Session Gate to Job Carriage -->
+        <polygon points="330,224 468,159 484,167 346,232" fill="url(#railTop)" stroke="#4c607a"/>
+        <circle id="pulseDot" cx="350" cy="218" r="6" fill="#58a6ff"/>
+
+        <!-- Center assembly: Job State Carriage on Rails -->
+        <g id="carriageTrack">
+          <polygon points="410,126 620,225 572,248 362,149" fill="#232f3f" stroke="#3c4f69"/>
+          <!-- Moving carriage block -->
+          <g id="carriage" style="transition: transform 420ms cubic-bezier(.22,.8,.26,1);">
+            <polygon points="455,142 522,174 482,193 415,161" fill="url(#accentFace)" stroke="#9cd0ff"/>
+            <polygon points="415,161 482,193 482,226 415,194" fill="#265499" stroke="#58a6ff"/>
+            <polygon points="522,174 482,193 482,226 522,207" fill="#1a3d73" stroke="#3d74c7"/>
+            <circle cx="468" cy="167" r="4.5" fill="#e6edf3"/>
+          </g>
+        </g>
+
+        <!-- Right assembly: Retry Dial Gauge & Backoff Cam -->
+        <g id="dialGauge" transform="translate(650, 148)">
+          <!-- Pedestal -->
+          <polygon points="0,78 68,110 18,134 -50,102" fill="#2a3647" stroke="#455873"/>
+          <polygon points="-50,102 18,134 18,154 -50,122" fill="#1c2532" stroke="#35465e"/>
+          <polygon points="68,110 18,134 18,154 68,130" fill="#141b25" stroke="#2b394d"/>
+          <!-- Dial face -->
+          <circle cx="8" cy="36" r="46" fill="#0d1117" stroke="#4e6380" stroke-width="4"/>
+          <circle cx="8" cy="36" r="38" fill="#131b26" stroke="#2c3a4e" stroke-width="1.5"/>
+          <!-- Ticks 0, 1, 2, 3 -->
+          <g stroke="#8b949e" stroke-width="2">
+            <line x1="-22" y1="54" x2="-15" y2="49"/>
+            <line x1="-18" y1="12" x2="-12" y2="18"/>
+            <line x1="34" y1="12" x2="28" y2="18"/>
+            <line x1="38" y1="54" x2="31" y2="49"/>
+          </g>
+          <text x="-27" y="64" fill="#8b949e" font-size="9" font-family="JetBrains Mono, monospace">0</text>
+          <text x="-25" y="10" fill="#8b949e" font-size="9" font-family="JetBrains Mono, monospace">1</text>
+          <text x="36" y="10" fill="#d29922" font-size="9" font-family="JetBrains Mono, monospace">2</text>
+          <text x="38" y="64" fill="#f85149" font-size="9" font-family="JetBrains Mono, monospace">3</text>
+          <!-- Needle -->
+          <g id="needle" transform="rotate(-120 8 36)" style="transition: transform 420ms cubic-bezier(.22,.8,.26,1);">
+            <line x1="8" y1="36" x2="8" y2="6" stroke="#f85149" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="8" cy="36" r="5" fill="#e6edf3"/>
+          </g>
+          <text x="-48" y="176" fill="#8b949e" font-size="11" font-family="JetBrains Mono, monospace">RETRY DIAL (max 3)</text>
+        </g>
+
+        <!-- Race Hazard Indicator Banner inside SVG -->
+        <g id="raceWarning" opacity="0" style="transition: opacity 250ms ease;">
+          <rect x="260" y="344" width="360" height="32" rx="8" fill="rgba(248,81,73,0.18)" stroke="#f85149"/>
+          <text x="440" y="365" text-anchor="middle" fill="#ffa198" font-size="12" font-family="JetBrains Mono, monospace">⚠ RACE WINDOW: 2 workers pass guard before db.save()</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="controls">
+      <div class="btn-group" role="group" aria-label="Machine states">
+        <button type="button" class="active" data-state="pending">1. Pending</button>
+        <button type="button" data-state="running">2. Running</button>
+        <button type="button" data-state="retrying">3. Retrying (1/3)</button>
+        <button type="button" data-state="race">4. Double-Claim Race</button>
+        <button type="button" data-state="completed">5. Completed</button>
+        <button type="button" data-state="failed">6. Failed (3/3)</button>
+      </div>
+      <div class="caption" id="stateCaption">Waiting for valid Bearer pins before claiming job.</div>
+    </div>
+  </div>
+
+  <script>
+    const STATES = {
+      pending:   { label: 'PENDING',   retries: '0 / 3', lock: 'OPEN',      cls: '',     carriage: 'translate(0,0)',      needle: -120, pins: [0,0,0],       race: 0, cap: 'Waiting for valid Bearer pins before claiming job.' },
+      running:   { label: 'RUNNING',   retries: '0 / 3', lock: 'HELD (w1)', cls: 'ok',   carriage: 'translate(48,22)',    needle: -120, pins: [-10,-10,-10], race: 0, cap: 'All 3 session pins lifted; runner.execute(job) active.' },
+      retrying:  { label: 'RETRYING',  retries: '1 / 3', lock: 'TIMER 1s',  cls: 'warn', carriage: 'translate(18,8)',     needle: -45,  pins: [-10,-10,-10], race: 0, cap: 'Attempt failed; saved as retrying with 1000ms in-memory timeout.' },
+      race:      { label: 'RACE!',     retries: '1 / 3', lock: 'w1 + w2',   cls: 'bad',  carriage: 'translate(62,29)',    needle: 40,   pins: [-10,-10,-10], race: 1, cap: 'Two workers read retrying before db.save() — needs atomic CAS.' },
+      completed: { label: 'COMPLETED', retries: '1 / 3', lock: 'SETTLED',   cls: 'ok',   carriage: 'translate(96,45)',    needle: -45,  pins: [-10,-10,-10], race: 0, cap: 'Terminal success persisted to JobDB.' },
+      failed:    { label: 'FAILED',    retries: '3 / 3', lock: 'EXHAUSTED', cls: 'bad',  carriage: 'translate(-22,-10)',  needle: 120,  pins: [4,4,4],       race: 0, cap: 'Retries exhausted (3/3); moved to terminal failed state.' }
+    };
+
+    const carriage = document.getElementById('carriage');
+    const needle = document.getElementById('needle');
+    const raceWarn = document.getElementById('raceWarning');
+    const statePill = document.getElementById('statePill');
+    const retryPill = document.getElementById('retryPill');
+    const lockPill = document.getElementById('lockPill');
+    const caption = document.getElementById('stateCaption');
+
+    function applyState(key) {
+      const s = STATES[key];
+      if (!s) return;
+      carriage.setAttribute('transform', s.carriage);
+      needle.setAttribute('transform', `rotate(${s.needle} 8 36)`);
+      [1, 2, 3].forEach((n, i) => {
+        document.getElementById(`pin${n}`).setAttribute('transform', `translate(0,${s.pins[i]})`);
+      });
+      raceWarn.setAttribute('opacity', String(s.race));
+      statePill.className = `pill ${s.cls}`;
+      statePill.innerHTML = `STATE: <strong>${s.label}</strong>`;
+      retryPill.innerHTML = `RETRIES: <strong>${s.retries}</strong>`;
+      lockPill.className = `pill ${s.cls}`;
+      lockPill.innerHTML = `CAS LOCK: <strong>${s.lock}</strong>`;
+      caption.textContent = s.cap;
+
+      document.querySelectorAll('[data-state]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.state === key);
+      });
+    }
+
+    document.querySelectorAll('[data-state]').forEach((btn) => {
+      btn.addEventListener('click', () => applyState(btn.dataset.state));
+    });
+  </script>
+</body>
+</html>

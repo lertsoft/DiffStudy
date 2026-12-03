@@ -3,181 +3,309 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#0d1117">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>DiffLearn - Git Diff Learning Tool</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-    rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#141414">
+  <title>DiffStudy</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23141414'/%3E%3Ccircle cx='12' cy='16' r='6' fill='%230b4fa8'/%3E%3Ccircle cx='21' cy='16' r='6' fill='%23f2b600' stroke='%23141414' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <link rel="stylesheet" href="/guide/guide.css">
 </head>
 
 <body>
-  <div class="app">
-    <!-- Header -->
-    <header class="header">
-      <div class="header-left">
-        <div class="brand-container">
-          <div class="brand-row">
-            <h1 class="logo">
-              <span class="logo-icon">🔍</span>
-              DiffLearn
-            </h1>
-            <span class="tagline">Git Diff Learning Tool</span>
-          </div>
-          <div id="cwdDisplay" class="cwd-display"></div>
-        </div>
+  <a class="skip-link" href="#stationPane">Skip to the diff</a>
+
+  <div class="app" id="app">
+    <header class="band" id="band">
+      <a class="mark" href="/" id="wordmark">
+        <svg class="mark-glyph" viewBox="0 0 28 16" width="28" height="16" aria-hidden="true" focusable="false">
+          <circle cx="8" cy="8" r="7" fill="var(--ds-u)" />
+          <circle cx="19" cy="8" r="6" fill="var(--ds-c)" stroke="var(--ds-band)" stroke-width="2" />
+        </svg>
+        <span>DiffStudy</span>
+      </a>
+
+      <div class="targets" id="targetBar" role="tablist" aria-label="What to read">
+        <button type="button" role="tab" id="tab-local" data-view="local" aria-selected="true" aria-controls="targetPanel">Local</button>
+        <button type="button" role="tab" id="tab-staged" data-view="staged" aria-selected="false" aria-controls="targetPanel" tabindex="-1">Staged</button>
+        <button type="button" role="tab" id="tab-commit" data-view="commit" aria-selected="false" aria-controls="targetPanel" tabindex="-1">Commit</button>
+        <button type="button" role="tab" id="tab-compare" data-view="compare" aria-selected="false" aria-controls="targetPanel" tabindex="-1">Compare</button>
+        <button type="button" role="tab" id="tab-branch" data-view="branch" aria-selected="false" aria-controls="targetPanel" tabindex="-1">Branch</button>
+        <button type="button" role="tab" id="tab-project" data-view="project" aria-selected="false" aria-controls="targetPanel" tabindex="-1">Project</button>
       </div>
-      <div class="header-right">
-        <div class="llm-status" id="llmStatus" role="status" aria-live="polite">
-          <span class="status-dot"></span>
-          <span class="status-text">Checking AI...</span>
-        </div>
-        <button class="theme-toggle-btn" id="shortcutsBtn" title="Keyboard Shortcuts"
-          aria-label="Keyboard Shortcuts">⌨️</button>
-        <button class="theme-toggle-btn" id="themeToggleBtn" title="Toggle Theme"
-          aria-label="Toggle Dark Mode">☀️</button>
-        <button class="header-chat-btn mobile-only" id="headerChatBtn" title="Chat" aria-label="Open Chat">💬</button>
+
+      <label class="target-select">
+        <span class="visually-hidden">What to read</span>
+        <select id="targetSelect">
+          <option value="demo" disabled hidden>Demo PR</option>
+          <option value="local">Local changes</option>
+          <option value="staged">Staged</option>
+          <option value="commit">Commit</option>
+          <option value="compare">Compare commits</option>
+          <option value="branch">Branch</option>
+          <option value="project">Whole project</option>
+        </select>
+        <span class="target-select-chevron" data-icon="chevronDown"></span>
+      </label>
+
+      <div class="demo-tag" id="demoTag" hidden>
+        <span class="demo-tag-label">Demo PR</span>
+        <button type="button" class="band-btn" id="exitDemoBtn">Exit demo</button>
       </div>
+
+      <button type="button" class="repo-btn band-wide" id="repoBtn" aria-haspopup="dialog">
+        <span class="repo-label">Repo</span>
+        <b id="repoName">…</b>
+        <span data-icon="chevronDown"></span>
+      </button>
+
+      <span class="band-gap"></span>
+
+      <div class="band-actions" id="bandActions">
+        <button type="button" class="ai-pill" id="aiStatus" aria-haspopup="dialog">
+          <span id="aiStatusText">Checking AI…</span>
+        </button>
+        <button type="button" class="lib-btn" id="libraryBtn" aria-haspopup="dialog">
+          <span>Library</span><span class="lib-count" id="libraryCount"></span>
+        </button>
+        <button type="button" class="key-btn" id="helpBtn" aria-haspopup="dialog" aria-label="Keyboard shortcuts and guide" aria-keyshortcuts="?">?</button>
+      </div>
+
+      <button type="button" class="band-menu-btn" id="bandMenuBtn" popovertarget="bandMenu" aria-label="Menu" aria-haspopup="menu" data-icon="menu"></button>
     </header>
 
-    <!-- Main Content -->
-    <main class="main">
-      <!-- Sidebar: Commit History -->
-      <aside class="sidebar" aria-label="Commit History">
-        <div class="sidebar-header">
-          <h2>Commits</h2>
-          <button class="btn btn-sm" id="refreshBtn" title="Refresh" aria-label="Refresh Commits">
-            <span>↻</span>
+    <div id="bandMenu" class="menu" popover role="menu" aria-label="Menu">
+      <button type="button" role="menuitem" data-menu="exit-demo" id="menuExitDemo" hidden>Exit demo</button>
+      <button type="button" role="menuitem" data-menu="ai">AI status</button>
+      <button type="button" role="menuitem" data-menu="library">Library</button>
+      <button type="button" role="menuitem" data-menu="repo">Repository</button>
+      <button type="button" role="menuitem" data-menu="help">Keyboard shortcuts</button>
+      <button type="button" role="menuitem" data-menu="guide">Guide</button>
+    </div>
+
+    <div class="sub" id="targetPanel" role="tabpanel" aria-labelledby="tab-local">
+      <div class="scope">
+        <strong id="scopeLabel">Local changes</strong>
+        <span class="scope-detail" id="scopeDetail"></span>
+        <button type="button" class="link-btn" id="changeTargetBtn" hidden>Change</button>
+      </div>
+      <span class="sub-stat" id="fileCount"></span>
+      <span class="plus sub-stat" id="statAdd"></span>
+      <span class="minus sub-stat" id="statDel"></span>
+      <span class="band-gap"></span>
+      <div class="progress" id="routeProgress" hidden>
+        <span class="progress-text">Route: <b id="progressText">0 of 0 read</b></span>
+        <span class="progress-bar" id="progressBar" role="progressbar" aria-label="Stations read" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><span id="progressFill"></span></span>
+      </div>
+    </div>
+
+    <div class="main" id="main">
+      <nav class="rail" id="routeRail" aria-label="Reading route">
+        <div class="rail-head">
+          <h2>Reading route</h2>
+          <span class="rail-count" id="railCount"></span>
+        </div>
+        <div class="rail-body" id="railBody"></div>
+        <p class="rail-legend" id="railLegend">
+          <span><i class="bul bul-unread" aria-hidden="true"></i>Unread</span>
+          <span><i class="bul bul-read" aria-hidden="true"></i>Read</span>
+          <span><i class="bul bul-here" aria-hidden="true"></i>Here</span>
+          <span><i class="xfer" aria-hidden="true"></i>Check finding</span>
+        </p>
+      </nav>
+
+      <main class="station" id="stationPane" tabindex="-1" aria-label="Station">
+        <div class="station-body" id="stationBody"></div>
+      </main>
+
+      <aside class="study" id="studyPanel" aria-labelledby="studyTitle">
+        <div class="study-head">
+          <h2 id="studyTitle">Study</h2>
+          <button type="button" class="ghost-btn" id="moreBtn" popovertarget="moreMenu" aria-haspopup="menu">
+            <span class="btn-label">More</span><span data-icon="chevronDown"></span>
+          </button>
+          <button type="button" class="icon-btn sheet-only" id="studyClose" aria-label="Close study panel" data-icon="close"></button>
+          <button type="button" class="sheet-toggle" id="studyToggle" aria-controls="studyScroll" aria-expanded="false">
+            <span class="sheet-toggle-text">Ask and results</span>
+            <span data-icon="chevronDown" class="sheet-toggle-chevron"></span>
           </button>
         </div>
 
-        <!-- View Selector -->
-        <div class="view-selector" role="tablist" aria-label="Diff View Mode">
-          <button class="view-btn active" data-view="local" role="tab" aria-selected="true"
-            aria-controls="commitList">Local Changes</button>
-          <button class="view-btn" data-view="staged" role="tab" aria-selected="false"
-            aria-controls="commitList">Staged</button>
-          <button class="view-btn" data-view="history" role="tab" aria-selected="false"
-            aria-controls="commitList">History</button>
-          <button class="view-btn" data-view="branches" role="tab" aria-selected="false"
-            aria-controls="commitList">Branches</button>
-        </div>
-
-        <!-- Commit List -->
-        <div class="commit-list" id="commitList" role="listbox" aria-label="List of commits">
-          <div class="loading">Loading...</div>
-        </div>
-      </aside>
-
-      <!-- Diff Viewer -->
-      <section class="diff-panel" aria-label="Diff Viewer" role="region">
-        <div class="diff-header" id="diffHeader">
-          <h2>Select a commit or view local changes</h2>
-          <div class="diff-stats" id="diffStats" aria-live="polite"></div>
-        </div>
-
-        <div class="diff-content" id="diffContent" tabindex="0" aria-label="Diff Content">
-          <div class="empty-state">
-            <div class="empty-icon" aria-hidden="true">📂</div>
-            <p>Select a commit from the sidebar or view your local changes</p>
-          </div>
-        </div>
-
-        <!-- Quick Actions -->
-        <div class="quick-actions" id="quickActions" style="display: none;" role="toolbar" aria-label="Diff Actions">
-          <button class="action-btn" id="explainBtn" aria-label="Explain Changes">
-            <span class="action-icon" aria-hidden="true">💡</span>
-            Explain Changes
+        <div class="goals">
+          <button type="button" class="goal goal-u" id="btnUnderstand">
+            <span class="goal-bul" aria-hidden="true">U</span>
+            <span class="goal-text"><b class="btn-label">Understand</b><small>Explain, then go deeper</small></span>
           </button>
-          <button class="action-btn" id="reviewBtn" aria-label="Code Review">
-            <span class="action-icon" aria-hidden="true">📋</span>
-            Code Review
-          </button>
-          <button class="action-btn" id="summaryBtn" aria-label="Generate Summary">
-            <span class="action-icon" aria-hidden="true">📝</span>
-            Summary
-          </button>
-          <button class="action-btn secondary" id="exportBtn" aria-label="Export Diff">
-            <span class="action-icon" aria-hidden="true">📤</span>
-            Export
+          <button type="button" class="goal goal-c" id="btnCheck">
+            <span class="goal-bul" aria-hidden="true">C</span>
+            <span class="goal-text"><b class="btn-label">Check</b><small>Review + audits, verdict</small></span>
           </button>
         </div>
-      </section>
 
-      <!-- Chat Panel -->
-      <aside class="chat-panel" id="chatPanel" aria-label="AI Chat Assistant">
-        <div class="chat-header">
-          <h2>💬 Ask About Changes</h2>
-          <div style="display: flex; gap: 8px;">
-            <button class="btn btn-sm" id="clearChatBtn" title="Clear chat"
-              aria-label="Clear Chat History">Clear</button>
-            <button class="chat-close-btn" id="closeChatBtn" title="Close" aria-label="Close Chat Panel">✕</button>
-          </div>
+        <div class="quiz-banner" id="quizBanner" hidden>
+          <span><b>Quiz in progress.</b> Your next message is your answer.</span>
+          <button type="button" class="small-btn" id="endQuizBtn">End</button>
         </div>
 
-        <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-label="Chat Messages">
-          <div class="chat-welcome">
-            <p>👋 Ask questions about the selected diff!</p>
-            <p class="hint">Try: "What does this change do?" or "Is there a bug here?"</p>
-          </div>
+        <div class="study-scroll" id="studyScroll">
+          <div id="studyNotice"></div>
+          <ol class="thread" id="thread" aria-label="Results"></ol>
+          <section class="suggestions" id="suggestions" aria-labelledby="suggestionsTitle" hidden></section>
         </div>
 
-        <form class="chat-input-form" id="chatForm" aria-label="Chat Input">
-          <input type="text" class="chat-input" id="chatInput" placeholder="Ask about this diff..." autocomplete="off"
-            aria-label="Ask a question">
-          <button type="submit" class="send-btn" id="sendBtn" aria-label="Send Message">
-            <span>→</span>
-          </button>
+        <form class="ask" id="askForm" autocomplete="off">
+          <label class="visually-hidden" for="askInput">Ask about this change</label>
+          <input type="text" id="askInput" enterkeyhint="send" aria-keyshortcuts="/" placeholder="Ask about this change">
+          <button type="submit" class="pri-btn" id="askBtn"><span class="btn-label">Ask</span></button>
         </form>
       </aside>
-    </main>
-
-    <!-- Mobile Chat Toggle -->
-    <button class="mobile-chat-toggle" id="mobileChatToggle" title="Open chat" aria-label="Open Chat">
-      💬
-    </button>
+    </div>
   </div>
 
-  <!-- Shortcuts Modal -->
-  <dialog id="shortcutsDialog" class="modal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2>Keyboard Shortcuts</h2>
-        <button class="close-btn" id="closeShortcutsBtn" aria-label="Close Modal">✕</button>
+  <div id="moreMenu" class="menu" popover role="menu" aria-label="More study actions">
+    <button type="button" role="menuitem" data-action="summary">Summary</button>
+    <button type="button" role="menuitem" data-action="review">Code review</button>
+    <button type="button" role="menuitem" data-action="export">Export Markdown</button>
+    <button type="button" role="menuitem" data-action="brief-study">Copy brief: Study guide</button>
+    <button type="button" role="menuitem" data-action="brief-check">Copy brief: Check</button>
+  </div>
+
+  <div id="pickerPop" class="picker" popover aria-labelledby="pickerTitle"></div>
+
+  <dialog id="harnessDialog" class="dialog" aria-labelledby="harnessTitle">
+    <div class="dialog-head">
+      <h2 id="harnessTitle">AI status</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close" data-icon="close"></button>
+    </div>
+    <div class="dialog-body" id="harnessBody"></div>
+  </dialog>
+
+  <dialog id="helpDialog" class="dialog" aria-labelledby="helpTitle">
+    <div class="dialog-head">
+      <h2 id="helpTitle">Keyboard shortcuts</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close" data-icon="close"></button>
+    </div>
+    <div class="dialog-body">
+      <dl class="keys">
+        <div><dt><kbd>j</kbd> <kbd>k</kbd> or <kbd>↓</kbd> <kbd>↑</kbd></dt><dd>Next or previous station</dd></div>
+        <div><dt><kbd>Space</kbd></dt><dd>Mark the station read and go to the next one</dd></div>
+        <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous or next view (Local, Staged, Commit…)</dd></div>
+        <div><dt><kbd>/</kbd></dt><dd>Ask about this change</dd></div>
+        <div><dt><kbd>o</kbd></dt><dd>Open the latest saved result</dd></div>
+        <div><dt><kbd>l</kbd></dt><dd>Open the Library</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close or go back</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>This list</dd></div>
+      </dl>
+      <p class="dialog-note">Shortcuts pause while you type or while a dialog is open.</p>
+      <div class="help-actions">
+        <button type="button" class="sec-btn" id="openGuideBtn">Open the Guide</button>
+        <button type="button" class="sec-btn" id="startTourBtn">Take the tour</button>
+        <button type="button" class="sec-btn" id="helpDemoBtn">Try the demo</button>
       </div>
-      <div class="shortcuts-grid">
-        <div class="shortcut-group">
-          <h3>Navigation</h3>
-          <div class="shortcut-row">
-            <span><kbd>w</kbd> / <kbd>s</kbd></span> <span>Select Commit (Up/Down)</span>
-          </div>
-          <div class="shortcut-row">
-            <span><kbd>a</kbd> / <kbd>d</kbd></span> <span>Switch View (Left/Right)</span>
-          </div>
-          <div class="shortcut-row">
-            <kbd>Enter</kbd> <span>Select Focused</span>
-          </div>
+      <fieldset class="theme-pick">
+        <legend>Theme</legend>
+        <label><input type="radio" name="theme" value="system"> Match system</label>
+        <label><input type="radio" name="theme" value="light"> Light</label>
+        <label><input type="radio" name="theme" value="dark"> Dark</label>
+      </fieldset>
+    </div>
+  </dialog>
+
+  <dialog id="libraryDrawer" class="drawer" aria-labelledby="libraryTitle">
+    <div class="dialog-head">
+      <h2 id="libraryTitle">Library</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close" data-icon="close"></button>
+    </div>
+    <div class="library-filters">
+      <label>Kind
+        <select id="libSkill">
+          <option value="">All kinds</option>
+        </select>
+      </label>
+      <label>Project
+        <select id="libProject">
+          <option value="">All projects</option>
+        </select>
+      </label>
+    </div>
+    <div class="drawer-body" id="libraryBody"></div>
+  </dialog>
+
+  <dialog id="viewerDialog" class="viewer" aria-labelledby="viewerTitle">
+    <div class="dialog-head viewer-head">
+      <h2 id="viewerTitle">Saved result</h2>
+      <span class="viewer-meta" id="viewerMeta"></span>
+      <a class="sec-btn" id="viewerOpenTab" target="_blank" rel="noopener" data-icon="external"><span class="btn-label">Open in tab</span></a>
+      <a class="sec-btn" id="viewerDownload" download data-icon="download"><span class="btn-label">Download</span></a>
+      <button type="button" class="icon-btn" data-close aria-label="Close" data-icon="close"></button>
+    </div>
+    <div class="viewer-body" id="viewerBody"></div>
+  </dialog>
+
+  <dialog id="confirmDialog" class="dialog dialog-danger" aria-labelledby="confirmTitle">
+    <div class="dialog-head">
+      <h2 id="confirmTitle">Check out branch?</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close" data-icon="close"></button>
+    </div>
+    <div class="dialog-body" id="confirmBody"></div>
+  </dialog>
+
+  <dialog id="repoDialog" class="dialog" aria-labelledby="repoTitle">
+    <div class="dialog-head">
+      <h2 id="repoTitle">Repository</h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close" data-icon="close"></button>
+    </div>
+    <div class="dialog-body">
+      <p class="repo-path" id="repoPath"></p>
+      <form id="repoForm" class="repo-form">
+        <label for="repoInput">Open another local clone</label>
+        <div class="field-row">
+          <input id="repoInput" type="text" spellcheck="false" placeholder="~/code/other-project">
+          <button type="submit" class="pri-btn">Open</button>
         </div>
-        <div class="shortcut-group">
-          <h3>General</h3>
-          <div class="shortcut-row">
-            <kbd>/</kbd> <span>Focus Chat</span>
-          </div>
-          <div class="shortcut-row">
-            <kbd>Esc</kbd> <span>Close / Blur</span>
-          </div>
-        </div>
+        <p class="dialog-note">It must sit inside this repository or a folder listed in <code>DIFFSTUDY_ALLOWED_REPO_ROOTS</code>. From a terminal: <code>diffstudy web -C &lt;path&gt;</code></p>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog id="guideDialog" class="guide" aria-labelledby="guideTitle">
+    <div class="guide-head">
+      <h2 id="guideTitle">Guide</h2>
+      <label class="guide-search">
+        <span class="visually-hidden">Search the guide</span>
+        <input type="search" id="guideSearch" placeholder="Search: check, branch, quiz, MCP…">
+      </label>
+      <div class="guide-head-actions">
+        <button type="button" class="pri-btn" id="guideDemoBtn">Try the demo</button>
+        <button type="button" class="sec-btn" id="guideTourBtn">Take the tour</button>
+        <button type="button" class="icon-btn" data-close aria-label="Close guide" data-icon="close"></button>
+      </div>
+    </div>
+    <div class="guide-body">
+      <nav class="guide-nav" id="guideNav" aria-label="Guide topics"></nav>
+      <article class="guide-stage" id="guideStage" tabindex="-1"></article>
+    </div>
+  </dialog>
+
+  <dialog id="tourDialog" class="tour" aria-labelledby="tourTitle">
+    <div class="tour-ring" id="tourRing"></div>
+    <div class="tour-card" id="tourCard">
+      <h2 id="tourTitle"></h2>
+      <p id="tourText"></p>
+      <div class="tour-actions">
+        <span class="tour-count" id="tourCount"></span>
+        <button type="button" class="sec-btn" id="tourClose">Close</button>
+        <button type="button" class="sec-btn" id="tourPrev">Back</button>
+        <button type="button" class="pri-btn" id="tourNext">Next</button>
       </div>
     </div>
   </dialog>
 
-  <script src="/app.js"></script>
+  <div id="liveStatus" class="visually-hidden" role="status" aria-live="polite"></div>
+
+  <script src="/guide/guide-data.js"></script>
+  <script src="/guide/guide.js"></script>
+  <script type="module" src="/app.js"></script>
 </body>
 
 </html>

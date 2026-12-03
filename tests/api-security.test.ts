@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import * as os from 'os';
 import { createAPIApp } from '../src/api/server';
 
 /**
@@ -7,7 +8,7 @@ import { createAPIApp } from '../src/api/server';
  * able to drive it. Browsers always attach `Origin` to cross-origin requests.
  */
 describe('API origin validation', () => {
-    const app = createAPIApp();
+    const app = createAPIApp({ harnesses: async () => [] });
 
     test('rejects a remote origin on read endpoints', async () => {
         const res = await app.request('/history?limit=1', {
@@ -19,14 +20,22 @@ describe('API origin validation', () => {
     });
 
     test('rejects a remote origin before a branch switch can run', async () => {
-        const res = await app.request('/branch/switch', {
+        const res = await app.request('/branches/switch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
-            body: JSON.stringify({ branch: 'master' }),
+            body: JSON.stringify({ branch: 'master', confirm: true }),
         });
 
         // 403 means the guard ran ahead of the handler, so nothing was checked
         // out and no work was stashed.
+        expect(res.status).toBe(403);
+    });
+
+    test('rejects the opaque origin that sandboxed saved results send', async () => {
+        const res = await app.request('/status', {
+            headers: { Origin: 'null' },
+        });
+
         expect(res.status).toBe(403);
     });
 
@@ -68,5 +77,39 @@ describe('API origin validation', () => {
         });
 
         expect(res.status).toBe(200);
+    });
+});
+
+describe('API repository and library boundaries', () => {
+    const app = createAPIApp({ harnesses: async () => [] });
+
+    test('rejects repositories outside the allowed roots', async () => {
+        for (const url of [`/diff?repo=${encodeURIComponent(os.homedir())}`, '/history?repo=/', '/branches?repo=/tmp']) {
+            const res = await app.request(url);
+            expect(res.status).toBe(403);
+        }
+
+        const post = await app.request('/branches/switch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ repo: '/', branch: 'main', confirm: true }),
+        });
+        expect(post.status).toBe(403);
+    });
+
+    test('never switches branches without confirm', async () => {
+        const res = await app.request('/branches/switch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ branch: 'definitely-not-a-branch' }),
+        });
+        expect([404, 409]).toContain(res.status);
+    });
+
+    test('serves saved results only from the library directory', async () => {
+        for (const name of ['..%2F..%2Fpackage.json', '..%2Fconfig.html', '%2Fetc%2Fpasswd.html']) {
+            const res = await app.request(`/artifacts/${name}`);
+            expect(res.status).toBe(400);
+        }
     });
 });

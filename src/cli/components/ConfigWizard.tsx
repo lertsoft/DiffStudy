@@ -2,17 +2,22 @@ import React, { useState, useEffect } from 'react';
 import { Box, Text, useInput, useApp } from 'ink';
 import {
     loadConfig,
-    isCLIAvailable,
-    isCursorAgentAvailable,
     getCLIAuthCommand,
     getCLIAuthHint,
-    getCLIAuthStatusCommand,
+    updateConfigFile,
     LLMProvider,
 } from '../../config';
+import {
+    describeAuth,
+    getHarnessSnapshots,
+    isHarnessId,
+    probeHarness,
+    readHarnessCache,
+    writeHarnessCache,
+    type HarnessSnapshot,
+} from '../../harness/registry';
 import { spawn } from 'child_process';
-import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'fs';
-import { join } from 'path';
-import { homedir } from 'os';
+import { getConfigFilePath } from '../../config';
 
 interface ProviderInfo {
     id: LLMProvider;
@@ -21,11 +26,25 @@ interface ProviderInfo {
     description: string;
     authCommand?: string[];
     authHint?: string[];
-    authStatusCommand?: string[];
     envKey?: string;
     installed?: boolean;
     configured?: boolean;
     baseUrl?: string;  // For local providers
+    harness?: HarnessSnapshot;  // For CLI providers
+}
+
+/** "0.172.0 · signed in (ChatGPT)" for a CLI provider row. */
+function harnessSummary(provider: ProviderInfo): string {
+    const snapshot = provider.harness;
+    if (!snapshot) return provider.installed ? 'Installed' : 'Not installed';
+    if (!snapshot.installed) return 'Not installed';
+    return [snapshot.version, describeAuth(snapshot)].filter(Boolean).join(' · ');
+}
+
+function harnessColor(provider: ProviderInfo): string {
+    const status = provider.harness?.status;
+    if (!provider.installed) return 'gray';
+    return status === 'ready' ? 'green' : status === 'warning' ? 'yellow' : 'red';
 }
 
 const PROVIDERS: ProviderInfo[] = [
@@ -46,22 +65,12 @@ const PROVIDERS: ProviderInfo[] = [
     },
     // CLI-based providers
     {
-        id: 'gemini-cli',
-        name: 'Gemini CLI',
-        type: 'cli',
-        description: 'Use your Google Gemini subscription',
-        authCommand: getCLIAuthCommand('gemini-cli'),
-        authHint: getCLIAuthHint('gemini-cli'),
-        authStatusCommand: getCLIAuthStatusCommand('gemini-cli'),
-    },
-    {
         id: 'claude-code',
         name: 'Claude Code',
         type: 'cli',
         description: 'Use your Anthropic subscription',
         authCommand: getCLIAuthCommand('claude-code'),
         authHint: getCLIAuthHint('claude-code'),
-        authStatusCommand: getCLIAuthStatusCommand('claude-code'),
     },
     {
         id: 'codex',
@@ -70,7 +79,6 @@ const PROVIDERS: ProviderInfo[] = [
         description: 'Use your OpenAI subscription',
         authCommand: getCLIAuthCommand('codex'),
         authHint: getCLIAuthHint('codex'),
-        authStatusCommand: getCLIAuthStatusCommand('codex'),
     },
     {
         id: 'cursor-cli',
@@ -79,7 +87,22 @@ const PROVIDERS: ProviderInfo[] = [
         description: 'Use your Cursor subscription',
         authCommand: getCLIAuthCommand('cursor-cli'),
         authHint: getCLIAuthHint('cursor-cli'),
-        authStatusCommand: getCLIAuthStatusCommand('cursor-cli'),
+    },
+    {
+        id: 'antigravity',
+        name: 'Google Antigravity CLI',
+        type: 'cli',
+        description: 'Use your Google AI subscription',
+        authCommand: getCLIAuthCommand('antigravity'),
+        authHint: getCLIAuthHint('antigravity'),
+    },
+    {
+        id: 'pi',
+        name: 'Pi',
+        type: 'cli',
+        description: 'Use the models and accounts set up in Pi',
+        authCommand: getCLIAuthCommand('pi'),
+        authHint: getCLIAuthHint('pi'),
     },
     // API-based providers
     {
@@ -149,6 +172,16 @@ async function isLocalProviderRunning(provider: ProviderInfo): Promise<boolean> 
 
 type Screen = 'main' | 'select' | 'api-setup' | 'cli-auth' | 'model-select' | 'status' | 'success';
 
+/** Save settings to the config file; returns the error message on failure. */
+function trySave(values: Record<string, string>): string | null {
+    try {
+        updateConfigFile(values);
+        return null;
+    } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+    }
+}
+
 export function ConfigWizard() {
     const { exit } = useApp();
     const [screen, setScreen] = useState<Screen>('main');
@@ -157,9 +190,10 @@ export function ConfigWizard() {
     const [currentProvider, setCurrentProvider] = useState<ProviderInfo | null>(null);
     const [apiKey, setApiKey] = useState('');
     const [message, setMessage] = useState('');
+    const [error, setError] = useState('');
     const [isLoading, setIsLoading] = useState(true);
     const [authRunning, setAuthRunning] = useState(false);
-    const [cachedConfig, setCachedConfig] = useState<{ provider: string; useCLI: boolean } | null>(null);
+    const [cachedConfig, setCachedConfig] = useState<{ provider: string; useCLI: boolean; providerSource?: string } | null>(null);
     const [availableModels, setAvailableModels] = useState<string[]>([]);
     const [modelIndex, setModelIndex] = useState(0);
     const [loadingModels, setLoadingModels] = useState(false);
@@ -167,17 +201,12 @@ export function ConfigWizard() {
     // Check which CLI tools are installed and local providers running
     useEffect(() => {
         async function checkProviders() {
+            const snapshots = new Map((await getHarnessSnapshots()).map((snapshot) => [snapshot.id, snapshot]));
             const updated = await Promise.all(
                 PROVIDERS.map(async (p) => {
                     if (p.type === 'cli') {
-                        let installed = false;
-                        if (p.id === 'cursor-cli') {
-                            installed = await isCursorAgentAvailable();
-                        } else {
-                            const cmd = p.authCommand?.[0] || '';
-                            installed = cmd ? await isCLIAvailable(cmd) : false;
-                        }
-                        return { ...p, installed };
+                        const harness = isHarnessId(p.id) ? snapshots.get(p.id) : undefined;
+                        return { ...p, installed: !!harness?.installed, harness };
                     } else if (p.type === 'local') {
                         const running = await isLocalProviderRunning(p);
                         return { ...p, installed: running, configured: running };
@@ -193,22 +222,35 @@ export function ConfigWizard() {
         void checkProviders();
     }, []);
 
-    // Load config once on mount (suppress warnings)
     useEffect(() => {
-        const originalWarn = console.warn;
-        console.warn = () => { }; // Temporarily suppress warnings
         try {
             const config = loadConfig();
-            setCachedConfig({ provider: config.provider, useCLI: config.useCLI });
+            setCachedConfig({ provider: config.provider, useCLI: config.useCLI, providerSource: config.providerSource });
         } catch { }
-        console.warn = originalWarn;
     }, []);
 
-    // Use cached config or default
-    const currentConfig = cachedConfig || { provider: 'openai', useCLI: false };
+    const currentConfig = cachedConfig || { provider: 'openai', useCLI: false, providerSource: 'default' };
+    const hasProvider = currentConfig.providerSource !== 'default';
+
+    /** Report a failure on the main menu; the process exits non-zero when the user quits. */
+    function showError(text: string) {
+        setError(text);
+        setMessage('');
+        process.exitCode = 1;
+        setScreen('main');
+    }
+
+    function showSuccess(text: string) {
+        setError('');
+        setMessage(text);
+        process.exitCode = 0;
+        setScreen('success');
+    }
 
     useInput((input, key) => {
-        if (key.escape || input === 'q') {
+        // `q` is part of the key while typing one; only Esc leaves that screen.
+        const typing = screen === 'api-setup';
+        if (key.escape || (input === 'q' && !typing)) {
             if (screen === 'main') {
                 exit();
             } else {
@@ -224,7 +266,7 @@ export function ConfigWizard() {
             } else if (input === '2' || input === 'c') {
                 setScreen('select');
                 setSelectedIndex(0);
-            } else if (input === '3' || input === 'q') {
+            } else if (input === '3') {
                 exit();
             }
         } else if (screen === 'select') {
@@ -246,8 +288,7 @@ export function ConfigWizard() {
                         setLoadingModels(false);
 
                         if (models.length === 0) {
-                            setMessage(`${provider.name} is not running or has no models. Start it first.`);
-                            setScreen('main');
+                            showError(`${provider.name} is not running or has no models. Start it first.`);
                         } else {
                             setAvailableModels(models);
                             setModelIndex(0);
@@ -255,9 +296,18 @@ export function ConfigWizard() {
                         }
                     })();
                 } else if (provider.type === 'cli') {
+                    const harness = provider.harness;
                     if (!provider.installed) {
-                        setMessage(`${provider.name} is not installed. Please install it first.`);
-                        setScreen('main');
+                        showError(harness?.message ?? `${provider.name} is not installed. Install it first.`);
+                    } else if (harness?.blockedReason) {
+                        showError(harness.blockedReason);
+                    } else if (harness?.auth.status === 'authenticated') {
+                        const failure = trySave({ DIFFSTUDY_LLM_PROVIDER: provider.id });
+                        if (failure) {
+                            showError(`Could not save to ${getConfigFilePath()}: ${failure}. Set it yourself: export DIFFSTUDY_LLM_PROVIDER=${provider.id}`);
+                        } else {
+                            showSuccess(`${provider.name} is signed in (${harness.auth.label ?? 'ready'}) and now selected.`);
+                        }
                     } else {
                         setScreen('cli-auth');
                     }
@@ -267,9 +317,14 @@ export function ConfigWizard() {
             }
         } else if (screen === 'api-setup') {
             if (key.return && apiKey.length > 0) {
-                saveApiKey(currentProvider!, apiKey);
-                setMessage(`✅ ${currentProvider?.name} configured successfully!`);
-                setScreen('success');
+                const provider = currentProvider!;
+                const failure = trySave({ [provider.envKey!]: apiKey, DIFFSTUDY_LLM_PROVIDER: provider.id });
+                setApiKey('');
+                if (failure) {
+                    showError(`Could not save to ${getConfigFilePath()}: ${failure}. Set it yourself in your shell profile: export ${provider.envKey}=<your key> DIFFSTUDY_LLM_PROVIDER=${provider.id}`);
+                } else {
+                    showSuccess(`${provider.name} is set up.`);
+                }
             } else if (key.backspace || key.delete) {
                 setApiKey((k) => k.slice(0, -1));
             } else if (input && !key.ctrl && !key.meta) {
@@ -286,9 +341,13 @@ export function ConfigWizard() {
             } else if (key.downArrow || input === 'j') {
                 setModelIndex((i) => Math.min(availableModels.length - 1, i + 1));
             } else if (key.return && availableModels.length > 0) {
-                saveLocalProvider(currentProvider!, availableModels[modelIndex]);
-                setMessage(`✅ ${currentProvider?.name} configured with ${availableModels[modelIndex]}!`);
-                setScreen('success');
+                const model = availableModels[modelIndex];
+                const failure = trySave({ DIFFSTUDY_LLM_PROVIDER: currentProvider!.id, DIFFSTUDY_MODEL: model });
+                if (failure) {
+                    showError(`Could not save to ${getConfigFilePath()}: ${failure}. Set it yourself: export DIFFSTUDY_LLM_PROVIDER=${currentProvider!.id} DIFFSTUDY_MODEL=${model}`);
+                } else {
+                    showSuccess(`${currentProvider!.name} is set up with ${model}.`);
+                }
             }
         } else if (screen === 'success' || screen === 'status') {
             if (key.return || input) {
@@ -298,141 +357,41 @@ export function ConfigWizard() {
         }
     });
 
-    function saveApiKey(provider: ProviderInfo, key: string) {
-        const envFile = join(process.cwd(), '.env');
-        const globalEnvFile = join(homedir(), '.difflearn');
-
-        const envLine = `${provider.envKey}=${key}`;
-        const providerLine = `DIFFLEARN_LLM_PROVIDER=${provider.id}`;
-
-        // Save to global config file
-        try {
-            let content = '';
-            if (existsSync(globalEnvFile)) {
-                content = readFileSync(globalEnvFile, 'utf-8');
-            }
-
-            // Update or add the env key
-            const lines = content.split('\n').filter(l => !l.startsWith(provider.envKey!) && !l.startsWith('DIFFLEARN_LLM_PROVIDER'));
-            lines.push(envLine);
-            lines.push(providerLine);
-
-            writeFileSync(globalEnvFile, lines.filter(Boolean).join('\n') + '\n', { mode: 0o600 });
-        } catch (_error) {
-            // Fallback to local .env
-            if (existsSync(envFile)) {
-                appendFileSync(envFile, `\n${envLine}\n${providerLine}\n`);
-            } else {
-                writeFileSync(envFile, `${envLine}\n${providerLine}\n`, { mode: 0o600 });
-            }
-        }
-    }
-
-    function saveLocalProvider(provider: ProviderInfo, model: string) {
-        const globalEnvFile = join(homedir(), '.difflearn');
-
-        try {
-            let content = '';
-            if (existsSync(globalEnvFile)) {
-                content = readFileSync(globalEnvFile, 'utf-8');
-            }
-
-            // Update or add the provider and model
-            const lines = content.split('\n').filter(l =>
-                !l.startsWith('DIFFLEARN_LLM_PROVIDER') &&
-                !l.startsWith('DIFFLEARN_MODEL')
-            );
-            lines.push(`DIFFLEARN_LLM_PROVIDER=${provider.id}`);
-            lines.push(`DIFFLEARN_MODEL=${model}`);
-
-            writeFileSync(globalEnvFile, lines.filter(Boolean).join('\n') + '\n', { mode: 0o600 });
-        } catch (_error) {
-            // Silently fail
-        }
-    }
-
-    async function runStatusCommand(command: string[]): Promise<{ code: number | null; output: string }> {
-        return new Promise((resolve) => {
-            const proc = spawn(command[0], command.slice(1), {
-                stdio: ['ignore', 'pipe', 'pipe'],
-            });
-
-            let stdout = '';
-            let stderr = '';
-
-            proc.stdout.on('data', (data: Buffer | string) => { stdout += data.toString(); });
-            proc.stderr.on('data', (data: Buffer | string) => { stderr += data.toString(); });
-
-            proc.on('close', (code) => {
-                const output = (stdout || stderr || '').trim();
-                resolve({ code, output });
-            });
-
-            proc.on('error', (err: Error) => {
-                resolve({ code: -1, output: err.message });
-            });
-        });
-    }
-
-    function inferAuthStatus(output: string, exitCode: number | null): boolean {
-        const lower = output.toLowerCase();
-        const unauthPatterns = ['not authenticated', 'not logged', 'unauthenticated', 'login required', 'not logged in'];
-        const authPatterns = ['authenticated', 'logged in', 'signed in'];
-
-        if (unauthPatterns.some((pattern) => lower.includes(pattern))) return false;
-        if (authPatterns.some((pattern) => lower.includes(pattern))) return true;
-
-        return exitCode === 0;
-    }
-
-
+    /**
+     * Hand the terminal to the provider's login command, and select the
+     * provider only once it reports a successful sign-in.
+     */
     function runAuthCommand(provider: ProviderInfo) {
-        if (!provider.authCommand) return;
+        const authCommand = provider.authCommand;
+        if (!authCommand) return;
 
-        // Save provider preference
-        const globalEnvFile = join(homedir(), '.difflearn');
-        try {
-            let content = '';
-            if (existsSync(globalEnvFile)) {
-                content = readFileSync(globalEnvFile, 'utf-8');
-            }
-            const lines = content.split('\n').filter(l => !l.startsWith('DIFFLEARN_LLM_PROVIDER'));
-            lines.push(`DIFFLEARN_LLM_PROVIDER=${provider.id}`);
-            writeFileSync(globalEnvFile, lines.filter(Boolean).join('\n') + '\n', { mode: 0o600 });
-        } catch { }
+        exit();
+        console.log(`\n🔐 Running: ${authCommand.join(' ')}\n`);
+        const proc = spawn(authCommand[0], authCommand.slice(1), { stdio: 'inherit' });
 
-        // Exit and run the auth command
-        console.log(`\n\n🔐 Running: ${provider.authCommand.join(' ')}\n`);
+        const finish = (ok: boolean, text: string) => {
+            console.log(`\n${text}\n`);
+            process.exit(ok ? 0 : 1);
+        };
 
-        const proc = spawn(provider.authCommand[0], provider.authCommand.slice(1), {
-            stdio: 'inherit',
-        });
-
+        proc.on('error', (spawnError) => finish(false, `⚠️ Could not run '${authCommand.join(' ')}': ${spawnError.message}`));
         proc.on('close', (code) => {
             void (async () => {
-                if (code === 0) {
-                    if (provider.authStatusCommand?.length) {
-                        const status = await runStatusCommand(provider.authStatusCommand);
-                        const isAuthed = inferAuthStatus(status.output, status.code);
-
-                        if (isAuthed) {
-                            console.log(`\n✅ ${provider.name} authenticated successfully!`);
-                        } else {
-                            console.log(`\n⚠️ ${provider.name} may not be logged in yet.`);
-                        }
-
-                        if (status.output) {
-                            console.log(`\nStatus: ${status.output}`);
-                        }
-                    } else {
-                        console.log(`\n✅ ${provider.name} login flow finished.`);
-                    }
-
-                    console.log(`\nRun 'difflearn config' again to verify.\n`);
-                } else {
-                    console.log(`\n⚠️ Authentication may have failed. Try running '${provider.authCommand?.join(' ')}' manually.\n`);
+                if (code !== 0) {
+                    return finish(false, `⚠️ Sign-in did not finish, so ${provider.name} was not selected. Try '${authCommand.join(' ')}' yourself, then run 'diffstudy config' again.`);
                 }
-                process.exit(0);
+                if (isHarnessId(provider.id)) {
+                    const snapshot = await probeHarness(provider.id);
+                    writeHarnessCache({ ...readHarnessCache(), [provider.id]: snapshot });
+                    if (snapshot.auth.status !== 'authenticated' || snapshot.blockedReason) {
+                        return finish(false, `⚠️ ${snapshot.message ?? `${provider.name} does not look signed in yet`}. ${provider.name} was not selected.`);
+                    }
+                }
+                const failure = trySave({ DIFFSTUDY_LLM_PROVIDER: provider.id });
+                if (failure) {
+                    return finish(false, `⚠️ Signed in, but could not save to ${getConfigFilePath()}: ${failure}. Set it yourself: export DIFFSTUDY_LLM_PROVIDER=${provider.id}`);
+                }
+                finish(true, `✅ ${provider.name} is signed in and now selected. Check every provider with 'diffstudy config --status'.`);
             })();
         });
     }
@@ -450,19 +409,26 @@ export function ConfigWizard() {
         return (
             <Box flexDirection="column" padding={1}>
                 <Box marginBottom={1}>
-                    <Text bold color="cyan">🔧 DiffLearn Configuration</Text>
+                    <Text bold color="cyan">🔧 DiffStudy Configuration</Text>
                 </Box>
 
                 {message && (
                     <Box marginBottom={1}>
-                        <Text color="green">{message}</Text>
+                        <Text color="green">✅ {message}</Text>
+                    </Box>
+                )}
+                {error && (
+                    <Box marginBottom={1}>
+                        <Text color="red">{error}</Text>
                     </Box>
                 )}
 
                 <Box marginBottom={1}>
                     <Text dimColor>Current provider: </Text>
-                    <Text bold color="yellow">{currentConfig.provider}</Text>
-                    {currentConfig.useCLI && <Text dimColor> (CLI-based)</Text>}
+                    {hasProvider
+                        ? <Text bold color="yellow">{currentConfig.provider}</Text>
+                        : <Text dimColor>none yet</Text>}
+                    {hasProvider && currentConfig.useCLI && <Text dimColor> (CLI-based)</Text>}
                 </Box>
 
                 <Box flexDirection="column" marginTop={1}>
@@ -472,7 +438,7 @@ export function ConfigWizard() {
                 </Box>
 
                 <Box marginTop={1}>
-                    <Text dimColor>Press a number or q to quit</Text>
+                    <Text dimColor>Press a number, or q to quit</Text>
                 </Box>
             </Box>
         );
@@ -494,7 +460,7 @@ export function ConfigWizard() {
                                 {p.installed ? '✓' : '○'} {p.name}
                             </Text>
                             <Text dimColor> - {p.installed ? 'Running' : 'Not running'}</Text>
-                            {p.id === currentConfig.provider && <Text color="cyan"> (active)</Text>}
+                            {hasProvider && p.id === currentConfig.provider && <Text color="cyan"> (active)</Text>}
                         </Box>
                     ))}
                 </Box>
@@ -502,12 +468,17 @@ export function ConfigWizard() {
                 <Box flexDirection="column" marginTop={1}>
                     <Text bold dimColor>CLI-based (use your subscriptions):</Text>
                     {providers.filter(p => p.type === 'cli').map(p => (
-                        <Box key={p.id}>
-                            <Text color={p.installed ? 'green' : 'gray'}>
-                                {p.installed ? '✓' : '○'} {p.name}
-                            </Text>
-                            <Text dimColor> - {p.installed ? 'Installed' : 'Not installed'}</Text>
-                            {p.id === currentConfig.provider && <Text color="cyan"> (active)</Text>}
+                        <Box key={p.id} flexDirection="column">
+                            <Box>
+                                <Text color={harnessColor(p)}>
+                                    {p.installed ? '✓' : '○'} {p.name}
+                                </Text>
+                                <Text dimColor> - {harnessSummary(p)}</Text>
+                                {hasProvider && p.id === currentConfig.provider && <Text color="cyan"> (active)</Text>}
+                            </Box>
+                            {p.harness && p.harness.status !== 'ready' && p.harness.message && (
+                                <Text dimColor>    {p.harness.message}</Text>
+                            )}
                         </Box>
                     ))}
                 </Box>
@@ -520,7 +491,7 @@ export function ConfigWizard() {
                                 {p.configured ? '✓' : '○'} {p.name}
                             </Text>
                             <Text dimColor> - {p.configured ? 'Configured' : 'Not configured'}</Text>
-                            {p.id === currentConfig.provider && <Text color="cyan"> (active)</Text>}
+                            {hasProvider && p.id === currentConfig.provider && <Text color="cyan"> (active)</Text>}
                         </Box>
                     ))}
                 </Box>
@@ -568,6 +539,7 @@ export function ConfigWizard() {
                                     {p.installed ? '✓' : '○'} {p.name}
                                 </Text>
                                 <Text dimColor> - {p.description}</Text>
+                                <Text color={harnessColor(p)}> ({harnessSummary(p)})</Text>
                             </Box>
                         );
                     })}
@@ -614,7 +586,7 @@ export function ConfigWizard() {
                 {authHints.map((hint: string) => (
                     <Text key={hint} dimColor>{hint}</Text>
                 ))}
-                <Text dimColor>After authenticating, run 'difflearn config' again.</Text>
+                <Text dimColor>{currentProvider.name} is selected once the sign-in succeeds.</Text>
 
                 <Box marginTop={1}>
                     <Text>Press Enter to continue, Esc to cancel</Text>
@@ -669,7 +641,7 @@ export function ConfigWizard() {
                     <Text color="yellow">{apiKey.length > 0 ? '•'.repeat(apiKey.length) : '(type your key)'}</Text>
                 </Box>
 
-                <Text dimColor>Your key will be saved to ~/.difflearn</Text>
+                <Text dimColor>Your key will be saved to {getConfigFilePath()}</Text>
                 <Text dimColor>Environment variable: {currentProvider.envKey}</Text>
 
                 <Box marginTop={1}>
@@ -687,12 +659,11 @@ export function ConfigWizard() {
                     <Text bold color="green">✅ Configuration Saved!</Text>
                 </Box>
 
-                <Text>Provider: <Text bold>{currentProvider?.name}</Text></Text>
-                <Text dimColor>Config saved to ~/.difflearn</Text>
+                <Text>{message}</Text>
+                <Text dimColor>Saved to {getConfigFilePath()}</Text>
 
                 <Box marginTop={1} flexDirection="column">
-                    <Text color="yellow">⚠️ Restart DiffLearn to apply the new provider.</Text>
-                    <Text dimColor>Run 'difflearn' or 'difflearn web' to use the new configuration.</Text>
+                    <Text dimColor>DiffStudy commands started from now on use it. Restart a running dashboard or web UI to pick it up.</Text>
                 </Box>
 
                 <Box marginTop={1}>
