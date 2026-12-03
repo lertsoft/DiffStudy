@@ -21,7 +21,7 @@ DiffStudy turns a git diff, or a whole project, into understanding. Use it from 
 
 ### Deciding between the GO version or Typescript version
 
-The Go build (`go-source/`) is a lightweight diff viewer. It has `local`, `commit`, `branch`, `explain`, `review`, `summary`, `export`, `history`, `web`, `config`, `serve-mcp`, and `update`. It does not have skills, briefs, the library, `harness`, or the new Web workspace; its web UI is the older one. Release binaries (and the one-line install below) are built from the TypeScript code. Everything else in this README describes the TypeScript build.
+The Go build (`go-source/`) is a lightweight diff viewer. It has `local`, `commit`, `branch`, `explain`, `review`, `summary`, `export`, `history`, `web`, `config`, `serve-mcp`, and `update`. Its terminal commands do not have skills, briefs, the library, or `harness`, but `diffstudy web` serves the same Web workspace and REST API as the TypeScript build. Release binaries (and the one-line install below) are built from the TypeScript code. Everything else in this README describes the TypeScript build.
 
 If you only need a diff viewer with quick explanations on a resource-constrained machine, the Go build uses much less CPU and memory:
 

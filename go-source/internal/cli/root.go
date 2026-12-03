@@ -27,7 +27,7 @@ func NewRootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "diffstudy",
 		Short:   "Interactive git diff learning tool with LLM-powered explanations",
-		Version: "0.3.0-go",
+		Version: "0.4.0-go",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return RunDashboard(repoPath)
 		},

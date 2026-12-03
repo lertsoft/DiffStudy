@@ -16,7 +16,7 @@ func GetCurrentVersion() string {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version
 	}
-	return "0.3.0"
+	return "0.4.0"
 }
 
 type UpdateInfo struct {

@@ -2,17 +2,32 @@
 
 This folder contains a Go port of DiffStudy, designed to run alongside the original Bun/TypeScript source.
 
-The Go build is a lightweight diff viewer: `local`, `commit`, `branch`, `explain`,
+The Go build has the terminal commands `local`, `commit`, `branch`, `explain`,
 `review`, `summary`, `export`, `history`, `web`, `config`, `serve-mcp`, and `update`.
-It does not implement skills, briefs, the library, or `harness`, nor the
-TypeScript build's newer commands and target flags (`view`, `check`, `study`,
-`--base`, `--project`, and so on).
-Its web UI (`go-source/web/`) is the older one and is no longer synced from
-`src/web/`, because the new Web UI relies on REST endpoints this server does not
-implement. Release binaries are built from the TypeScript code; see the
+Its terminal commands do not yet have skills, briefs, the library, or `harness`,
+nor the TypeScript build's newer commands and target flags (`view`, `check`,
+`study`, `--base`, `--project`, and so on).
+
+`diffstudy web` serves the same Web UI as the TypeScript build, with the same
+REST contract ([`docs/specs/api.md`](../docs/specs/api.md)): targets, branch
+switching with a preview token, Understand and Check, skills, briefs, and the
+library. Release binaries are built from the TypeScript code; see the
 [main README](../README.md) and
 [`docs/specs/surface-cohesion.md`](../docs/specs/surface-cohesion.md) for the
 current product.
+
+## Keeping the copies in sync
+
+`go-source/web/` is a copy of `src/web/`, and `internal/skills/bundled/` is a
+copy of `skills/` (embedded into the binary). Do not edit them here. After
+changing either source, run from the repository root:
+
+```bash
+npm run sync:go        # or: node scripts/sync-web.mjs
+```
+
+`tests/go-sync.test.ts` fails when a copy has drifted (`npm run sync:go:check`
+shows what differs).
 
 ## Run
 
