@@ -14,6 +14,9 @@ import (
 type DiffOptions struct {
 	Staged  bool
 	Context int
+	// IncludeUntracked adds untracked, non-ignored files as new-file diffs
+	// (unstaged local changes only).
+	IncludeUntracked bool
 }
 
 type GitExtractor struct {
@@ -94,7 +97,54 @@ func (g *GitExtractor) GetLocalDiff(options DiffOptions) ([]ParsedDiff, error) {
 	if err != nil {
 		return nil, err
 	}
-	return g.parser.Parse(raw), nil
+	diffs := g.parser.Parse(raw)
+	if options.Staged || !options.IncludeUntracked {
+		return diffs, nil
+	}
+	untracked, err := g.GetUntrackedDiffs()
+	if err != nil {
+		return nil, err
+	}
+	return append(diffs, untracked...), nil
+}
+
+// ResolveShortRef is the short SHA for a ref, or "" when git does not know it.
+func (g *GitExtractor) ResolveShortRef(ref string) string {
+	out, err := g.runGit("rev-parse", "--short", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// GetCommitSubject is the first line of a commit's message, or "".
+func (g *GitExtractor) GetCommitSubject(ref string) string {
+	out, err := g.runGit("log", "-1", "--format=%s", ref)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// commitPatchArgs are the diff-tree arguments for what one commit changed. A
+// merge is shown as what it brought into the branch: the diff against its
+// first parent. --root shows a first commit as additions instead of failing.
+func (g *GitExtractor) commitPatchArgs(commit string, paths ...string) ([]string, error) {
+	out, err := g.runGit("rev-list", "--parents", "-n", "1", commit+"^{commit}")
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Fields(out)
+	args := []string{"diff-tree", "-p", "-M", "--no-commit-id", "-U3"}
+	if len(fields) > 2 {
+		args = append(args, fields[1], commit)
+	} else {
+		args = append(args, "--root", commit)
+	}
+	if len(paths) > 0 {
+		args = append(append(args, "--"), paths...)
+	}
+	return args, nil
 }
 
 func (g *GitExtractor) GetAllLocalChanges() (staged, unstaged []ParsedDiff, err error) {
@@ -107,11 +157,16 @@ func (g *GitExtractor) GetAllLocalChanges() (staged, unstaged []ParsedDiff, err 
 }
 
 func (g *GitExtractor) GetCommitDiff(commit1 string, commit2 string) ([]ParsedDiff, error) {
-	rangeArg := commit1 + "^.." + commit1
+	var raw string
+	var err error
 	if commit2 != "" {
-		rangeArg = commit1 + ".." + commit2
+		raw, err = g.runGit("diff", commit1+".."+commit2)
+	} else {
+		var args []string
+		if args, err = g.commitPatchArgs(commit1); err == nil {
+			raw, err = g.runGit(args...)
+		}
 	}
-	raw, err := g.runGit("diff", rangeArg)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +187,11 @@ func (g *GitExtractor) GetBranchDiff(branch1, branch2 string, mode ...BranchDiff
 
 func (g *GitExtractor) GetFileDiff(filePath, commit string) ([]ParsedDiff, error) {
 	if commit != "" {
-		raw, err := g.runGit("diff", commit+"^.."+commit, "--", filePath)
+		args, err := g.commitPatchArgs(commit, filePath)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := g.runGit(args...)
 		if err != nil {
 			return nil, err
 		}
@@ -156,30 +215,21 @@ func (g *GitExtractor) GetCommitHistory(limit int) ([]CommitInfo, error) {
 	}
 
 	commits := make([]CommitInfo, 0)
-	blocks := strings.Split(out, "\n\n")
-	for _, b := range blocks {
-		lines := strings.Split(strings.TrimSpace(b), "\n")
-		if len(lines) == 0 || strings.TrimSpace(lines[0]) == "" {
+	for _, line := range strings.Split(out, "\n") {
+		if parts := strings.Split(line, "\x1f"); len(parts) >= 4 {
+			commits = append(commits, CommitInfo{
+				Hash:    parts[0],
+				Date:    parts[1],
+				Message: parts[2],
+				Author:  parts[3],
+				Files:   make([]string, 0),
+			})
 			continue
 		}
-		parts := strings.Split(lines[0], "\x1f")
-		if len(parts) < 4 {
-			continue
+		if f := strings.TrimSpace(line); f != "" && len(commits) > 0 {
+			last := &commits[len(commits)-1]
+			last.Files = append(last.Files, f)
 		}
-		files := make([]string, 0)
-		for _, f := range lines[1:] {
-			f = strings.TrimSpace(f)
-			if f != "" {
-				files = append(files, f)
-			}
-		}
-		commits = append(commits, CommitInfo{
-			Hash:    parts[0],
-			Date:    parts[1],
-			Message: parts[2],
-			Author:  parts[3],
-			Files:   files,
-		})
 	}
 	return commits, nil
 }
@@ -281,7 +331,7 @@ func (g *GitExtractor) EnsureLocalBranch(branchRef string) (EnsureBranchResult, 
 	}
 	selected := g.findBranchEntry(branchRef, branches)
 	if selected == nil {
-		return EnsureBranchResult{}, fmt.Errorf("branch not found: %s", branchRef)
+		return EnsureBranchResult{}, fmt.Errorf("Branch not found: %s", branchRef)
 	}
 
 	if selected.Kind == BranchKindLocal {
@@ -453,11 +503,14 @@ func (g *GitExtractor) GetRawDiff(kind string, options map[string]string) (strin
 		if c1 == "" {
 			return "", fmt.Errorf("commit1 is required")
 		}
-		r := c1 + "^.." + c1
 		if c2 := options["commit2"]; c2 != "" {
-			r = c1 + ".." + c2
+			return g.runGit("diff", c1+".."+c2)
 		}
-		return g.runGit("diff", r)
+		args, err := g.commitPatchArgs(c1)
+		if err != nil {
+			return "", err
+		}
+		return g.runGit(args...)
 	case "branch":
 		b1, b2 := options["branch1"], options["branch2"]
 		if b1 == "" || b2 == "" {
