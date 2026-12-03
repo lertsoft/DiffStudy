@@ -3,7 +3,6 @@ package llm
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -183,6 +182,25 @@ func authHint(id harness.ID, output string) string {
 	return "\n" + strings.Join(lines, "\n")
 }
 
+// apiError is "<status> <message>", like the provider SDKs the TypeScript
+// build uses, instead of the raw JSON error body. OpenAI, Anthropic and Google
+// all put the message at error.message.
+func apiError(status int, body []byte) error {
+	var parsed struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	message := strings.TrimSpace(string(body))
+	if json.Unmarshal(body, &parsed) == nil && strings.TrimSpace(parsed.Error.Message) != "" {
+		message = strings.TrimSpace(parsed.Error.Message)
+	}
+	if message == "" {
+		message = http.StatusText(status)
+	}
+	return fmt.Errorf("%d %s", status, message)
+}
+
 func (c *Client) chatOpenAICompat(messages []ChatMessage) (LLMResponse, error) {
 	url := "https://api.openai.com/v1/chat/completions"
 	if c.cfg.Provider == config.ProviderOllama || c.cfg.Provider == config.ProviderLMStudio {
@@ -209,7 +227,7 @@ func (c *Client) chatOpenAICompat(messages []ChatMessage) (LLMResponse, error) {
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return LLMResponse{}, errors.New(string(respBody))
+		return LLMResponse{}, apiError(resp.StatusCode, respBody)
 	}
 	var parsed struct {
 		Choices []struct {
@@ -255,7 +273,7 @@ func (c *Client) chatAnthropic(messages []ChatMessage) (LLMResponse, error) {
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return LLMResponse{}, errors.New(string(respBody))
+		return LLMResponse{}, apiError(resp.StatusCode, respBody)
 	}
 	var parsed struct {
 		Content []struct {
@@ -294,7 +312,7 @@ func (c *Client) chatGoogle(messages []ChatMessage) (LLMResponse, error) {
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return LLMResponse{}, errors.New(string(respBody))
+		return LLMResponse{}, apiError(resp.StatusCode, respBody)
 	}
 	var parsed struct {
 		Candidates []struct {
