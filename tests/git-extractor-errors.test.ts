@@ -8,7 +8,7 @@ describe('GitExtractor error handling', () => {
     let tempDir = '';
 
     beforeEach(() => {
-        tempDir = mkdtempSync(join(tmpdir(), 'difflearn-'));
+        tempDir = mkdtempSync(join(tmpdir(), 'diffstudy-'));
     });
 
     afterEach(() => {

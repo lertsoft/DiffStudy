@@ -14,19 +14,19 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 
 describe('repo resolution', () => {
-    const originalRepoEnv = process.env.DIFFLEARN_REPO;
+    const originalRepoEnv = process.env.DIFFSTUDY_REPO;
 
     afterEach(() => {
         if (originalRepoEnv === undefined) {
-            delete process.env.DIFFLEARN_REPO;
+            delete process.env.DIFFSTUDY_REPO;
         } else {
-            process.env.DIFFLEARN_REPO = originalRepoEnv;
+            process.env.DIFFSTUDY_REPO = originalRepoEnv;
         }
         clearGitExtractorCache();
     });
 
     test('defaults to current working directory', () => {
-        delete process.env.DIFFLEARN_REPO;
+        delete process.env.DIFFSTUDY_REPO;
         expect(resolveRepoDir()).toBe(process.cwd());
     });
 
@@ -35,13 +35,13 @@ describe('repo resolution', () => {
         expect(resolveRepoDir('./src')).toBe(resolve(process.cwd(), 'src'));
     });
 
-    test('honors DIFFLEARN_REPO env when no explicit path is given', () => {
-        process.env.DIFFLEARN_REPO = process.cwd();
+    test('honors DIFFSTUDY_REPO env when no explicit path is given', () => {
+        process.env.DIFFSTUDY_REPO = process.cwd();
         expect(resolveRepoDir()).toBe(process.cwd());
     });
 
     test('throws for non-existent paths', () => {
-        expect(() => resolveRepoDir('/definitely/not/a/real/path/xyz')).toThrow('does not exist');
+        expect(() => resolveRepoDir('/definitely/not/a/real/path/xyz')).toThrow('is not a folder on this machine.');
     });
 
     test('caches extractors per resolved repo path', () => {
@@ -71,7 +71,7 @@ describe('extractor cache bounds', () => {
     // any directory under the allowed roots, so the cache must not grow forever.
     test('evicts least-recently-used entries past the limit', () => {
         clearGitExtractorCache();
-        scratch = mkdtempSync(join(tmpdir(), 'difflearn-cache-'));
+        scratch = mkdtempSync(join(tmpdir(), 'diffstudy-cache-'));
 
         const dirs = Array.from({ length: MAX_CACHED_EXTRACTORS + 5 }, (_, i) => {
             const dir = join(scratch, `repo-${i}`);
@@ -89,7 +89,7 @@ describe('extractor cache bounds', () => {
 
     test('keeps recently used repos alive across evictions', () => {
         clearGitExtractorCache();
-        scratch = mkdtempSync(join(tmpdir(), 'difflearn-cache-'));
+        scratch = mkdtempSync(join(tmpdir(), 'diffstudy-cache-'));
 
         const hot = join(scratch, 'hot');
         mkdirSync(hot);
@@ -115,10 +115,10 @@ describe('git repository detection', () => {
     });
 
     test('returns null outside any repository', () => {
-        const scratch = mkdtempSync(join(tmpdir(), 'difflearn-nogit-'));
+        const scratch = mkdtempSync(join(tmpdir(), 'diffstudy-nogit-'));
         try {
             expect(findGitRoot(scratch)).toBeNull();
-            expect(() => assertGitRepository(scratch)).toThrow('Not a git repository');
+            expect(() => assertGitRepository(scratch)).toThrow('is not a git repository.');
         } finally {
             rmSync(scratch, { recursive: true, force: true });
         }

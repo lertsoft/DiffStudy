@@ -1,24 +1,25 @@
 import { existsSync, realpathSync, statSync } from 'fs';
 import { resolve, isAbsolute, relative, delimiter, join, dirname } from 'path';
 import { GitExtractor } from './extractor';
+import { DiffStudyError, expandHome } from './target';
 
 /**
- * Resolve a repository directory from an explicit path, the DIFFLEARN_REPO
+ * Resolve a repository directory from an explicit path, the DIFFSTUDY_REPO
  * environment variable, or the current working directory (in that order).
  *
- * This is what makes DiffLearn seamless across many downloaded repos: point it
+ * This is what makes DiffStudy seamless across many downloaded repos: point it
  * at any local clone without having to `cd` into it first.
  */
 export function resolveRepoDir(input?: string): string {
-    const candidate = (input && input.trim()) || process.env.DIFFLEARN_REPO || process.cwd();
+    const candidate = expandHome((input && input.trim()) || process.env.DIFFSTUDY_REPO || process.cwd());
     const abs = isAbsolute(candidate) ? candidate : resolve(process.cwd(), candidate);
 
     if (!existsSync(abs)) {
-        throw new Error(`Repository path does not exist: ${abs}`);
+        throw new DiffStudyError('repo-not-found', `${abs} is not a folder on this machine.`);
     }
 
     if (!statSync(abs).isDirectory()) {
-        throw new Error(`Repository path is not a directory: ${abs}`);
+        throw new DiffStudyError('repo-not-found', `${abs} is not a folder on this machine.`);
     }
 
     return abs;
@@ -45,7 +46,7 @@ export function findGitRoot(dir: string): string | null {
  */
 export function assertGitRepository(dir: string): void {
     if (!findGitRoot(dir)) {
-        throw new Error(`Not a git repository (or any parent directory): ${dir}`);
+        throw new DiffStudyError('not-a-repo', `${dir} is not a git repository.`);
     }
 }
 
@@ -57,7 +58,7 @@ function isWithinRoot(candidate: string, root: string): boolean {
 /**
  * Resolve a repository selected by an HTTP caller and ensure it is inside an
  * explicitly trusted root. The default repository is always trusted;
- * additional roots can be configured with DIFFLEARN_ALLOWED_REPO_ROOTS using
+ * additional roots can be configured with DIFFSTUDY_ALLOWED_REPO_ROOTS using
  * the platform path delimiter (`:` on macOS/Linux, `;` on Windows).
  */
 export function resolveAllowedRepoDir(
@@ -68,16 +69,17 @@ export function resolveAllowedRepoDir(
     const defaultDir = realpathSync(resolveRepoDir(defaultRepo));
     const candidate = realpathSync(resolveRepoDir(input ?? defaultDir));
     const configuredRoots = allowedRoots
-        ?? (process.env.DIFFLEARN_ALLOWED_REPO_ROOTS || '')
+        ?? (process.env.DIFFSTUDY_ALLOWED_REPO_ROOTS || '')
             .split(delimiter)
             .map((root) => root.trim())
             .filter(Boolean);
     const roots = [defaultDir, ...configuredRoots.map((root) => realpathSync(resolveRepoDir(root)))];
 
     if (!roots.some((root) => isWithinRoot(candidate, root))) {
-        throw new Error(
+        throw new DiffStudyError(
+            'repo-not-allowed',
             `Repository path is not allowed: ${candidate}. `
-            + 'Add its parent to DIFFLEARN_ALLOWED_REPO_ROOTS to permit HTTP access.',
+            + 'Add its parent to DIFFSTUDY_ALLOWED_REPO_ROOTS to permit HTTP access.',
         );
     }
 

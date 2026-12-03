@@ -22,3 +22,32 @@ export {
     gitExtractorCacheSize,
     MAX_CACHED_EXTRACTORS,
 } from './repo';
+export {
+    parseTarget,
+    describeTarget,
+    resolveTargetRefs,
+    targetToCliArgs,
+    targetToArgs,
+    formatCliCommand,
+    expandHome,
+    emptyDiffError,
+    toUserError,
+    getTargetDiffs,
+    DiffStudyError,
+    type DiffTarget,
+    type TargetInput,
+    type TargetDescription,
+    type Surface,
+    type DiffStudyErrorCode,
+} from './target';
+export {
+    DIFF_BUDGETS,
+    fitDiffsToBudget,
+    formatOmittedSection,
+    fileTier,
+    isNeverInlined,
+    renderedLineCount,
+    type FittedDiffs,
+    type OmittedFile,
+    type OmitReason,
+} from './budget';

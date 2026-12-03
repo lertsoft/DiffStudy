@@ -1,10 +1,29 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { simpleGit, SimpleGit } from 'simple-git';
 import { DiffParser, ParsedDiff } from './parser';
 
 export interface DiffOptions {
     staged?: boolean;
     context?: number;
+    /** Also return untracked files as new-file diffs (unstaged view only). */
+    includeUntracked?: boolean;
 }
+
+/** Untracked files larger than this are listed without their contents. */
+export const MAX_UNTRACKED_FILE_BYTES = 256 * 1024;
+/**
+ * Upper bound on untracked files read per call, so a missing .gitignore cannot
+ * stall a diff. Files past it are still listed, marked `contentOmitted: 'file-limit'`.
+ */
+export const MAX_UNTRACKED_FILES = 300;
+
+function isInside(root: string, candidate: string): boolean {
+    return candidate === root || candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
+}
+
+/** `O_NOFOLLOW` where the platform has it, so opening a path never follows a final symlink. */
+const OPEN_NO_FOLLOW = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
 
 export interface CommitInfo {
     hash: string;
@@ -56,6 +75,22 @@ export interface SwitchBranchResult {
     messages: string[];
 }
 
+/** Hunk fields for a new file made of `lines` (no hunk for an empty file). */
+function addedLines(lines: string[]): Pick<ParsedDiff, 'hunks' | 'additions'> {
+    if (lines.length === 0) return { hunks: [], additions: 0 };
+    return {
+        hunks: [{
+            oldStart: 0,
+            oldLines: 0,
+            newStart: 1,
+            newLines: lines.length,
+            header: `@@ -0,0 +1,${lines.length} @@`,
+            lines: lines.map((content, index) => ({ type: 'add' as const, content, newLineNumber: index + 1 })),
+        }],
+        additions: lines.length,
+    };
+}
+
 export class GitExtractor {
     private git: SimpleGit;
     private parser: DiffParser;
@@ -99,7 +134,7 @@ export class GitExtractor {
      * Get local uncommitted changes (working directory vs HEAD)
      */
     async getLocalDiff(options: DiffOptions = {}): Promise<ParsedDiff[]> {
-        const { staged = false, context = 3 } = options;
+        const { staged = false, context = 3, includeUntracked = false } = options;
 
         const args = [`-U${context}`];
 
@@ -110,7 +145,116 @@ export class GitExtractor {
             rawDiff = await this.git.diff(args);
         }
 
-        return this.parser.parse(rawDiff);
+        const diffs = this.parser.parse(rawDiff);
+        if (staged || !includeUntracked) return diffs;
+        return [...diffs, ...await this.getUntrackedDiffs()];
+    }
+
+    /**
+     * Untracked, non-ignored files as new-file diffs. Binary and very large
+     * files keep only their header so they still show up in the file list.
+     */
+    async getUntrackedDiffs(): Promise<ParsedDiff[]> {
+        const output = await this.git.raw(['ls-files', '--others', '--exclude-standard', '-z']);
+        const files = output.split('\0').filter(Boolean);
+        const diffs: ParsedDiff[] = [];
+        let root: string;
+        try {
+            root = fs.realpathSync(this.repoPath);
+        } catch {
+            return diffs;
+        }
+
+        let read = 0;
+        for (const file of files) {
+            const base: ParsedDiff = {
+                oldFile: file,
+                newFile: file,
+                hunks: [],
+                isBinary: false,
+                isNew: true,
+                isDeleted: false,
+                isRenamed: false,
+                additions: 0,
+                deletions: 0,
+                untracked: true,
+            };
+
+            if (read >= MAX_UNTRACKED_FILES) {
+                diffs.push({ ...base, contentOmitted: 'file-limit' });
+                continue;
+            }
+            read += 1;
+
+            const entry = this.readUntrackedFile(root, file);
+            if (entry === null) continue;
+            if (entry.kind === 'symlink') {
+                // Git records a symlink as its target path, never the contents it points to.
+                diffs.push({ ...base, isSymlink: true, ...addedLines([entry.target]) });
+            } else if (entry.kind === 'too-large') {
+                diffs.push({ ...base, contentOmitted: 'too-large' });
+            } else if (entry.buffer.subarray(0, 8000).includes(0)) {
+                diffs.push({ ...base, isBinary: true });
+            } else {
+                const lines = entry.buffer.toString('utf-8').split('\n');
+                if (lines[lines.length - 1] === '') lines.pop();
+                diffs.push({ ...base, ...addedLines(lines) });
+            }
+        }
+
+        return diffs;
+    }
+
+    /**
+     * Read one untracked path without ever leaving the repository: the parent
+     * directory must resolve inside it, a final symlink is reported as a link,
+     * and the file is opened with O_NOFOLLOW and checked on the open handle.
+     */
+    private readUntrackedFile(root: string, file: string):
+        | { kind: 'symlink'; target: string }
+        | { kind: 'too-large' }
+        | { kind: 'file'; buffer: Buffer }
+        | null {
+        const absolute = path.resolve(root, file);
+        try {
+            if (!isInside(root, absolute)) return null;
+            if (!isInside(root, fs.realpathSync(path.dirname(absolute)))) return null;
+            const link = fs.lstatSync(absolute);
+            if (link.isSymbolicLink()) return { kind: 'symlink', target: fs.readlinkSync(absolute) };
+            if (!link.isFile()) return null;
+
+            const fd = fs.openSync(absolute, OPEN_NO_FOLLOW);
+            try {
+                const stat = fs.fstatSync(fd);
+                if (!stat.isFile()) return null;
+                if (stat.size > MAX_UNTRACKED_FILE_BYTES) return { kind: 'too-large' };
+                return { kind: 'file', buffer: fs.readFileSync(fd) };
+            } finally {
+                fs.closeSync(fd);
+            }
+        } catch {
+            return null;
+        }
+    }
+
+    /** Short SHA for a ref, or `null` when git does not know it. */
+    async resolveShortRef(ref: string): Promise<string | null> {
+        try {
+            const sha = (await this.git.raw(['rev-parse', '--short', '--verify', '--quiet', `${ref}^{commit}`])).trim();
+            return sha || null;
+        } catch {
+            return null;
+        }
+    }
+
+    /** First line of a commit's message, or `null` when unavailable. */
+    async getCommitSubject(ref: string): Promise<string | null> {
+        try {
+            const subject = (await this.git.raw(['log', '-1', '--format=%s', ref])).trim();
+            return subject || null;
+        } catch {
+            return null;
+        }
     }
 
     /**
@@ -129,9 +273,21 @@ export class GitExtractor {
      * Get diff between two commits
      */
     async getCommitDiff(commit1: string, commit2?: string): Promise<ParsedDiff[]> {
-        const range = commit2 ? `${commit1}..${commit2}` : `${commit1}^..${commit1}`;
-        const rawDiff = await this.git.diff([range]);
-        return this.parser.parse(rawDiff);
+        if (commit2) return this.parser.parse(await this.git.diff([`${commit1}..${commit2}`]));
+        return this.parser.parse(await this.git.raw(await this.commitPatchArgs(commit1)));
+    }
+
+    /**
+     * `diff-tree` arguments for what one commit changed. A merge is shown as
+     * what it brought into the branch: the diff against its first parent.
+     * (Plain diff-tree prints no patch for a merge, and `-m` prints one per
+     * parent; `--diff-merges` would do it but needs git 2.31+.) `--root`
+     * shows a first commit as additions instead of failing on `sha^`.
+     */
+    private async commitPatchArgs(commit: string, paths: string[] = []): Promise<string[]> {
+        const parents = (await this.git.raw(['rev-list', '--parents', '-n', '1', `${commit}^{commit}`])).trim().split(/\s+/).slice(1);
+        const range = parents.length > 1 ? [parents[0], commit] : ['--root', commit];
+        return ['diff-tree', '-p', '-M', '--no-commit-id', '-U3', ...range, ...(paths.length ? ['--', ...paths] : [])];
     }
 
     /**
@@ -148,7 +304,7 @@ export class GitExtractor {
     async getFileDiff(filePath: string, commit?: string): Promise<ParsedDiff[]> {
         let rawDiff: string;
         if (commit) {
-            rawDiff = await this.git.diff([`${commit}^..${commit}`, '--', filePath]);
+            rawDiff = await this.git.raw(await this.commitPatchArgs(commit, [filePath]));
         } else {
             rawDiff = await this.git.diff(['--', filePath]);
         }
@@ -285,7 +441,7 @@ export class GitExtractor {
         }
 
         const action = localized ? 'created a local tracking branch' : 'resolved to local branch';
-        const message = `DiffLearn fetched ${selected.name} and ${action} ${selected.localName} for comparison and learning.`;
+        const message = `DiffStudy fetched ${selected.name} and ${action} ${selected.localName} for comparison and learning.`;
 
         return {
             input: branchRef,
@@ -316,7 +472,7 @@ export class GitExtractor {
         if (autoStash) {
             const status = await this.git.status();
             if (!status.isClean()) {
-                stashMessage = `DiffLearn auto-stash before switching to ${ensured.resolvedLocalBranch} at ${new Date().toISOString()}`;
+                stashMessage = `DiffStudy auto-stash before switching to ${ensured.resolvedLocalBranch} at ${new Date().toISOString()}`;
                 const output = await this.git.raw(['stash', 'push', '-u', '-m', stashMessage]);
                 if (!output.includes('No local changes to save')) {
                     stashCreated = true;
