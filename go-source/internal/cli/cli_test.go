@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +41,12 @@ type run struct {
 // cli runs diffstudy in dir with a clean environment: no provider, no real home.
 func cli(t *testing.T, dir string, args ...string) run {
 	t.Helper()
+	return cliEnv(t, dir, nil, args...)
+}
+
+// cliEnv is cli with extra environment variables; a later value wins.
+func cliEnv(t *testing.T, dir string, env []string, args ...string) run {
+	t.Helper()
 	home := t.TempDir()
 	gitPath, _ := exec.LookPath("git")
 	cmd := exec.Command(binary, args...)
@@ -52,6 +60,7 @@ func cli(t *testing.T, dir string, args ...string) run {
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_CONFIG_SYSTEM=/dev/null",
 	}
+	cmd.Env = append(cmd.Env, env...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err := cmd.Run()
@@ -225,4 +234,31 @@ func TestMCPFlagTakesTheNextWord(t *testing.T) {
 	expect(t, cli(t, repo, "harness", "install", "--mcp=nope", "--dry-run"), 1, "stderr", "Unknown MCP app: nope.")
 	expect(t, cli(t, repo, "harness", "uninstall", "--mcp", "cursor", "--dry-run"), 0, "stdout", "Cursor")
 	expect(t, cli(t, repo, "harness", "install", "extra", "--dry-run"), 1, "stderr", `unknown command "extra"`)
+}
+
+// A check where every part failed has nothing worth keeping, so --save skips
+// it and says so, like the Web UI.
+func TestCheckWhereEveryPartFailedIsNotSaved(t *testing.T) {
+	repo := fixtureRepo(t)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"Model not loaded"}}`))
+	}))
+	defer provider.Close()
+	home := filepath.Join(t.TempDir(), ".diffstudy")
+	r := cliEnv(t, repo, []string{
+		"DIFFSTUDY_LLM_PROVIDER=ollama",
+		"DIFFSTUDY_MODEL=fake-model",
+		"DIFFSTUDY_BASE_URL=" + provider.URL + "/v1",
+		"DIFFSTUDY_HOME=" + home,
+	}, "check", "--save")
+	expect(t, r, 1, "stderr", "Not saved: every part of the check failed.")
+	if strings.Contains(r.stderr, "Saved to library") {
+		t.Fatalf("a failed check was saved:\n%s", r.stderr)
+	}
+	expect(t, r, 1, "stdout", "Failed: 400 Model not loaded")
+	if entries, _ := os.ReadDir(filepath.Join(home, "artifacts")); len(entries) != 0 {
+		t.Fatalf("library has %d files, want none", len(entries))
+	}
 }

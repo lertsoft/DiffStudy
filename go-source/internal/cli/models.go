@@ -347,13 +347,18 @@ func runCheckCommand(o *modelOptions, route *routeInfo) error {
 	} else {
 		stdout(report)
 	}
-	if err := saveMarkdown(skills.CheckBriefID, report, loaded, cfg, o, ""); err != nil {
-		return err
-	}
 	allCached, allFailed := true, true
 	for _, s := range result.Sections {
 		allCached = allCached && s.Cached
 		allFailed = allFailed && s.Error
+	}
+	// A check where every part failed has nothing worth keeping (the Web UI agrees).
+	if !allFailed {
+		if err := saveMarkdown(skills.CheckBriefID, report, loaded, cfg, o, ""); err != nil {
+			return err
+		}
+	} else if o.save || o.out != "" {
+		stderr(yellow("Not saved: every part of the check failed."))
 	}
 	printProvenance(cfg, allCached, nil, time.Since(started).Milliseconds())
 	if allFailed {

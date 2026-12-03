@@ -399,6 +399,36 @@ describe('model commands with a provider (fake OpenAI-compatible server)', () =>
     });
 });
 
+describe('check when every part fails', () => {
+    let server: ReturnType<typeof Bun.serve>;
+
+    beforeAll(() => {
+        // 400 is not retried by the SDK, so the test stays fast.
+        server = Bun.serve({ port: 0, fetch: () => Response.json({ error: { message: 'Model not loaded' } }, { status: 400 }) });
+    });
+
+    afterAll(async () => {
+        await server.stop(true);
+    });
+
+    test('is not saved to the library, says so, and exits 1', async () => {
+        const home = path.join(root, 'failed-check-home');
+        const { stderr, exitCode } = await runCLI(['check', '--base', 'main', '--save'], {
+            env: {
+                DIFFSTUDY_LLM_PROVIDER: 'ollama',
+                DIFFSTUDY_MODEL: 'fake-model',
+                DIFFSTUDY_BASE_URL: `http://127.0.0.1:${server.port}/v1`,
+                DIFFSTUDY_HOME: home,
+            },
+        });
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain('Not saved: every part of the check failed.');
+        expect(stderr).not.toContain('Saved to library');
+        const library = await runCLI(['library', '--json'], { env: { DIFFSTUDY_HOME: home } });
+        expect(JSON.parse(library.stdout)).toEqual([]);
+    });
+});
+
 describe('brief', () => {
     test('writes the brief to a file by default and prints a short summary', async () => {
         const { stdout, exitCode } = await runCLI(['brief', 'diagram', '--commit', 'HEAD']);

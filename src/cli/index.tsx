@@ -342,9 +342,12 @@ async function runCheckCommand(options: ModelOptions, route?: RouteInfo): Promis
     } else {
         console.log(formatCheckResult(result));
     }
-    saveMarkdown('check', formatCheckResult(result), loaded, config, options);
+    // A check where every part failed has nothing worth keeping (the Web UI agrees).
+    const allFailed = result.sections.every((section) => section.error);
+    if (!allFailed) saveMarkdown('check', formatCheckResult(result), loaded, config, options);
+    else if (options.save || options.out) console.error(chalk.yellow('Not saved: every part of the check failed.'));
     printProvenance(config, { cached: result.sections.every((section) => section.cached), durationMs: Date.now() - started });
-    if (result.sections.every((section) => section.error)) await exitWith(1);
+    if (allFailed) await exitWith(1);
 }
 
 // ---------------------------------------------------------------------------

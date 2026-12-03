@@ -63,6 +63,10 @@ on every surface, plus `latest`. Lists show no position numbers: positions move
 as new results arrive, so `1` is rejected rather than guessed. Every read checks
 that the file really is in the library (no symlinks out).
 
+A check where every part failed is never saved, even with `--save`: there is
+nothing worth keeping. The CLI says `Not saved: every part of the check failed.`
+and exits 1.
+
 ## 2. Choosing a diff (targets)
 
 One vocabulary and one validator (`src/git/target.ts`) for every surface.
