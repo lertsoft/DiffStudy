@@ -373,6 +373,7 @@
       }, a.label))));
     }
     if (s.visual) stage.append(renderVisualFigure(s.visual, 'Diagram'));
+    for (const extra of s.visuals || []) stage.append(renderVisualFigure(extra, 'Diagram'));
     if (s.video) stage.append(renderVideoFigure(s.video));
     if ((s.screenshots || []).length) stage.append(renderScreenshots(s.screenshots));
     if ((s.highlights || []).length) {

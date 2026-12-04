@@ -19,11 +19,57 @@ DiffStudy turns a git diff, or a whole project, into understanding. Use it from 
 - **🧩 Works From Any AI App** - One command installs a `diffstudy` skill into Claude Code, Codex, Cursor, Gemini CLI, OpenCode and Claude Desktop, so their own model builds study guides, diagrams and checks from a DiffStudy brief
 - **⌨️ Keyboard First** - The same keys in the terminal and the Web UI; large diffs are trimmed to a line budget that lists what was left out
 
-### Deciding between the GO version or Typescript version
+## See How It Works
 
-The Go build (`go-source/`) is a lightweight diff viewer. It has `local`, `commit`, `branch`, `explain`, `review`, `summary`, `export`, `history`, `web`, `config`, `serve-mcp`, and `update`. Its terminal commands do not have skills, briefs, the library, or `harness`, but `diffstudy web` serves the same Web workspace and REST API as the TypeScript build. Release binaries (and the one-line install below) are built from the TypeScript code. Everything else in this README describes the TypeScript build.
+![From a git diff to understanding](src/web/guide/visuals/01-architecture-isometric.svg)
 
-If you only need a diff viewer with quick explanations on a resource-constrained machine, the Go build uses much less CPU and memory:
+![DiffStudy Web workspace anatomy](src/web/guide/visuals/02-workspace-anatomy.svg)
+
+<details>
+<summary><strong>Feature visuals &amp; screenshots</strong> — Reading route, Branch compare, Live Check, Study guide, Visual diagram, Library &amp; AI apps</summary>
+
+### 1. Three-column Web workspace &amp; Reading route
+Files are ordered **Source → Tests → Docs &amp; config** with lockfiles and generated code placed under **Left out**. Move with `j`/`k` and mark stations read with `Space`.
+
+![Three-column Web workspace](src/web/guide/screenshots/01-workspace-overview.png)
+![How the reading route works](src/web/guide/visuals/07-reading-route-stations.svg)
+
+### 2. Branch comparison (`base...head` vs `base..head`)
+Compare a branch like a pull request from its merge base, or compare two branch tips directly, without touching your working tree.
+
+![Branch comparison picker](src/web/guide/screenshots/02-branch-compare.png)
+![Two ways to compare branches](src/web/guide/visuals/03-branch-compare-modes.svg)
+
+### 3. Live streaming Check &amp; verdict
+Check fans out to **Code review** plus whichever of **Security check** and **State &amp; workflow check** the diff calls for. Each part settles as soon as it finishes, marks affected stations with yellow dots on the route, and sets one verdict at the top.
+
+![Check live streaming](src/web/guide/screenshots/04-check-streaming.png)
+![Completed Check verdict and findings](src/web/guide/screenshots/05-check-verdict.png)
+![Check flow diagram](src/web/guide/visuals/05-premerge-check.svg)
+
+### 4. Understand, Ask routing, Study guide &amp; Visual diagram
+Start with **Understand** or ask in plain English (`"Is this safe?"`, `"Can this race?"`, `"Draw how this works"`), then open standalone HTML Study guides and interactive isometric Visual diagrams in the sandboxed viewer.
+
+![Understand and routed Ask](src/web/guide/screenshots/03-understand-and-ask.png)
+![Study guide viewer](src/web/guide/screenshots/06-study-guide-viewer.png)
+![Visual diagram viewer](src/web/guide/screenshots/07-visual-diagram-viewer.png)
+![Ask in your own words](src/web/guide/visuals/04-skill-routing-flow.svg)
+
+### 5. Shared Library, Terminal CLI &amp; AI app briefs
+Every saved result lands in `~/.diffstudy/artifacts` and opens from the Web UI (`l` / `o`), CLI (`diffstudy library`), or MCP. Or let Claude Code, Codex, Cursor, or Claude Desktop do the work from a brief with zero extra API cost.
+
+![Library drawer](src/web/guide/screenshots/08-library-drawer.png)
+![CLI Check output](src/web/guide/screenshots/09-cli-tui.png)
+![One Library across every door](src/web/guide/visuals/08-library-and-artifacts.svg)
+![Use DiffStudy from your AI app](src/web/guide/visuals/09-ai-app-brief-loop.svg)
+
+</details>
+
+### Deciding between the Go version or TypeScript version
+
+The Go build (`go-source/`) implements the same terminal commands, target flags, Web UI, REST API, MCP server, skills, briefs, Check, Library, and `harness` installer as the TypeScript build (see [`go-source/README.md`](go-source/README.md) and [`docs/specs/surface-cohesion.md`](docs/specs/surface-cohesion.md)). The only small differences are that Go's `config` prints status or saves a provider with `--use <provider>` (no interactive wizard), and `skills <name>` prints Go's extracted skill path. Release binaries (and the one-line install below) are built from the TypeScript code.
+
+On resource-constrained machines, the Go build uses much less CPU and memory:
 
 - CPU Time is fairly lower on the GO version compared to the Typescript version (it is also far less interactive):
 <img width="1018" height="92" alt="diffstudy-cpu" src="https://github.com/user-attachments/assets/79d7ddfc-2edd-4f25-89e3-1c314492db77" />
@@ -116,6 +162,20 @@ diffstudy library --open latest
 # Let your AI app do the work with its own model (no model call from DiffStudy)
 diffstudy brief check --base main
 ```
+
+## Tutorials & Documentation
+
+Start from the **[Documentation Hub](docs/README.md)**, or jump straight to a 3–4 minute walkthrough:
+
+- **[Tutorial 1: Review a branch before merging](docs/tutorials/01-review-a-branch.md)** — Branch compare, reading route (`j`/`k`/`Space`), local signals, and live streaming **Check** with yellow finding dots.
+- **[Tutorial 2: Understand unfamiliar code](docs/tutorials/02-understand-unfamiliar-code.md)** — **Understand**, HTML **Study guides**, interactive **Visual diagrams**, **Quiz me**, `--project`, and the shared **Library**.
+- **[Tutorial 3: Use DiffStudy from your AI app](docs/tutorials/03-use-with-your-ai-app.md)** — `diffstudy harness install --mcp`, the zero-extra-API-cost `brief` loop, and MCP tools.
+- **[Tutorial 4: Terminal & CLI workflows](docs/tutorials/04-terminal-and-cli-workflows.md)** — Terminal dashboard, slash commands, multi-repo (`-C`), JSON/Markdown scripting, and the Go build.
+- **[Guide: Providers & server security](docs/guides/providers-and-security.md)** — Subscription CLIs, Ollama/LM Studio, API keys, `config --status`, and loopback/origin rules.
+- **[Guide: Skills, routing & budgets](docs/guides/skills-and-routing.md)** — Skill labels vs. ids, plain-English routing, `DIFFSTUDY_SKILLS_BACKGROUND`, caching, and diff line budgets.
+- **Specs:** [Surface cohesion](docs/specs/surface-cohesion.md) · [REST API](docs/specs/api.md) · [Harness discovery](docs/specs/harness-discovery.md)
+
+> **Inside the Web UI:** Run `diffstudy web` and click **Guide** in the top bar (or press `?` / visit `/guide`) for three 2-minute interactive tutorials on a built-in Demo PR, recorded walkthrough videos, diagrams, and an 8-step tour.
 
 ### Choosing a diff
 
@@ -354,6 +414,8 @@ Shortcuts for power users; asking in your own words reaches the same skills. The
 | `/end` | End the quiz session |
 
 ## LLM Configuration
+
+![Where the model comes from](src/web/guide/visuals/06-providers-mcp.svg)
 
 ### Quick Setup (Recommended)
 

@@ -239,6 +239,11 @@ window.DIFFSTUDY_GUIDE_DATA = {
       alt: 'Library drawer listing saved Study guide and Visual diagram artifacts with kind and project filters',
       caption: 'Shared Library: every saved result with filters and stable file names.',
     },
+    {
+      src: '/guide/screenshots/09-cli-tui.png',
+      alt: 'Terminal CLI output showing diffstudy check --save running Code review and Security check, printing the verdict, and saving to the shared Library',
+      caption: 'Terminal CLI: run Check, Study guide, Visual diagram, and Library commands from your shell.',
+    },
   ],
   sections: [
     {
@@ -597,6 +602,13 @@ window.DIFFSTUDY_GUIDE_DATA = {
         alt: 'DiffStudy uses a coding-agent CLI, a local model or an API key, or hands a brief to your AI app through the agent skill or MCP; local servers bind to loopback',
         caption: 'Servers bind to 127.0.0.1 and reject browser origins that are not loopback.',
       },
+      visuals: [
+        {
+          src: '/guide/visuals/09-ai-app-brief-loop.svg',
+          alt: 'How your AI app drives DiffStudy using diffstudy brief or MCP get_skill_brief, builds the result with its own model, and saves to the shared Library',
+          caption: 'The brief loop: your AI app builds Study guides, Visual diagrams and Checks with its own model and files them in the shared Library.',
+        },
+      ],
       highlights: [
         { title: 'The status pill', body: 'The pill in the top band shows the provider. Click it to see which coding-agent CLIs are installed and signed in.' },
         { title: 'No provider', body: 'Every model action shows one card: what was found, how to set one up (`diffstudy config`), **Copy brief for your AI app**, and **Try the demo**. Nothing pretends to be an answer.' },

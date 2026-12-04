@@ -849,6 +849,10 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
     const guideText = () => [
         '# DiffStudy quick guide',
         '',
+        '## Two goals',
+        '- **Understand**: `/explain` for a plain explanation, then `/study` (Study guide), `/diagram` (Visual diagram), or `/quiz` (Quiz me).',
+        '- **Check**: `/check` runs Code review plus the Security and State & workflow checks the diff calls for, with a verdict.',
+        '',
         '## Ask in your own words',
         ...ADVERTISED_ROUTES.map((r) => `- "${r.phrase}" → ${routeLabel(r.target)}`),
         '- Anything else gets a plain answer about the changes.',
@@ -861,7 +865,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
         '## Commands',
         SLASH_COMMANDS.map((c) => `\`${c.cmd}\``).join(' '),
         '',
-        'For the full guide and a demo, run `/web` and press `?` there.',
+        'For interactive tutorials, recorded demos and diagrams, run `/web` and click **Guide** (or press `?`). See `docs/README.md` for tutorials.',
     ].join('\n');
 
     const runCommand = async (command: SlashCommand) => {

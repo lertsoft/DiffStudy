@@ -21,6 +21,7 @@ interface GuideSection {
     kind?: string;
     keywords?: string[];
     visual?: { src: string; alt: string };
+    visuals?: Array<{ src: string; alt: string }>;
     video?: { src: string; poster?: string };
     screenshots?: Array<{ src: string; alt: string }>;
     highlights?: Array<{ title: string; body: string }>;
@@ -128,6 +129,7 @@ describe('In-app Guide data & assets', () => {
         const referenced = new Set<string>();
         for (const s of guideData.sections) {
             if (s.visual?.src) referenced.add(s.visual.src);
+            for (const v of s.visuals || []) referenced.add(v.src);
             if (s.video?.src) referenced.add(s.video.src);
             if (s.video?.poster) referenced.add(s.video.poster);
             for (const shot of s.screenshots || []) referenced.add(shot.src);
@@ -139,8 +141,8 @@ describe('In-app Guide data & assets', () => {
         for (const shot of guideData.screenshots) referenced.add(shot.src);
 
         expect(guideData.demos.length).toBeGreaterThanOrEqual(5);
-        expect(guideData.screenshots.length).toBeGreaterThanOrEqual(8);
-        expect(referenced.size).toBeGreaterThanOrEqual(15);
+        expect(guideData.screenshots.length).toBeGreaterThanOrEqual(9);
+        expect(referenced.size).toBeGreaterThanOrEqual(16);
 
         for (const urlPath of referenced) {
             expect(urlPath.startsWith('/guide/')).toBe(true);
@@ -230,6 +232,7 @@ describe('API server /guide routes', () => {
             ['/guide/visuals/02-workspace-anatomy.svg', 'image/svg+xml'],
             ['/guide/visuals/07-reading-route-stations.svg', 'image/svg+xml'],
             ['/guide/visuals/08-library-and-artifacts.svg', 'image/svg+xml'],
+            ['/guide/visuals/09-ai-app-brief-loop.svg', 'image/svg+xml'],
             ['/guide/screenshots/01-workspace-overview.png', 'image/png'],
             ['/guide/demos/demo-premerge-check.webm', 'video/webm'],
             ['/guide/samples/study-guide-sample.html', 'text/html'],
@@ -253,5 +256,77 @@ describe('API server /guide routes', () => {
 
         const nested = await app.request('/guide/visuals/..%2f..%2f..%2fpackage.json');
         expect([400, 403]).toContain(nested.status);
+    });
+});
+
+function walkMarkdownFiles(dir: string): string[] {
+    const files: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) files.push(...walkMarkdownFiles(full));
+        else if (entry.isFile() && entry.name.endsWith('.md')) files.push(full);
+    }
+    return files;
+}
+
+describe('README, tutorials and documentation', () => {
+    const docFiles = [join(repoRoot, 'README.md'), ...walkMarkdownFiles(join(repoRoot, 'docs'))];
+    const userFacingDocFiles = docFiles.filter((file) => !file.includes(`${join('docs', 'specs')}`));
+
+    test('DiffStudy_Demo.gif exists and stays compact (< 6 MB)', () => {
+        const gifPath = join(repoRoot, 'DiffStudy_Demo.gif');
+        expect(existsSync(gifPath)).toBe(true);
+        const size = statSync(gifPath).size;
+        expect(size).toBeGreaterThan(50 * 1024);
+        expect(size).toBeLessThan(6 * 1024 * 1024);
+    });
+
+    test('ships doc hub, tutorials and reference guides', () => {
+        const required = [
+            'docs/README.md',
+            'docs/tutorials/01-review-a-branch.md',
+            'docs/tutorials/02-understand-unfamiliar-code.md',
+            'docs/tutorials/03-use-with-your-ai-app.md',
+            'docs/tutorials/04-terminal-and-cli-workflows.md',
+            'docs/guides/providers-and-security.md',
+            'docs/guides/skills-and-routing.md',
+        ];
+        for (const rel of required) {
+            expect(existsSync(join(repoRoot, rel))).toBe(true);
+        }
+    });
+
+    test('every relative link and image in README.md and docs/ resolves on disk', () => {
+        for (const file of docFiles) {
+            const content = readFileSync(file, 'utf-8').replace(/```[\s\S]*?```/g, '');
+            const matches = content.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g);
+            for (const match of matches) {
+                const rawTarget = match[1];
+                if (/^(https?:|mailto:|#)/i.test(rawTarget)) continue;
+                const cleanTarget = rawTarget.split('#')[0].split('?')[0];
+                if (!cleanTarget) continue;
+                const resolved = resolve(dirname(file), cleanTarget);
+                expect(existsSync(resolved)).toBe(true);
+            }
+        }
+    });
+
+    test('README and user docs use no retired commands, flags or keys', () => {
+        const retired = [
+            /diffstudy (local|commit|branch|anatomy|tutor|artifacts)\b/,
+            /--branch\b/,
+            /\/tutor-end\b/,
+            /\/tutor\b/,
+            /\/anatomy\b/,
+            /\bWASD\b/i,
+            /\b[wW]\s*\/\s*[sS]\b/,
+            /\b[aA]\s*\/\s*[dD]\b/,
+        ];
+        for (const file of userFacingDocFiles) {
+            const content = readFileSync(file, 'utf-8');
+            for (const pattern of retired) {
+                expect(content).not.toMatch(pattern);
+            }
+        }
     });
 });
