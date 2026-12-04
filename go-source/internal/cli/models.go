@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -214,11 +215,37 @@ func runQuiz(loaded *loadedTarget, cfg config.Config, o *modelOptions, focus str
 	}
 
 	stderr(gray("Answer in your own words. \"harder\", \"easier\", \"just tell me\" and \"show progress\" work too; \"exit\" stops.\n"))
-	reader := bufio.NewReader(os.Stdin)
+	type readResult struct {
+		line string
+		err  error
+	}
+	lines := make(chan readResult)
+	go func() {
+		reader := bufio.NewReader(os.Stdin)
+		for {
+			line, err := reader.ReadString('\n')
+			lines <- readResult{line, err}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	for {
 		fmt.Print(cyan("You > "))
-		line, err := reader.ReadString('\n')
-		answer := strings.TrimSpace(line)
+		// Ctrl-C at the prompt stops the quiz with the usual 130 and Ctrl-D stops
+		// it like "exit". While a turn runs, Ctrl-C keeps its default.
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		var read readResult
+		select {
+		case read = <-lines:
+			signal.Stop(interrupts)
+		case <-interrupts:
+			signal.Stop(interrupts)
+			stdout("")
+			return exitCode(130)
+		}
+		answer := strings.TrimSpace(read.line)
 		if answer != "" {
 			switch strings.ToLower(answer) {
 			case "exit", "quit", "/exit", "q":
@@ -226,10 +253,14 @@ func runQuiz(loaded *loadedTarget, cfg config.Config, o *modelOptions, focus str
 			}
 			stdout("")
 			if err := turn(answer); err != nil {
-				return err
+				// One failed turn should not end the quiz: the answer was not added
+				// to the history, so sending it again picks up from here.
+				printError(err)
+				stderr(gray("Your answer was not sent. Send it again, or \"exit\" to stop.\n"))
 			}
 		}
-		if err != nil {
+		if read.err != nil {
+			stdout("")
 			return nil
 		}
 	}

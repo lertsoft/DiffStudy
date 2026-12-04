@@ -54,6 +54,7 @@ import {
     getRepoFlag,
     loadTarget,
     parseCount,
+    printError,
     registerAgentCommands,
     registerHarnessCommand,
     registerLibraryCommands,
@@ -282,17 +283,50 @@ async function runQuiz(loaded: LoadedTarget, config: Config, options: ModelOptio
 
     console.error(chalk.gray('Answer in your own words. "harder", "easier", "just tell me" and "show progress" work too; "exit" stops.\n'));
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    // Ctrl-C stops the quiz with the usual 130 and Ctrl-D stops it like "exit".
+    // Closing `rl` does not settle a pending question, so Ctrl-C aborts it.
+    // Readline keeps the terminal raw, so Ctrl-C while a turn runs arrives here too.
+    let interrupted = false;
+    let thinking = false;
+    const pending = new AbortController();
+    rl.on('SIGINT', () => {
+        interrupted = true;
+        pending.abort();
+        rl.close();
+        if (thinking) {
+            process.stderr.write('\n');
+            process.exit(130);
+        }
+    });
     try {
         while (true) {
-            const answer = (await rl.question(chalk.cyan('You > '))).trim();
+            let answer: string;
+            try {
+                answer = (await rl.question(chalk.cyan('You > '), { signal: pending.signal })).trim();
+            } catch {
+                // Readline ends the line itself on Ctrl-C, not on Ctrl-D.
+                if (!interrupted) console.log('');
+                break;
+            }
             if (!answer) continue;
             if (['exit', 'quit', '/exit', 'q'].includes(answer.toLowerCase())) break;
             console.log('');
-            await turn(answer);
+            thinking = true;
+            try {
+                await turn(answer);
+            } catch (error) {
+                // One failed turn should not end the quiz: the answer was not
+                // added to the history, so sending it again picks up from here.
+                printError(error);
+                console.error(chalk.gray('Your answer was not sent. Send it again, or "exit" to stop.\n'));
+            } finally {
+                thinking = false;
+            }
         }
     } finally {
         rl.close();
     }
+    if (interrupted) process.exitCode = 130;
 }
 
 const ALL_AUDITS = ['security-audit', 'audit-state-machines'];
