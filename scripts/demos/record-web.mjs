@@ -19,10 +19,12 @@ import net from 'node:net';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '../..');
 const demosDir = join(repoRoot, 'src', 'web', 'guide', 'demos');
+const screenshotsDir = join(repoRoot, 'src', 'web', 'guide', 'screenshots');
 const goSourceDir = join(repoRoot, 'go-source');
 
-const WIDTH = 1120;
-const HEIGHT = 680;
+// Desktop three-column Wayfinding layout (>= 1180px shows Route + Station + Study side by side).
+const WIDTH = 1280;
+const HEIGHT = 760;
 
 function findChrome() {
   const candidates = [
@@ -225,10 +227,20 @@ async function launchChrome(debugPort) {
 }
 
 async function captureFrame(cdp, frames, holdFrames = 1) {
-  const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86 });
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 88 });
   for (let i = 0; i < holdFrames; i++) {
     frames.push(data);
   }
+}
+
+async function captureScreenshot(cdp, filename) {
+  // Remove any overlay badge so screenshots are clean captures of the real UI.
+  await cdp.eval(`document.getElementById('__demoCaption')?.remove()`);
+  await sleep(60);
+  const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+  const buf = Buffer.from(data, 'base64');
+  writeFileSync(join(screenshotsDir, filename), buf);
+  console.log(`  wrote screenshots/${filename} (${Math.round(buf.length / 1024)} KB)`);
 }
 
 async function encodeFramesToWebm(cdp, frames, fps = 5) {
@@ -297,12 +309,16 @@ async function encodeFramesToWebm(cdp, frames, fps = 5) {
 }
 
 async function waitForApp(cdp, url) {
-  await cdp.send('Page.navigate', { url });
+  // Start each clip with clean browser state, keeping onboarding marked seen so
+  // recordings capture the workspace directly instead of the first-visit modal.
+  const target = url.includes('?') ? `${url}&view=local` : `${url}?view=local`;
+  await cdp.send('Page.navigate', { url: target });
   for (let i = 0; i < 40; i++) {
     const ready = await cdp.eval(`Boolean(document.querySelector('#routeRail') && window.DiffStudyApp && window.DiffStudyGuide)`);
     if (ready) break;
     await sleep(120);
   }
+  await cdp.eval(`try { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('diffstudy.onboarded.v1', '1'); } catch {}`);
   await sleep(350);
 }
 
@@ -324,19 +340,20 @@ async function addOverlayBadge(cdp, text) {
       Object.assign(el.style, {
         position: 'fixed',
         left: '50%',
-        bottom: '16px',
+        bottom: '18px',
         transform: 'translateX(-50%)',
-        padding: '8px 16px',
-        borderRadius: '999px',
-        background: 'rgba(13,17,23,0.92)',
-        border: '1px solid #58a6ff',
-        color: '#e6edf3',
-        fontFamily: 'Inter, -apple-system, sans-serif',
-        fontSize: '13px',
-        fontWeight: '600',
-        boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+        padding: '9px 16px',
+        borderRadius: '6px',
+        background: '#141414',
+        border: '1px solid #44433f',
+        color: '#ffffff',
+        fontFamily: '"Helvetica Neue", Helvetica, Arial, system-ui, sans-serif',
+        fontSize: '13.5px',
+        fontWeight: '700',
+        letterSpacing: '-0.005em',
         zIndex: '99999',
         pointerEvents: 'none',
+        whiteSpace: 'nowrap',
       });
       document.body.appendChild(el);
     }
@@ -372,6 +389,7 @@ async function recordBrowseCompare(cdp, baseUrl) {
   // Branch view: PR-style base...head.
   await cdp.eval(click('[data-view="branch"]'));
   await sleep(450);
+  await captureScreenshot(cdp, '02-branch-compare.png');
   await addOverlayBadge(cdp, '5. Branch — what head added since it split from base, like a PR');
   await captureFrame(cdp, frames, 6);
   await cdp.eval(click('#pickerPop .branch-form .pri-btn'));
@@ -403,13 +421,14 @@ async function waitForAnswers(cdp, timeoutMs = 8000) {
   throw new Error('Demo answer did not settle in time');
 }
 
-// Like a user: open the study sheet if it is collapsed, type, show the typed
-// question for a moment, then send it.
+// Like a user: open the study sheet if collapsed on narrow widths, type, show
+// the typed question for a moment, then send it.
 async function ask(cdp, frames, question) {
   await cdp.eval(`(() => {
-    if (document.getElementById('studyToggle').getAttribute('aria-expanded') !== 'true') document.getElementById('studyToggle').click();
+    const toggle = document.getElementById('studyToggle');
+    if (toggle && getComputedStyle(toggle).display !== 'none' && toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
   })()`);
-  await sleep(250);
+  await sleep(150);
   await cdp.eval(`(() => {
     const input = document.getElementById('askInput');
     if (!input) throw new Error('Demo selector matched nothing: #askInput');
@@ -424,25 +443,29 @@ async function recordAskAndRouting(cdp, baseUrl) {
   const frames = [];
   await waitForApp(cdp, baseUrl);
   await cdp.eval(startDemo);
-  await sleep(400);
-  await addOverlayBadge(cdp, '1. Demo PR loaded — prepared answers, no model runs');
+  await waitFor(cdp, `document.querySelectorAll('#routeRail .st-btn').length >= 3`, 'demo stations');
+  await sleep(350);
+  await captureScreenshot(cdp, '01-workspace-overview.png');
+  await addOverlayBadge(cdp, '1. Demo PR loaded — reading route, current station, and Study side by side');
   await captureFrame(cdp, frames, 6);
 
   // Move to the next station; the ask box follows it.
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'j', text: 'j' });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'j' });
   await sleep(300);
-  await addOverlayBadge(cdp, '2. Ask about the station you are reading');
+  await addOverlayBadge(cdp, '2. Step through stations with j/k and ask about the current file');
   await captureFrame(cdp, frames, 5);
   await ask(cdp, frames, 'What does this file change?');
   await waitForAnswers(cdp);
   await sleep(250);
   await captureFrame(cdp, frames, 7);
 
-  await addOverlayBadge(cdp, '3. Plain English: "Is this safe?" routes to the Security check');
+  await addOverlayBadge(cdp, '3. Plain English: "Is this safe?" routes directly to Security check');
   await ask(cdp, frames, 'Is this safe?');
   await waitForAnswers(cdp);
-  await sleep(250);
+  await sleep(300);
+  await captureScreenshot(cdp, '03-understand-and-ask.png');
+  await addOverlayBadge(cdp, '3. Plain English: "Is this safe?" routes directly to Security check');
   await captureFrame(cdp, frames, 9);
 
   const webm = await encodeFramesToWebm(cdp, frames, 5);
@@ -452,39 +475,50 @@ async function recordAskAndRouting(cdp, baseUrl) {
 
 const closeViewer = `document.getElementById('viewerDialog')?.close()`;
 
+async function waitForViewerFrame(cdp) {
+  await waitFor(cdp, `Boolean(document.getElementById('viewerDialog')?.open && document.querySelector('#viewerBody iframe'))`, 'viewer dialog');
+  await sleep(750);
+}
+
 async function recordSkillsArtifacts(cdp, baseUrl) {
   const frames = [];
   await waitForApp(cdp, baseUrl);
   await cdp.eval(startDemo);
   await sleep(400);
 
-  await addOverlayBadge(cdp, '1. Understand — an explanation, then Go deeper');
+  await addOverlayBadge(cdp, '1. Understand — a plain explanation, then Go deeper');
   await cdp.eval(click('#btnUnderstand'));
-  await sleep(450);
+  await waitForAnswers(cdp);
+  await sleep(300);
   await captureFrame(cdp, frames, 7);
 
-  // A study guide opens in the result viewer.
-  await addOverlayBadge(cdp, '2. Study guide — a walkthrough with diagrams and a short quiz');
+  // A study guide opens in the sandboxed result viewer.
   await cdp.eval(`window.DiffStudyApp.runSkill('explain-diff')`);
-  await sleep(600);
+  await waitForViewerFrame(cdp);
+  await captureScreenshot(cdp, '06-study-guide-viewer.png');
+  await addOverlayBadge(cdp, '2. Study guide — a walkthrough with diagrams and a short quiz');
   await captureFrame(cdp, frames, 7);
 
   // Scroll inside the sandboxed result frame with a real wheel event.
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 560, y: 360, deltaX: 0, deltaY: 520 });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY: 520 });
   await sleep(350);
   await captureFrame(cdp, frames, 7);
 
   await cdp.eval(closeViewer);
   await sleep(250);
-  await addOverlayBadge(cdp, '3. Visual diagram — one mechanism drawn as an interactive figure');
   await cdp.eval(`window.DiffStudyApp.runSkill('anatomy')`);
-  await sleep(650);
+  await waitForViewerFrame(cdp);
+  await captureScreenshot(cdp, '07-visual-diagram-viewer.png');
+  await addOverlayBadge(cdp, '3. Visual diagram — one mechanism drawn as an interactive figure');
   await captureFrame(cdp, frames, 10);
+
   await cdp.eval(closeViewer);
   await sleep(250);
-  await addOverlayBadge(cdp, '4. Both are kept in the Library, by file name');
   await cdp.eval(click('#libraryBtn'));
-  await sleep(450);
+  await waitFor(cdp, `Boolean(document.getElementById('libraryDrawer')?.open)`, 'library drawer');
+  await sleep(350);
+  await captureScreenshot(cdp, '08-library-drawer.png');
+  await addOverlayBadge(cdp, '4. Both are saved to the shared Library, by stable file name');
   await captureFrame(cdp, frames, 7);
 
   const webm = await encodeFramesToWebm(cdp, frames, 5);
@@ -496,38 +530,34 @@ async function recordPremergeCheck(cdp, baseUrl) {
   const frames = [];
   await waitForApp(cdp, baseUrl);
   await cdp.eval(startDemo);
-  await sleep(400);
-  await addOverlayBadge(cdp, '1. Suggestions from a local scan: which checks this diff needs');
+  await sleep(450);
+  await addOverlayBadge(cdp, '1. Local scan suggests which checks this diff calls for, with path:line evidence');
   await captureFrame(cdp, frames, 6);
 
   // The Check streams: every part starts at once, and each one shows up
-  // (with its findings on the route) as soon as it finishes.
+  // (with its yellow finding dots on the route) as soon as it finishes.
   const doneRows = (n) => `document.querySelectorAll('#thread .check-row details').length >= ${n}`;
   await cdp.eval(click('#btnCheck'));
   await waitFor(cdp, `document.querySelectorAll('#thread .check-row').length === 3`, 'the Check parts');
-  // The thread scrolls the new Check into view; capture once it is there.
-  await waitFor(cdp, `(() => {
-    const rows = document.querySelector('#thread > li:last-child .check-rows')?.getBoundingClientRect();
-    const panel = document.querySelector('#studyScroll').getBoundingClientRect();
-    return rows && rows.top >= panel.top && rows.bottom <= panel.bottom;
-  })()`, 'the Check to scroll into view');
-  await addOverlayBadge(cdp, '2. Check — code review plus the audits this diff needs, side by side');
+  await addOverlayBadge(cdp, '2. Check — code review plus the audits this diff needs, in parallel');
   await captureFrame(cdp, frames, 5);
 
   await waitFor(cdp, doneRows(1), 'the first Check part');
-  await addOverlayBadge(cdp, '3. Each part shows up as soon as it finishes');
+  await captureScreenshot(cdp, '04-check-streaming.png');
+  await addOverlayBadge(cdp, '3. Each part settles as it finishes and marks affected stations on the route');
   await captureFrame(cdp, frames, 5);
 
   await waitFor(cdp, doneRows(2), 'the second Check part');
   await captureFrame(cdp, frames, 4);
 
   await waitFor(cdp, `${doneRows(3)} && !document.querySelector('#btnCheck').disabled`, 'the Check verdict');
-  await addOverlayBadge(cdp, '4. One verdict: the most severe part wins');
+  await addOverlayBadge(cdp, '4. One verdict on top: the most severe part wins');
   await captureFrame(cdp, frames, 6);
 
   // Each part of the report is a disclosure row.
   await cdp.eval(`document.querySelectorAll('#thread .check-row details')[1]?.setAttribute('open', '')`);
   await sleep(300);
+  await captureScreenshot(cdp, '05-check-verdict.png');
   await addOverlayBadge(cdp, '5. Security check findings, with file:line evidence');
   await captureFrame(cdp, frames, 6);
 
@@ -537,7 +567,8 @@ async function recordPremergeCheck(cdp, baseUrl) {
   await captureFrame(cdp, frames, 6);
 
   await cdp.eval(`window.DiffStudyApp.runSkill('socratic-tutor')`);
-  await sleep(400);
+  await waitForAnswers(cdp);
+  await sleep(300);
   await addOverlayBadge(cdp, '7. Quiz me — one question at a time until you know the change');
   await captureFrame(cdp, frames, 8);
 
@@ -553,20 +584,20 @@ async function recordCliTuiDemo(cdp) {
 <head>
 <meta charset="utf-8" />
 <style>
-  body { margin: 0; background: #090d12; color: #e6edf3; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; display: flex; align-items: center; justify-content: center; height: 100vh; }
-  .term { width: 1040px; height: 610px; background: #0d1117; border: 1px solid #30363d; border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.6); overflow: hidden; display: flex; flex-direction: column; }
-  .bar { height: 36px; background: #161b22; border-bottom: 1px solid #30363d; display: flex; align-items: center; padding: 0 14px; gap: 8px; font-size: 12px; color: #8b949e; }
-  .dot { width: 11px; height: 11px; border-radius: 50%; }
-  .r { background: #f85149; } .y { background: #d29922; } .g { background: #3fb950; }
-  .title { margin-left: 8px; }
-  .out { flex: 1; padding: 18px 22px; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow: hidden; }
-  .c { color: #58a6ff; } .g2 { color: #3fb950; } .y2 { color: #d29922; } .m { color: #8b949e; } .p { color: #d2a8ff; } .b { font-weight: 700; }
-  .box { border: 1px solid #30363d; border-radius: 6px; padding: 10px 14px; margin: 10px 0; background: #11161f; }
+  body { margin: 0; background: #141414; color: #efece6; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; display: flex; align-items: center; justify-content: center; height: 100vh; }
+  .term { width: 1160px; height: 660px; background: #1b1a18; border: 1px solid #3a3833; border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
+  .bar { height: 38px; background: #000000; border-bottom: 1px solid #3a3833; display: flex; align-items: center; padding: 0 16px; gap: 8px; font-size: 12.5px; color: #aca79c; font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .u { background: #5f92e8; } .y { background: #f2b600; } .g { background: #9ed4a6; }
+  .title { margin-left: 8px; font-weight: 700; color: #ffffff; }
+  .out { flex: 1; padding: 22px 26px; font-size: 14.5px; line-height: 1.6; white-space: pre-wrap; overflow: hidden; }
+  .c { color: #5f92e8; } .g2 { color: #9ed4a6; } .y2 { color: #f2b600; } .m { color: #aca79c; } .p { color: #efece6; } .b { font-weight: 700; }
+  .box { border: 1px solid #3a3833; border-radius: 6px; padding: 12px 16px; margin: 12px 0; background: #23221f; }
 </style>
 </head>
 <body>
   <div class="term">
-    <div class="bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="title">zsh — diffstudy (~acme-worker-service)</span></div>
+    <div class="bar"><span class="dot u"></span><span class="dot y"></span><span class="title">DiffStudy CLI — ~/code/acme-worker-service</span></div>
     <div class="out" id="out"></div>
   </div>
 </body>
@@ -580,7 +611,7 @@ async function recordCliTuiDemo(cdp) {
   const scenes = [
     `<span class="g2">$</span> <span class="b">diffstudy suggest</span>\n` +
     `Suggested for local changes:\n\n` +
-    `🛡️ <span class="b">Security check</span>: Touches authentication, request parsing and secrets\n` +
+    `<span class="y2">●</span> <span class="b">Security check</span>: Touches authentication, request parsing and secrets\n` +
     `  <span class="m">Evidence: src/auth/session.ts, src/auth/session.ts:4, src/auth/session.ts:5</span>\n` +
     `  <span class="m">Run: diffstudy security-check</span>\n` +
     `  <span class="m">For your AI app: diffstudy brief security-check</span>`,
@@ -591,9 +622,9 @@ async function recordCliTuiDemo(cdp) {
     `  <span class="g2">✓</span> Code review <span class="m">1/2</span>\n` +
     `  <span class="g2">✓</span> Security check <span class="m">2/2</span>\n` +
     `<div class="box"><span class="b">**Verdict:** Needs changes. Stop accepting tokens in the query string.</span>\n\n` +
-    `<span class="b">## 📋 Code review</span>\n` +
+    `<span class="b">## Code review</span>\n` +
     `<span class="y2">**[High]**</span> <span class="c">src/auth/session.ts:6</span> reads the session token from the ?token= query string.\n\n` +
-    `<span class="b">## 🛡️ Security check</span>\n` +
+    `<span class="b">## Security check</span>\n` +
     `<span class="y2">**[High] Session token accepted in the URL**</span> (<span class="c">src/auth/session.ts:6</span>). Fix: accept only\n` +
     `the Authorization header.</div>` +
     `Saved to library: ~/.diffstudy/artifacts/2026-12-03-check-acme-worker-service-local-changes.md\n` +
@@ -613,19 +644,20 @@ async function recordCliTuiDemo(cdp) {
     `2026-12-03 18:06  Check           acme-worker-service  2026-12-03-check-acme-worker-service-local-changes.md`,
 
     `<span class="g2">$</span> <span class="b">diffstudy harness install --mcp</span>\n` +
-    `<span class="c">🧩 Installing the diffstudy skill</span>\n\n` +
+    `<span class="c">Installing the diffstudy skill</span>\n\n` +
     `  <span class="g2">installed</span> Codex, Antigravity, Pi, OpenCode &amp; other Agent Skills apps: ~/.agents/skills/diffstudy\n` +
     `  <span class="g2">linked   </span> Claude Code: ~/.claude/skills/diffstudy <span class="m">→ ~/.agents/skills/diffstudy</span>\n\n` +
-    `<span class="c">🔌 Registering the MCP server: /usr/local/bin/diffstudy serve --mcp</span>\n\n` +
+    `<span class="c">Registering the MCP server: /usr/local/bin/diffstudy serve --mcp</span>\n\n` +
     `  <span class="g2">registered</span> Claude Code\n` +
     `  <span class="g2">registered</span> Cursor <span class="m">~/.cursor/mcp.json</span>\n\n` +
     `  Restart apps that were open so they pick up the new server.\n\n` +
     `<span class="p">Try it: ask your agent to "use diffstudy to explain my changes" or "is this branch safe to merge?".</span>`,
   ];
 
-  for (const scene of scenes) {
+  for (const [index, scene] of scenes.entries()) {
     await cdp.eval(`document.getElementById('out').innerHTML = ${JSON.stringify(scene)};`);
     await sleep(150);
+    if (index === 1) await captureScreenshot(cdp, '09-cli-tui.png');
     await captureFrame(cdp, frames, 9);
   }
 
@@ -636,6 +668,7 @@ async function recordCliTuiDemo(cdp) {
 
 async function main() {
   mkdirSync(demosDir, { recursive: true });
+  mkdirSync(screenshotsDir, { recursive: true });
   const tempRepo = createTempRepo();
   const port = await getFreePort();
   const debugPort = await getFreePort();

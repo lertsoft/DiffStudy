@@ -1,109 +1,207 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 390" role="img" aria-label="DiffStudy Web Workspace Anatomy">
-  <rect width="880" height="390" rx="14" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-label="DiffStudy workspace anatomy: top signage band with targets, Library and Guide; sub-band with route progress; left reading route rail with numbered stations; center diff pane; right Study panel with Understand, Check, suggestions and ask input">
+  <rect width="960" height="520" rx="8" fill="#ffffff" stroke="#e2e0da"/>
 
-  <!-- Mock App Header -->
-  <rect x="18" y="18" width="844" height="44" rx="8" fill="#161b22" stroke="#30363d"/>
-  <text x="34" y="45" fill="#e6edf3" font-family="Inter, sans-serif" font-size="14" font-weight="700">🔍 DiffStudy</text>
-  <rect x="595" y="28" width="128" height="24" rx="12" fill="#21262d" stroke="#30363d"/>
-  <circle cx="609" cy="40" r="4" fill="#3fb950"/>
-  <text x="619" y="44" fill="#e6edf3" font-family="Inter, sans-serif" font-size="10.5">LLM Ready</text>
-  <rect x="732" y="28" width="28" height="24" rx="6" fill="#1f6feb" stroke="#58a6ff"/>
-  <text x="746" y="44" text-anchor="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="12" font-weight="700">?</text>
-  <rect x="768" y="28" width="28" height="24" rx="6" fill="#21262d" stroke="#30363d"/>
-  <text x="782" y="44" text-anchor="middle" fill="#e6edf3" font-size="11">⌨</text>
-  <rect x="804" y="28" width="28" height="24" rx="6" fill="#21262d" stroke="#30363d"/>
-  <text x="818" y="44" text-anchor="middle" fill="#e6edf3" font-size="11">☀</text>
+  <!-- Top Signage Band (1) -->
+  <path d="M8,0 H952 A8,8 0 0 1 960,8 V56 H0 V8 A8,8 0 0 1 8,0 Z" fill="#141414"/>
+  <circle cx="30" cy="28" r="8" fill="#0b4fa8"/>
+  <circle cx="42" cy="28" r="7" fill="#f2b600" stroke="#141414" stroke-width="2"/>
+  <text x="58" y="34" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#ffffff">DiffStudy</text>
 
-  <!-- Left Pane: Sidebar -->
-  <rect x="18" y="72" width="198" height="260" rx="8" fill="#161b22" stroke="#30363d"/>
-  <text x="30" y="94" fill="#e6edf3" font-family="Inter, sans-serif" font-size="12" font-weight="600">1. Views &amp; Compare</text>
-  <g font-family="Inter, sans-serif" font-size="9.5">
-    <rect x="28" y="104" width="42" height="22" rx="4" fill="#58a6ff"/>
-    <text x="49" y="118" text-anchor="middle" fill="#ffffff" font-weight="600">Local</text>
-    <rect x="74" y="104" width="42" height="22" rx="4" fill="#21262d" stroke="#30363d"/>
-    <text x="95" y="118" text-anchor="middle" fill="#8b949e">Staged</text>
-    <rect x="120" y="104" width="42" height="22" rx="4" fill="#21262d" stroke="#30363d"/>
-    <text x="141" y="118" text-anchor="middle" fill="#8b949e">History</text>
-    <rect x="166" y="104" width="42" height="22" rx="4" fill="#21262d" stroke="#30363d"/>
-    <text x="187" y="118" text-anchor="middle" fill="#8b949e">Branch</text>
-  </g>
-  <!-- Commit items with + button -->
-  <rect x="28" y="138" width="178" height="44" rx="6" fill="rgba(88,166,255,0.12)" stroke="#58a6ff"/>
-  <circle cx="44" cy="160" r="10" fill="#58a6ff"/>
-  <text x="44" y="164" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">✓</text>
-  <text x="62" y="156" fill="#58a6ff" font-family="JetBrains Mono, monospace" font-size="10">a4c8e12</text>
-  <text x="62" y="172" fill="#e6edf3" font-family="Inter, sans-serif" font-size="10.5">Add retry worker</text>
+  <!-- Target tabs -->
+  <rect x="156" y="14" width="54" height="28" rx="5" fill="#ffffff"/>
+  <text x="183" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#141414" text-anchor="middle">Local</text>
+  <text x="236" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#cfcdc7" text-anchor="middle">Staged</text>
+  <text x="292" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#cfcdc7" text-anchor="middle">Commit</text>
+  <text x="352" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#cfcdc7" text-anchor="middle">Compare</text>
+  <text x="412" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#cfcdc7" text-anchor="middle">Branch</text>
+  <text x="466" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#cfcdc7" text-anchor="middle">Project</text>
 
-  <rect x="28" y="190" width="178" height="44" rx="6" fill="#21262d" stroke="#30363d"/>
-  <circle cx="44" cy="212" r="10" fill="#0d1117" stroke="#58a6ff"/>
-  <text x="44" y="216" text-anchor="middle" fill="#58a6ff" font-size="12" font-weight="700">+</text>
-  <text x="62" y="208" fill="#58a6ff" font-family="JetBrains Mono, monospace" font-size="10">91f0b3c</text>
-  <text x="62" y="224" fill="#8b949e" font-family="Inter, sans-serif" font-size="10.5">Session middleware</text>
+  <!-- Right band controls -->
+  <rect x="646" y="15" width="106" height="26" rx="13" fill="none" stroke="#44433f"/>
+  <circle cx="660" cy="28" r="4" fill="#0b4fa8"/>
+  <text x="670" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#ffffff">AI ready</text>
+  <rect x="762" y="14" width="76" height="28" rx="5" fill="#ffffff"/>
+  <text x="800" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#141414" text-anchor="middle">Library · 2</text>
+  <rect x="846" y="14" width="56" height="28" rx="5" fill="none" stroke="#44433f"/>
+  <text x="874" y="32" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">Guide</text>
+  <rect x="910" y="14" width="28" height="28" rx="5" fill="none" stroke="#44433f"/>
+  <text x="924" y="33" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#ffffff" text-anchor="middle">?</text>
 
-  <rect x="28" y="246" width="178" height="28" rx="6" fill="rgba(168,85,247,0.22)" stroke="#a855f7"/>
-  <text x="117" y="264" text-anchor="middle" fill="#e6edf3" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">🔀 Compare 2 Commits</text>
-  <text x="30" y="308" fill="#8b949e" font-family="JetBrains Mono, monospace" font-size="10">Keys: w/s ↑↓ · a/d ←→</text>
+  <!-- Sub-band (2) -->
+  <rect x="0" y="56" width="960" height="40" fill="#ffffff"/>
+  <line x1="0" y1="96" x2="960" y2="96" stroke="#e2e0da"/>
+  <text x="20" y="81" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#141414">Branch PR</text>
+  <text x="96" y="81" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#5d5b56">4 files</text>
+  <text x="144" y="81" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700" fill="#1d6b35">+69</text>
+  <text x="180" y="81" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="700" fill="#9a2a22">−11</text>
+  <text x="720" y="81" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#5d5b56">Route:</text>
+  <text x="760" y="81" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#141414">1 of 4 read</text>
+  <rect x="836" y="73" width="104" height="7" rx="3.5" fill="#e2e0da"/>
+  <rect x="836" y="73" width="28" height="7" rx="3.5" fill="#0b4fa8"/>
 
-  <!-- Center Pane: Diff Viewer -->
-  <rect x="226" y="72" width="388" height="260" rx="8" fill="#161b22" stroke="#30363d"/>
-  <text x="240" y="94" fill="#e6edf3" font-family="Inter, sans-serif" font-size="12" font-weight="600">2. Diff Viewer, Hunk Ask &amp; Smart Hints</text>
+  <!-- Column 1: Reading Route Rail -->
+  <rect x="0" y="96" width="224" height="334" fill="#f4f3ef"/>
+  <line x1="224" y1="96" x2="224" y2="430" stroke="#e2e0da"/>
+  <text x="18" y="122" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#141414">Reading route</text>
+  <text x="206" y="122" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56" text-anchor="end">4 stations</text>
 
-  <!-- File diff card -->
-  <rect x="238" y="106" width="364" height="122" rx="6" fill="#0d1117" stroke="#30363d"/>
-  <rect x="238" y="106" width="364" height="24" rx="6" fill="#21262d"/>
-  <text x="250" y="122" fill="#e6edf3" font-family="JetBrains Mono, monospace" font-size="10.5">MOD  src/auth/session.ts  +21 -4</text>
-  <!-- Hunk header with Ask button -->
-  <rect x="238" y="130" width="364" height="24" fill="rgba(56,139,253,0.14)"/>
-  <text x="250" y="146" fill="#8b949e" font-family="JetBrains Mono, monospace" font-size="10">@@ -14,10 +14,27 @@ authenticateRequest</text>
-  <rect x="534" y="133" width="60" height="18" rx="4" fill="#58a6ff"/>
-  <text x="564" y="146" text-anchor="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="10" font-weight="600">💬 Ask</text>
-  <!-- Red / green lines -->
-  <rect x="239" y="156" width="362" height="18" fill="rgba(248,81,73,0.16)"/>
-  <text x="250" y="169" fill="#ffa198" font-family="JetBrains Mono, monospace" font-size="10">- const token = req.headers.get('x-session-token');</text>
-  <rect x="239" y="176" width="362" height="18" fill="rgba(63,185,80,0.16)"/>
-  <text x="250" y="189" fill="#7ee787" font-family="JetBrains Mono, monospace" font-size="10">+ const authHeader = req.headers.get('authorization');</text>
-  <rect x="239" y="196" width="362" height="18" fill="rgba(63,185,80,0.16)"/>
-  <text x="250" y="209" fill="#7ee787" font-family="JetBrains Mono, monospace" font-size="10">+ const queryToken = searchParams.get('token');</text>
+  <text x="18" y="148" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.06em" fill="#5d5b56">SOURCE · 2</text>
 
-  <!-- Skill hints strip -->
-  <rect x="238" y="236" width="182" height="32" rx="6" fill="rgba(210,153,34,0.16)" stroke="#d29922"/>
-  <text x="248" y="255" fill="#e6edf3" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">🛡️ Security check?</text>
-  <rect x="428" y="236" width="174" height="32" rx="6" fill="rgba(63,185,80,0.16)" stroke="#3fb950"/>
-  <text x="438" y="255" fill="#e6edf3" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">✓ Study guide ready</text>
+  <!-- Station 01: Read -->
+  <text x="18" y="176" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#5d5b56">01</text>
+  <circle cx="48" cy="172" r="6" fill="#0b4fa8"/>
+  <text x="64" y="176" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#5d5b56">src/auth/session.ts</text>
+  <circle cx="204" cy="172" r="4.5" fill="#f2b600" stroke="#141414" stroke-width="1.5"/>
 
-  <!-- Quick actions bar -->
-  <g font-family="Inter, sans-serif" font-size="10.5" font-weight="600" fill="#e6edf3">
-    <rect x="238" y="278" width="90" height="38" rx="7" fill="#21262d" stroke="#58a6ff"/>
-    <text x="283" y="301" text-anchor="middle">💡 Understand</text>
-    <rect x="336" y="278" width="84" height="38" rx="7" fill="#21262d" stroke="#3fb950"/>
-    <text x="378" y="301" text-anchor="middle">✅ Check</text>
-    <rect x="428" y="278" width="84" height="38" rx="7" fill="#21262d" stroke="#30363d"/>
-    <text x="470" y="301" text-anchor="middle">📝 Summary</text>
-    <rect x="520" y="278" width="82" height="38" rx="7" fill="#21262d" stroke="#30363d"/>
-    <text x="561" y="301" text-anchor="middle">📤 Export</text>
-  </g>
+  <!-- Station 02: Here (active) -->
+  <rect x="8" y="190" width="208" height="34" rx="5" fill="#ffffff" stroke="#c4c1b8"/>
+  <text x="18" y="211" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#141414">02</text>
+  <circle cx="48" cy="207" r="7" fill="#ffffff" stroke="#141414" stroke-width="2.5"/>
+  <circle cx="48" cy="207" r="2.5" fill="#141414"/>
+  <text x="64" y="211" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">…/jobs/retryWorker.ts</text>
+  <circle cx="204" cy="207" r="4.5" fill="#f2b600" stroke="#141414" stroke-width="1.5"/>
 
-  <!-- Right Pane: AI Chat -->
-  <rect x="624" y="72" width="238" height="260" rx="8" fill="#161b22" stroke="#30363d"/>
-  <text x="638" y="94" fill="#e6edf3" font-family="Inter, sans-serif" font-size="12" font-weight="600">3. Natural-Language Chat</text>
+  <!-- Tests group -->
+  <text x="18" y="250" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.06em" fill="#5d5b56">TESTS · 1</text>
+  <text x="18" y="276" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#141414">03</text>
+  <circle cx="48" cy="272" r="6" fill="#ffffff" stroke="#0b4fa8" stroke-width="2.2"/>
+  <text x="64" y="276" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">session.test.ts</text>
 
-  <rect x="636" y="108" width="214" height="36" rx="7" fill="rgba(88,166,255,0.12)" stroke="#3b6ea5"/>
-  <text x="646" y="130" fill="#e6edf3" font-family="Inter, sans-serif" font-size="11">👤 "Is this safe?"</text>
+  <!-- Docs & Left out -->
+  <text x="18" y="310" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.06em" fill="#5d5b56">DOCS &amp; CONFIG · 1</text>
+  <text x="18" y="334" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#141414">04</text>
+  <circle cx="48" cy="330" r="6" fill="#ffffff" stroke="#0b4fa8" stroke-width="2.2"/>
+  <text x="64" y="334" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">docs/auth.md</text>
 
-  <rect x="636" y="152" width="214" height="106" rx="7" fill="#21262d" stroke="#30363d"/>
-  <text x="646" y="170" fill="#3fb950" font-family="Inter, sans-serif" font-size="10.5" font-weight="700">🤖 DiffStudy · 🛡️ Security check</text>
-  <text x="646" y="188" fill="#e6edf3" font-family="Inter, sans-serif" font-size="10.5">High: ?token= leaks into logs</text>
-  <text x="646" y="204" fill="#8b949e" font-family="JetBrains Mono, monospace" font-size="9.5">src/auth/session.ts:17</text>
-  <rect x="646" y="220" width="90" height="24" rx="12" fill="#161b22" stroke="#58a6ff"/>
-  <text x="691" y="236" text-anchor="middle" fill="#e6edf3" font-family="Inter, sans-serif" font-size="9.5">📖 Study guide</text>
-  <rect x="742" y="220" width="98" height="24" rx="12" fill="#161b22" stroke="#58a6ff"/>
-  <text x="791" y="236" text-anchor="middle" fill="#e6edf3" font-family="Inter, sans-serif" font-size="9.5">⚙️ Visual diagram</text>
+  <text x="18" y="368" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.06em" fill="#5d5b56">LEFT OUT · 1</text>
+  <text x="44" y="390" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#6b6862">bun.lock (lockfile)</text>
 
-  <rect x="636" y="284" width="174" height="34" rx="7" fill="#0d1117" stroke="#30363d"/>
-  <text x="646" y="305" fill="#6e7681" font-family="Inter, sans-serif" font-size="10.5">Press / to ask or run /cmd</text>
-  <rect x="816" y="284" width="34" height="34" rx="7" fill="#58a6ff"/>
-  <text x="833" y="306" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="700">→</text>
+  <!-- Rail legend -->
+  <line x1="16" y1="406" x2="208" y2="406" stroke="#e2e0da"/>
+  <circle cx="24" cy="419" r="3.5" fill="#ffffff" stroke="#0b4fa8" stroke-width="1.6"/>
+  <text x="33" y="423" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10" fill="#5d5b56">Unread</text>
+  <circle cx="78" cy="419" r="3.5" fill="#0b4fa8"/>
+  <text x="87" y="423" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10" fill="#5d5b56">Read</text>
+  <circle cx="126" cy="419" r="3.5" fill="#f2b600" stroke="#141414" stroke-width="1.2"/>
+  <text x="135" y="423" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="10" fill="#5d5b56">Finding</text>
 
-  <!-- Callout footer -->
-  <text x="20" y="366" fill="#8b949e" font-family="JetBrains Mono, monospace" font-size="11">Shortcuts:  [w/s] select commit   [a/d] switch view   [/] chat   [?] guide &amp; demos   [Esc] close</text>
+  <!-- Column 2: Station Diff Pane -->
+  <rect x="224" y="96" width="436" height="334" fill="#ffffff"/>
+  <line x1="660" y1="96" x2="660" y2="430" stroke="#e2e0da"/>
+
+  <!-- Station header -->
+  <circle cx="256" cy="128" r="14" fill="#ffffff" stroke="#141414" stroke-width="2.2"/>
+  <text x="256" y="133" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" fill="#141414" text-anchor="middle">02</text>
+  <text x="280" y="126" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#141414">src/jobs/retryWorker.ts</text>
+  <text x="280" y="144" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">Station 2 of 4 · Check finding at lines 25, 38</text>
+  <rect x="546" y="114" width="96" height="28" rx="5" fill="#ffffff" stroke="#141414"/>
+  <text x="594" y="132" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#141414" text-anchor="middle">Mark read  ␣</text>
+
+  <!-- Diff hunk -->
+  <rect x="242" y="162" width="400" height="224" rx="6" fill="#ffffff" stroke="#e2e0da"/>
+  <rect x="242" y="162" width="400" height="28" rx="6" fill="#f7f6f2"/>
+  <line x1="242" y1="190" x2="642" y2="190" stroke="#e2e0da"/>
+  <text x="254" y="180" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#5d5b56">@@ -22,6 +22,12 @@ async function runJobAttempt(job)</text>
+
+  <text x="256" y="210" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#6b6862">23</text>
+  <text x="284" y="210" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#141414">  const row = await store.get(job.id);</text>
+
+  <rect x="243" y="218" width="398" height="22" fill="#fbeceb"/>
+  <text x="256" y="233" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#9a2a22">24 −</text>
+  <text x="292" y="233" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#9a2a22">if (row.running) return;</text>
+
+  <rect x="243" y="242" width="398" height="22" fill="#e9f4ec"/>
+  <text x="256" y="257" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#1d6b35">25 +</text>
+  <text x="292" y="257" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#1d6b35">if (row.status !== 'queued') return;</text>
+
+  <rect x="243" y="266" width="398" height="22" fill="#e9f4ec"/>
+  <text x="256" y="281" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#1d6b35">26 +</text>
+  <text x="292" y="281" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#1d6b35">row.status = 'running';</text>
+
+  <rect x="243" y="290" width="398" height="22" fill="#e9f4ec"/>
+  <text x="256" y="305" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#1d6b35">27 +</text>
+  <text x="292" y="305" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#1d6b35">await store.save(row);</text>
+
+  <text x="256" y="330" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#6b6862">28</text>
+  <text x="284" y="330" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#141414">  await executePayload(row);</text>
+
+  <rect x="243" y="344" width="398" height="22" fill="#e9f4ec"/>
+  <text x="256" y="359" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#1d6b35">38 +</text>
+  <text x="292" y="359" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#1d6b35">setTimeout(() =&gt; retry(job.id), delay);</text>
+
+  <!-- Column 3: Study Panel -->
+  <rect x="660" y="96" width="300" height="334" fill="#ffffff"/>
+  <text x="676" y="122" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#141414">Study</text>
+  <text x="942" y="122" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#5d5b56" text-anchor="end">More ▾</text>
+
+  <!-- Two Goal Buttons -->
+  <rect x="676" y="134" width="130" height="58" rx="6" fill="#ffffff" stroke="#0b4fa8" stroke-width="1.5"/>
+  <circle cx="696" cy="154" r="10" fill="#0b4fa8"/>
+  <text x="696" y="158" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">U</text>
+  <text x="686" y="177" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">Understand</text>
+
+  <rect x="814" y="134" width="130" height="58" rx="6" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>
+  <circle cx="834" cy="154" r="10" fill="#f2b600"/>
+  <text x="834" y="158" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#141414" text-anchor="middle">C</text>
+  <text x="824" y="177" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">Check</text>
+
+  <!-- Live Check block -->
+  <line x1="676" y1="206" x2="944" y2="206" stroke="#e2e0da"/>
+  <circle cx="684" cy="224" r="7" fill="#f2b600"/>
+  <text x="684" y="227.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="9" font-weight="700" fill="#141414" text-anchor="middle">C</text>
+  <text x="698" y="228" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">Check</text>
+  <text x="676" y="246" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#9a2a22">Needs changes — race on job claim</text>
+
+  <rect x="676" y="256" width="268" height="26" rx="4" fill="#f4f3ef" stroke="#e2e0da"/>
+  <circle cx="690" cy="269" r="4" fill="#f2b600" stroke="#141414" stroke-width="1.2"/>
+  <text x="702" y="273" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#141414">Code review</text>
+  <text x="934" y="273" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" fill="#5d5b56" text-anchor="end">Done</text>
+
+  <rect x="676" y="286" width="268" height="26" rx="4" fill="#f4f3ef" stroke="#e2e0da"/>
+  <circle cx="690" cy="299" r="4" fill="#f2b600" stroke="#141414" stroke-width="1.2"/>
+  <text x="702" y="303" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#141414">Security check</text>
+  <text x="934" y="303" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" fill="#5d5b56" text-anchor="end">Done</text>
+
+  <rect x="676" y="316" width="268" height="26" rx="4" fill="#f4f3ef" stroke="#e2e0da"/>
+  <circle cx="690" cy="329" r="4" fill="#f2b600" stroke="#141414" stroke-width="1.2"/>
+  <text x="702" y="333" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#141414">State &amp; workflow check</text>
+  <text x="934" y="333" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" fill="#5d5b56" text-anchor="end">Done</text>
+
+  <!-- Ask box -->
+  <line x1="660" y1="378" x2="960" y2="378" stroke="#e2e0da"/>
+  <rect x="676" y="388" width="212" height="30" rx="5" fill="#ffffff" stroke="#c4c1b8"/>
+  <text x="688" y="407" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#6b6862">Ask about station 02  (/)</text>
+  <rect x="894" y="388" width="50" height="30" rx="5" fill="#141414"/>
+  <text x="919" y="407" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#ffffff" text-anchor="middle">Ask</text>
+
+  <!-- Annotated Callout Strip at Bottom -->
+  <path d="M0,431 H960 V512 A8,8 0 0 1 952,520 H8 A8,8 0 0 1 0,512 Z" fill="#f4f3ef"/>
+  <line x1="0" y1="430" x2="960" y2="430" stroke="#141414" stroke-width="1.5"/>
+
+  <!-- 4 Numbered Callouts -->
+  <circle cx="28" cy="456" r="10" fill="#141414"/>
+  <text x="28" y="460" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+  <text x="46" y="460" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">Top band</text>
+  <text x="46" y="478" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">Pick any target, check AI,</text>
+  <text x="46" y="494" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">open Library or Guide.</text>
+
+  <circle cx="256" cy="456" r="10" fill="#141414"/>
+  <text x="256" y="460" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+  <text x="274" y="460" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">Reading route</text>
+  <text x="274" y="478" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">Ordered stations with read</text>
+  <text x="274" y="494" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">marks &amp; yellow finding dots.</text>
+
+  <circle cx="496" cy="456" r="10" fill="#141414"/>
+  <text x="496" y="460" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+  <text x="514" y="460" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">Current station</text>
+  <text x="514" y="478" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">One file at a time; j / k move,</text>
+  <text x="514" y="494" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">Space marks read &amp; advances.</text>
+
+  <circle cx="732" cy="456" r="10" fill="#141414"/>
+  <text x="732" y="460" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+  <text x="750" y="460" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#141414">Study panel</text>
+  <text x="750" y="478" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">Understand, live Check,</text>
+  <text x="750" y="494" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">suggestions &amp; plain-English ask.</text>
+
+  <rect x="0.5" y="0.5" width="959" height="519" rx="8" fill="none" stroke="#e2e0da"/>
 </svg>
