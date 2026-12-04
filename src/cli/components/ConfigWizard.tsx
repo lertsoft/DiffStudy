@@ -5,6 +5,8 @@ import {
     getCLIAuthCommand,
     getCLIAuthHint,
     updateConfigFile,
+    shellOverrides,
+    formatShellOverrides,
     LLMProvider,
 } from '../../config';
 import {
@@ -190,6 +192,7 @@ export function ConfigWizard() {
     const [currentProvider, setCurrentProvider] = useState<ProviderInfo | null>(null);
     const [apiKey, setApiKey] = useState('');
     const [message, setMessage] = useState('');
+    const [warning, setWarning] = useState('');
     const [error, setError] = useState('');
     const [isLoading, setIsLoading] = useState(true);
     const [authRunning, setAuthRunning] = useState(false);
@@ -240,9 +243,19 @@ export function ConfigWizard() {
         setScreen('main');
     }
 
-    function showSuccess(text: string) {
+    /**
+     * Report a save. A variable the shell sets wins over the config file, so
+     * say so, and show the new provider as current only when it takes effect.
+     */
+    function showSuccess(text: string, saved: Record<string, string>, useCLI: boolean) {
+        const overridden = shellOverrides(saved);
+        const provider = saved.DIFFSTUDY_LLM_PROVIDER;
+        if (provider && !overridden.includes('DIFFSTUDY_LLM_PROVIDER')) {
+            setCachedConfig({ provider, useCLI, providerSource: 'chosen' });
+        }
         setError('');
         setMessage(text);
+        setWarning(formatShellOverrides(overridden) ?? '');
         process.exitCode = 0;
         setScreen('success');
     }
@@ -302,11 +315,12 @@ export function ConfigWizard() {
                     } else if (harness?.blockedReason) {
                         showError(harness.blockedReason);
                     } else if (harness?.auth.status === 'authenticated') {
-                        const failure = trySave({ DIFFSTUDY_LLM_PROVIDER: provider.id });
+                        const values = { DIFFSTUDY_LLM_PROVIDER: provider.id };
+                        const failure = trySave(values);
                         if (failure) {
                             showError(`Could not save to ${getConfigFilePath()}: ${failure}. Set it yourself: export DIFFSTUDY_LLM_PROVIDER=${provider.id}`);
                         } else {
-                            showSuccess(`${provider.name} is signed in (${harness.auth.label ?? 'ready'}) and now selected.`);
+                            showSuccess(`${provider.name} is signed in (${harness.auth.label ?? 'ready'}) and now selected.`, values, true);
                         }
                     } else {
                         setScreen('cli-auth');
@@ -318,12 +332,13 @@ export function ConfigWizard() {
         } else if (screen === 'api-setup') {
             if (key.return && apiKey.length > 0) {
                 const provider = currentProvider!;
-                const failure = trySave({ [provider.envKey!]: apiKey, DIFFSTUDY_LLM_PROVIDER: provider.id });
+                const values = { [provider.envKey!]: apiKey, DIFFSTUDY_LLM_PROVIDER: provider.id };
+                const failure = trySave(values);
                 setApiKey('');
                 if (failure) {
                     showError(`Could not save to ${getConfigFilePath()}: ${failure}. Set it yourself in your shell profile: export ${provider.envKey}=<your key> DIFFSTUDY_LLM_PROVIDER=${provider.id}`);
                 } else {
-                    showSuccess(`${provider.name} is set up.`);
+                    showSuccess(`${provider.name} is set up.`, values, false);
                 }
             } else if (key.backspace || key.delete) {
                 setApiKey((k) => k.slice(0, -1));
@@ -342,11 +357,12 @@ export function ConfigWizard() {
                 setModelIndex((i) => Math.min(availableModels.length - 1, i + 1));
             } else if (key.return && availableModels.length > 0) {
                 const model = availableModels[modelIndex];
-                const failure = trySave({ DIFFSTUDY_LLM_PROVIDER: currentProvider!.id, DIFFSTUDY_MODEL: model });
+                const values = { DIFFSTUDY_LLM_PROVIDER: currentProvider!.id, DIFFSTUDY_MODEL: model };
+                const failure = trySave(values);
                 if (failure) {
                     showError(`Could not save to ${getConfigFilePath()}: ${failure}. Set it yourself: export DIFFSTUDY_LLM_PROVIDER=${currentProvider!.id} DIFFSTUDY_MODEL=${model}`);
                 } else {
-                    showSuccess(`${currentProvider!.name} is set up with ${model}.`);
+                    showSuccess(`${currentProvider!.name} is set up with ${model}.`, values, false);
                 }
             }
         } else if (screen === 'success' || screen === 'status') {
@@ -387,11 +403,13 @@ export function ConfigWizard() {
                         return finish(false, `⚠️ ${snapshot.message ?? `${provider.name} does not look signed in yet`}. ${provider.name} was not selected.`);
                     }
                 }
-                const failure = trySave({ DIFFSTUDY_LLM_PROVIDER: provider.id });
+                const values = { DIFFSTUDY_LLM_PROVIDER: provider.id };
+                const failure = trySave(values);
                 if (failure) {
                     return finish(false, `⚠️ Signed in, but could not save to ${getConfigFilePath()}: ${failure}. Set it yourself: export DIFFSTUDY_LLM_PROVIDER=${provider.id}`);
                 }
-                finish(true, `✅ ${provider.name} is signed in and now selected. Check every provider with 'diffstudy config --status'.`);
+                const overridden = formatShellOverrides(shellOverrides(values));
+                finish(true, `✅ ${provider.name} is signed in and now selected. Check every provider with 'diffstudy config --status'.${overridden ? `\n⚠️ ${overridden}` : ''}`);
             })();
         });
     }
@@ -661,6 +679,11 @@ export function ConfigWizard() {
 
                 <Text>{message}</Text>
                 <Text dimColor>Saved to {getConfigFilePath()}</Text>
+                {warning && (
+                    <Box marginTop={1}>
+                        <Text color="yellow">{warning}</Text>
+                    </Box>
+                )}
 
                 <Box marginTop={1} flexDirection="column">
                     <Text dimColor>DiffStudy commands started from now on use it. Restart a running dashboard or web UI to pick it up.</Text>

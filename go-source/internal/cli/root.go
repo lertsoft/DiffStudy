@@ -502,11 +502,15 @@ func useProvider(name string) error {
 		}
 		snapshot = &s
 	}
-	file, err := config.UpdateConfigFile(map[string]string{"DIFFSTUDY_LLM_PROVIDER": name}, nil)
+	saved := map[string]string{"DIFFSTUDY_LLM_PROVIDER": name}
+	file, err := config.UpdateConfigFile(saved, nil)
 	if err != nil {
 		return err
 	}
 	stdout(fmt.Sprintf("%s Saved DIFFSTUDY_LLM_PROVIDER=%s to %s", green("✅"), name, file))
+	if warning := config.FormatShellOverrides(config.ShellOverrides(saved)); warning != "" {
+		stdout(yellow(warning))
+	}
 	if snapshot != nil && snapshot.Status != harness.StatusReady && snapshot.Message != "" {
 		stdout(yellow(snapshot.Message))
 	}

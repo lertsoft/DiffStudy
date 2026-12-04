@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,29 @@ func TestMigratesLegacyConfigFile(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(home, "config"))
 	if err != nil || string(b) != "DIFFSTUDY_LLM_PROVIDER=codex\n" {
 		t.Fatalf("migrated config = %q (%v)", b, err)
+	}
+}
+
+func TestShellOverridesNamesOnlyKeysTheShellSetsDifferently(t *testing.T) {
+	t.Setenv("DIFFSTUDY_HOME", t.TempDir())
+	t.Setenv("OPENAI_API_KEY", "sk-from-shell")
+	t.Setenv("DIFFSTUDY_MODEL", "llama3.2")
+	t.Setenv("DIFFSTUDY_LLM_PROVIDER", "codex")
+	valuesLoadedFromConfigFile["DIFFSTUDY_LLM_PROVIDER"] = "codex" // as if LoadConfig read it from the file
+	t.Cleanup(func() { delete(valuesLoadedFromConfigFile, "DIFFSTUDY_LLM_PROVIDER") })
+
+	got := ShellOverrides(map[string]string{"DIFFSTUDY_LLM_PROVIDER": "ollama", "OPENAI_API_KEY": "sk-new", "DIFFSTUDY_MODEL": "llama3.2"})
+	if strings.Join(got, ",") != "OPENAI_API_KEY" {
+		t.Fatalf("ShellOverrides = %v", got)
+	}
+	if want := "Your shell sets OPENAI_API_KEY, which wins over the config file. To use the saved setting, run: unset OPENAI_API_KEY"; FormatShellOverrides(got) != want {
+		t.Errorf("FormatShellOverrides = %q", FormatShellOverrides(got))
+	}
+	if want := "Your shell sets DIFFSTUDY_MODEL, DIFFSTUDY_LLM_PROVIDER and OPENAI_API_KEY, which win over the config file. To use the saved settings, run: unset DIFFSTUDY_MODEL DIFFSTUDY_LLM_PROVIDER OPENAI_API_KEY"; FormatShellOverrides([]string{"DIFFSTUDY_MODEL", "DIFFSTUDY_LLM_PROVIDER", "OPENAI_API_KEY"}) != want {
+		t.Error("FormatShellOverrides for three keys is wrong")
+	}
+	if FormatShellOverrides(nil) != "" {
+		t.Error("no overrides should mean no warning")
 	}
 }
 

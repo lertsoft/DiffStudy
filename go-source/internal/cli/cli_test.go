@@ -238,6 +238,21 @@ func TestMCPFlagTakesTheNextWord(t *testing.T) {
 
 // A check where every part failed has nothing worth keeping, so --save skips
 // it and says so, like the Web UI.
+// The shell wins over the config file, so saving a provider the shell
+// overrides says so instead of only reporting success.
+func TestConfigUseWarnsWhenTheShellOverridesIt(t *testing.T) {
+	dir := t.TempDir()
+	plain := cli(t, dir, "config", "--use", "ollama")
+	if plain.code != 0 || !strings.Contains(plain.stdout, "Saved DIFFSTUDY_LLM_PROVIDER=ollama") || strings.Contains(plain.stdout, "Your shell sets") {
+		t.Fatalf("plain save: %+v", plain)
+	}
+	overridden := cliEnv(t, dir, []string{"DIFFSTUDY_LLM_PROVIDER=lmstudio"}, "config", "--use", "ollama")
+	want := "Your shell sets DIFFSTUDY_LLM_PROVIDER, which wins over the config file. To use the saved setting, run: unset DIFFSTUDY_LLM_PROVIDER"
+	if overridden.code != 0 || !strings.Contains(overridden.stdout, want) {
+		t.Fatalf("overridden save: %+v", overridden)
+	}
+}
+
 func TestCheckWhereEveryPartFailedIsNotSaved(t *testing.T) {
 	repo := fixtureRepo(t)
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

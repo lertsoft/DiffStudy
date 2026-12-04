@@ -202,6 +202,29 @@ export function updateConfigFile(set: Record<string, string>, remove: string[] =
     return file;
 }
 
+/**
+ * Keys just saved to the config file that the user's shell sets to something
+ * else. The shell wins over the config file, so the saved values do nothing
+ * until these are unset.
+ */
+export function shellOverrides(saved: Record<string, string>, env: NodeJS.ProcessEnv = process.env): string[] {
+    return Object.entries(saved)
+        .filter(([key, value]) => {
+            const current = env[key];
+            return !!current && current !== value && valuesLoadedFromConfigFile.get(key) !== current;
+        })
+        .map(([key]) => key)
+        .sort();
+}
+
+/** The warning for `shellOverrides`. It names the variables, never their values (they can be API keys). */
+export function formatShellOverrides(keys: string[]): string | null {
+    if (keys.length === 0) return null;
+    const one = keys.length === 1;
+    const names = one ? keys[0] : `${keys.slice(0, -1).join(', ')} and ${keys[keys.length - 1]}`;
+    return `Your shell sets ${names}, which ${one ? 'wins' : 'win'} over the config file. To use the saved ${one ? 'setting' : 'settings'}, run: unset ${keys.join(' ')}`;
+}
+
 export interface ConfigFileSource {
     /** Absolute path of the config file. */
     file: string;

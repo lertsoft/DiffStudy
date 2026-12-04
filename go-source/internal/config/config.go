@@ -181,6 +181,43 @@ func UpdateConfigFile(set map[string]string, remove []string) (string, error) {
 	return file, os.Chmod(file, 0o600)
 }
 
+// ShellOverrides lists keys just saved to the config file that the user's shell
+// sets to something else. The shell wins over the config file, so the saved
+// values do nothing until these are unset.
+func ShellOverrides(saved map[string]string) []string {
+	keys := make([]string, 0, len(saved))
+	for k := range saved {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var out []string
+	for _, k := range keys {
+		current := os.Getenv(k)
+		if loaded, ok := valuesLoadedFromConfigFile[k]; current != "" && current != saved[k] && !(ok && loaded == current) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// FormatShellOverrides is the warning for ShellOverrides, or "" when there is
+// none. It names the variables, never their values (they can be API keys).
+func FormatShellOverrides(keys []string) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	one := len(keys) == 1
+	names := keys[0]
+	if !one {
+		names = strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
+	}
+	verb, noun := "win", "settings"
+	if one {
+		verb, noun = "wins", "setting"
+	}
+	return fmt.Sprintf("Your shell sets %s, which %s over the config file. To use the saved %s, run: unset %s", names, verb, noun, strings.Join(keys, " "))
+}
+
 func loadConfigFromFile() map[string]string {
 	f, err := os.Open(ConfigFilePath())
 	if err != nil {
