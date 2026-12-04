@@ -593,8 +593,9 @@ program
         const port = parsePort(options.port, 3000);
         console.error(chalk.cyan('Starting the DiffStudy web UI...'));
         const { startAPIServer } = await import('../api/server');
-        await startAPIServer(port);
-        openInBrowser(`http://localhost:${port}`);
+        // The server moves to the next port when this one is taken.
+        const server = await startAPIServer(port);
+        openInBrowser(`http://localhost:${server.port}`);
     }));
 
 // Understand
