@@ -264,7 +264,15 @@
         <label for="repoInput">Open another local clone</label>
         <div class="field-row">
           <input id="repoInput" type="text" spellcheck="false" placeholder="~/code/other-project">
+          <button type="button" class="sec-btn" id="repoBrowseBtn" aria-expanded="false" aria-controls="repoBrowser">Browse</button>
           <button type="submit" class="pri-btn">Open</button>
+        </div>
+        <div class="repo-browser" id="repoBrowser" hidden>
+          <div class="repo-browser-head">
+            <button type="button" class="icon-btn" id="repoUpBtn" aria-label="Up one folder" data-icon="arrowLeft"></button>
+            <span class="repo-browser-path"><bdi id="repoBrowserPath"></bdi></span>
+          </div>
+          <ul class="repo-browser-list" id="repoBrowserList" aria-label="Folders"></ul>
         </div>
         <p class="dialog-note">It must sit inside this repository or a folder listed in <code>DIFFSTUDY_ALLOWED_REPO_ROOTS</code>. From a terminal: <code>diffstudy web -C &lt;path&gt;</code></p>
       </form>

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -158,6 +159,18 @@ func TestMergeCommitDiffsAgainstFirstParent(t *testing.T) {
 	if subject := NewGitExtractor(repo).GetCommitSubject(merge); subject != "Merge feature" {
 		t.Errorf("GetCommitSubject = %q", subject)
 	}
+
+	history, err := NewGitExtractor(repo).GetCommitHistory(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainTip := gitIn(t, repo, "rev-parse", "HEAD^1")
+	if history[0].Hash != merge || history[0].Parent != mainTip {
+		t.Errorf("merge should list its first parent: %+v", history[0])
+	}
+	if last := history[len(history)-1]; last.Hash != root || last.Parent != "" {
+		t.Errorf("root commit should have no parent: %+v", last)
+	}
 }
 
 func TestUntrackedFilesStayInsideTheRepository(t *testing.T) {
@@ -295,5 +308,42 @@ func TestResolveAllowedRepoDir(t *testing.T) {
 	}
 	if _, err := ResolveAllowedRepoDir(other, repo, []string{filepath.Dir(other)}); err != nil {
 		t.Errorf("an allowed root: %v", err)
+	}
+}
+
+func TestListAllowedFolders(t *testing.T) {
+	repo := newRepo(t)
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	for _, dir := range []string{"beta/.git", "Alpha/nested", ".hidden"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "file.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	top, err := ListAllowedFolders("", repo, []string{root})
+	if err != nil || top.Path != nil || len(top.Folders) != 2 || top.Folders[1].Path != root {
+		t.Errorf("roots listing: %+v %v", top, err)
+	}
+
+	listing, err := ListAllowedFolders(root, repo, []string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []FolderEntry{
+		{Name: "Alpha", Path: filepath.Join(root, "Alpha")},
+		{Name: "beta", Path: filepath.Join(root, "beta"), Repo: true},
+	}
+	if !slices.Equal(listing.Folders, want) || listing.Parent != nil {
+		t.Errorf("root listing: %+v", listing)
+	}
+	nested, err := ListAllowedFolders(filepath.Join(root, "Alpha"), repo, []string{root})
+	if err != nil || nested.Parent == nil || *nested.Parent != root {
+		t.Errorf("nested parent: %+v %v", nested, err)
+	}
+	if _, err := ListAllowedFolders(filepath.Dir(root), repo, []string{root}); errorCode(err) != "repo-not-allowed" {
+		t.Errorf("outside the roots: %v", err)
 	}
 }

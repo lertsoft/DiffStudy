@@ -269,6 +269,7 @@ func NewHandler(opts Options) http.Handler {
 	mux.HandleFunc("GET /guide", s.serveIndex)
 	mux.HandleFunc("GET /guide/", s.serveGuide)
 	mux.HandleFunc("GET /status", s.status)
+	mux.HandleFunc("GET /folders", s.folders)
 	mux.HandleFunc("GET /harnesses", func(w http.ResponseWriter, r *http.Request) { s.harnessResponse(w, false) })
 	mux.HandleFunc("POST /harnesses/refresh", func(w http.ResponseWriter, r *http.Request) { s.harnessResponse(w, true) })
 	mux.HandleFunc("GET /diff", s.diff)

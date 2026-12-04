@@ -15,6 +15,7 @@ export { DiffFormatter, type OutputFormat, type FormatterOptions } from './forma
 export {
     resolveRepoDir,
     resolveAllowedRepoDir,
+    listAllowedFolders,
     findGitRoot,
     assertGitRepository,
     getGitExtractor,

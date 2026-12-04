@@ -302,10 +302,73 @@ export function openHelp() {
 export function openRepo() {
     $('#repoPath').textContent = state.status?.repo || getRepo() || '';
     $('#repoInput').value = getRepo();
+    toggleBrowser(false);
     showDialog($('#repoDialog'), { focus: '#repoInput' });
 }
 
+let browseSeq = 0;
+let browseParent;
+
+function toggleBrowser(open) {
+    $('#repoBrowser').hidden = !open;
+    $('#repoBrowseBtn').setAttribute('aria-expanded', String(open));
+    if (open) void browseStart();
+}
+
+// Start where the typed path points, falling back to the allowed roots.
+async function browseStart() {
+    const typed = $('#repoInput').value.trim();
+    if (typed && await browseTo(typed, { quiet: true })) return;
+    await browseTo(null);
+}
+
+/** List `path` (null: the allowed roots). Resolves to whether it listed. */
+async function browseTo(path, { quiet = false } = {}) {
+    const seq = ++browseSeq;
+    const list = $('#repoBrowserList');
+    list.setAttribute('aria-busy', 'true');
+    const res = await apiGet('/folders', path ? { path } : {});
+    if (seq !== browseSeq) return false;
+    list.removeAttribute('aria-busy');
+    if (!res.success) {
+        if (quiet) return false;
+        clear(list);
+        list.append(h('li', { class: 'repo-browser-msg' }, res.error || 'Could not list folders.'));
+        return false;
+    }
+
+    const listing = res.data;
+    // A single root has nothing to choose between, so open it straight away.
+    if (!listing.path && listing.roots.length === 1) return browseTo(listing.roots[0]);
+
+    browseParent = listing.path ? listing.parent : undefined;
+    if (browseParent === null && listing.roots.length === 1) browseParent = undefined;
+    $('#repoUpBtn').disabled = browseParent === undefined;
+    $('#repoBrowserPath').textContent = listing.path || 'Allowed folders';
+    $('#repoBrowserPath').parentElement.title = listing.path || '';
+    if (listing.path) $('#repoInput').value = listing.path;
+
+    clear(list);
+    for (const folder of listing.folders) {
+        list.append(h('li', {}, h('button', {
+            type: 'button',
+            title: folder.path,
+            onclick: () => void browseTo(folder.path),
+        }, h('span', { class: 'repo-browser-name' }, folder.name), folder.repo ? h('span', { class: 'repo-browser-tag' }, 'git') : null)));
+    }
+    if (!listing.folders.length) list.append(h('li', { class: 'repo-browser-msg' }, 'No folders here.'));
+    if (listing.truncated) list.append(h('li', { class: 'repo-browser-msg' }, `Showing the first ${listing.folders.length} folders. Type the rest of the path above.`));
+    if (browseParent === undefined) {
+        list.append(h('li', { class: 'repo-browser-msg' }, 'To browse beyond this, add a parent folder to DIFFSTUDY_ALLOWED_REPO_ROOTS and restart.'));
+    }
+    return true;
+}
+
 function wireRepo() {
+    $('#repoBrowseBtn').addEventListener('click', () => toggleBrowser($('#repoBrowser').hidden));
+    $('#repoUpBtn').addEventListener('click', () => {
+        if (browseParent !== undefined) void browseTo(browseParent);
+    });
     $('#repoForm').addEventListener('submit', (event) => {
         event.preventDefault();
         const value = $('#repoInput').value.trim();

@@ -7,6 +7,8 @@ import { state, actions, VIEWS, VIEW_LABELS, isNarrow } from './state.js';
 import { showDialog } from './shell.js';
 
 const HISTORY_LIMIT = 100;
+/** Most commits the commit picker reads as one change. */
+const MAX_STACK = 5;
 let commits = null;
 let branchData = null;
 
@@ -16,13 +18,16 @@ let branchData = null;
 export function readUrl() {
     const q = new URLSearchParams(location.search);
     const flag = (name) => ['1', 'true', 'yes', 'on'].includes((q.get(name) || '').toLowerCase());
-    const out = { repo: q.get('repo') || '', demo: flag('demo'), station: Number(q.get('station')) || null, run: q.get('do') || '' };
+    const workspaceLink = ['view', 'commit', 'base', 'staged', 'project', 'demo', 'station', 'do'].some((key) => q.has(key));
+    const out = { workspaceLink, repo: q.get('repo') || '', demo: flag('demo'), station: Number(q.get('station')) || null, run: q.get('do') || '' };
     if (flag('project')) return { ...out, view: 'project', target: { kind: 'project' } };
     if (flag('staged')) return { ...out, view: 'staged', target: { kind: 'staged' } };
     if (q.get('commit')) {
         const target = { kind: 'commit', commit: q.get('commit') };
         if (q.get('compare')) target.compare = q.get('compare');
-        return { ...out, view: target.compare ? 'compare' : 'commit', target };
+        const span = Number(q.get('span'));
+        if (target.compare && Number.isInteger(span) && span >= 2 && span <= MAX_STACK) target.span = span;
+        return { ...out, view: target.compare && !target.span ? 'compare' : 'commit', target };
     }
     if (q.get('base')) {
         return { ...out, view: 'branch', target: { kind: 'branch', base: q.get('base'), head: q.get('head') || 'HEAD', direct: flag('direct') } };
@@ -47,6 +52,7 @@ export function writeUrl() {
         else if (t.kind === 'commit') {
             q.set('commit', t.commit);
             if (t.compare) q.set('compare', t.compare);
+            if (t.compare && t.span) q.set('span', String(t.span));
         } else if (t.kind === 'branch') {
             q.set('base', t.base);
             if (t.head && t.head !== 'HEAD') q.set('head', t.head);
@@ -137,6 +143,7 @@ export function scopeParts() {
     if (t.kind === 'commit' && !t.compare) {
         return { label: `Commit ${short(t.commit)}`, detail: state.diff?.commitSubject || '' };
     }
+    if (t.kind === 'commit' && t.span) return { label: `${t.span} commits`, detail: `Back to back, ending at ${short(t.compare)}` };
     if (t.kind === 'commit') return { label: 'Compare commits', detail: `${short(t.commit)} \u2192 ${short(t.compare)}` };
     if (t.kind === 'branch') {
         return { label: 'Branch', detail: `${t.base}${t.direct ? '..' : '...'}${t.head || 'HEAD'} \u00b7 ${t.direct ? 'direct' : 'since they split'}` };
@@ -203,30 +210,128 @@ function errorBody(res) {
     return h('div', { class: 'picker-msg' }, h('p', {}, res.error || 'Could not load the history.'), res.hint ? h('p', {}, res.hint) : null);
 }
 
+/** Return the first-parent path from newest to oldest within the loaded history. */
+export function traceCommitStack(byHash, newest, oldest) {
+    const path = [];
+    for (let commit = byHash.get(newest); commit && path.length < MAX_STACK; commit = byHash.get(commit.parent)) {
+        path.push(commit);
+        if (commit.hash === oldest) return path;
+    }
+    return null;
+}
+
+function runTarget(run) {
+    const newest = run[0];
+    const oldest = run.at(-1);
+    if (run.length === 1) return { kind: 'commit', commit: newest.hash };
+    return { kind: 'commit', commit: oldest.parent, compare: newest.hash, span: run.length };
+}
+
+function currentRun(byHash, target) {
+    if (!target?.span) return null;
+    const newest = commits.find((c) => c.hash.startsWith(target.compare));
+    const run = [];
+    let commit = newest;
+    while (commit && run.length < target.span) {
+        run.push(commit);
+        commit = byHash.get(commit.parent);
+    }
+    return run.length === target.span && run.at(-1).parent?.startsWith(target.commit) ? run : null;
+}
+
 async function commitPicker() {
     pickerShell('Pick a commit', loadingBody('Loading recent commits…'));
     const res = await loadCommits();
     if (!res.success) return pickerShell('Pick a commit', errorBody(res));
     if (!commits.length) return pickerShell('Pick a commit', h('p', { class: 'picker-msg' }, 'This repository has no commits yet.'));
-    const current = state.target?.kind === 'commit' && !state.target.compare ? state.target.commit : null;
-    const list = h('ul', { class: 'commit-list' }, commits.map((commit) => h('li', {},
+    const target = state.target?.kind === 'commit' ? state.target : null;
+    const current = target && !target.compare ? target.commit : null;
+    const canStack = commits.length > 1 && commits.some((c) => c.parent);
+    const byHash = new Map(commits.map((commit) => [commit.hash, commit]));
+    let run = currentRun(byHash, target);
+
+    const open = (chosen) => {
+        picker().hidePopover();
+        state.chosen.commit = chosen;
+        state.view = 'commit';
+        paintTabs();
+        actions.setTarget(chosen);
+    };
+
+    const nextRun = (commit) => {
+        if (!run) return { path: [commit] };
+        const newest = run[0];
+        const oldest = run.at(-1);
+        if (run.includes(commit)) {
+            if (commit === newest) return { path: run.slice(1) };
+            if (commit === oldest) return { path: run.slice(0, -1) };
+            return { reason: 'Remove commits from either end so the rest stay back to back.' };
+        }
+
+        const path = traceCommitStack(byHash, commit.hash, oldest.hash) || traceCommitStack(byHash, newest.hash, commit.hash);
+        if (!path) return { reason: `Only up to ${MAX_STACK} commits on the same first-parent path.` };
+        if (!path.at(-1).parent) return { reason: 'The first commit in the repository cannot be combined with others.' };
+        return { path };
+    };
+
+    const toggles = commits.map((commit) => {
+        if (!canStack) return null;
+        const button = h('button', { type: 'button', class: 'icon-btn stack-toggle', 'aria-label': `Include ${commit.hash.slice(0, 7)} ${subjectOf(commit)}` });
+        button.addEventListener('click', () => {
+            const { path, reason } = nextRun(commit);
+            if (reason) return announce(reason);
+            run = path.length ? path : null;
+            paint();
+            return undefined;
+        });
+        return button;
+    });
+
+    const list = h('ul', { class: 'commit-list' }, commits.map((commit, index) => h('li', { class: 'stack-row' },
         h('button', {
             type: 'button',
             class: 'commit',
             'aria-current': current && commit.hash.startsWith(current) ? 'true' : 'false',
-            onclick: () => {
-                picker().hidePopover();
-                state.chosen.commit = { kind: 'commit', commit: commit.hash };
-                state.view = 'commit';
-                paintTabs();
-                actions.setTarget(state.chosen.commit);
-            },
+            onclick: () => open({ kind: 'commit', commit: commit.hash }),
         },
         h('span', { class: 'sha' }, commit.hash.slice(0, 7)),
         h('span', { class: 'subject' }, subjectOf(commit)),
-        h('span', { class: 'meta' }, commitMeta(commit))))));
-    pickerShell('Pick a commit', list, h('span', { class: 'dialog-note' }, `The ${plural(commits.length, 'most recent commit')}, newest first. Shows what the commit changed against its parent.`));
-    const focusTarget = $('.commit[aria-current="true"]', picker()) || $('.commit', picker());
+        h('span', { class: 'meta' }, commitMeta(commit))),
+        toggles[index])));
+
+    const note = h('span', { class: 'dialog-note' }, `The ${plural(commits.length, 'most recent commit')}, newest first. Shows what the commit changed against its parent.`,
+        canStack ? ` Use + to read up to ${MAX_STACK} back-to-back commits as one change.` : '');
+    const summary = h('span', { class: 'stack-summary', 'aria-live': 'polite' });
+    const clearRun = h('button', { type: 'button', class: 'sec-btn', onclick: () => { run = null; paint(); } }, 'Clear');
+    const go = h('button', { type: 'button', class: 'pri-btn', onclick: () => run && open(runTarget(run)) });
+
+    function paint() {
+        toggles.forEach((button, index) => {
+            if (!button) return;
+            const commit = commits[index];
+            const inRun = run?.includes(commit);
+            const { reason } = nextRun(commit);
+            button.replaceChildren(icon(!inRun ? 'plus' : reason ? 'check' : 'minus'));
+            button.setAttribute('aria-pressed', inRun ? 'true' : 'false');
+            button.setAttribute('aria-disabled', reason ? 'true' : 'false');
+            button.title = reason || (inRun ? 'Take out of the set' : 'Add to the set');
+            button.parentElement?.classList.toggle('is-stacked', inRun);
+        });
+        const count = run?.length ?? 0;
+        note.hidden = count > 0;
+        summary.hidden = count === 0;
+        clearRun.hidden = count === 0;
+        go.hidden = count === 0;
+        if (!count) return;
+        summary.textContent = count === 1
+            ? '1 commit selected. Add the ones right before or after it to read them together.'
+            : `${count} commits selected, read as one change from ${run.at(-1).hash.slice(0, 7)}'s parent to ${run[0].hash.slice(0, 7)}.`;
+        go.textContent = count === 1 ? 'Open commit' : `Read ${count} commits`;
+    }
+
+    pickerShell('Pick a commit', list, canStack ? [note, summary, h('span', { class: 'band-gap' }), clearRun, go] : note);
+    paint();
+    const focusTarget = $('.commit[aria-current="true"]', picker()) || $('.is-stacked .commit', picker()) || $('.commit', picker());
     focusTarget?.focus();
 }
 

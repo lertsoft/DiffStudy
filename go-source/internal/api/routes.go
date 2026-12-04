@@ -91,6 +91,18 @@ func (s *server) diff(w http.ResponseWriter, r *http.Request) {
 	ok(w, data)
 }
 
+// folders feeds the Repository dialog's folder picker. It lists folders only
+// inside the roots resolveRepo already accepts, so it reveals nothing the user
+// could not open.
+func (s *server) folders(w http.ResponseWriter, r *http.Request) {
+	listing, err := git.ListAllowedFolders(str(r.URL.Query().Get("path")), s.repoPath, s.allowedRepoRoots)
+	if err != nil {
+		s.failure(w, err, nil, "")
+		return
+	}
+	ok(w, listing)
+}
+
 func (s *server) history(w http.ResponseWriter, r *http.Request) {
 	limit := 20
 	if raw := r.URL.Query().Get("limit"); raw != "" {

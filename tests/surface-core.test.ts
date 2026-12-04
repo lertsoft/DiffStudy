@@ -28,6 +28,8 @@ import { buildSkillBrief, formatBriefSummary, writeBriefFile } from '../src/harn
 import { extractVerdict } from '../src/skills/runner';
 import { SYSTEM_PROMPT } from '../src/llm/prompts';
 import type { HarnessSnapshot } from '../src/harness/registry';
+// @ts-expect-error - plain browser ESM module without TypeScript declarations
+import { readUrl, traceCommitStack } from '../src/web/js/targets.js';
 
 function fileDiff(file: string, lines: number, extra: Partial<ParsedDiff> = {}): ParsedDiff {
     return {
@@ -263,5 +265,30 @@ describe('local changes include untracked files', () => {
 
     test('unknown commits become a DiffStudyError', async () => {
         await expect(getTargetDiffs(new GitExtractor(repo), { kind: 'commit', commit: 'deadbeef' })).rejects.toThrow("Commit or branch 'deadbeef' not found");
+    });
+});
+
+
+describe('web commit stack', () => {
+    test('follows first parents across interleaved history rows', () => {
+        const merge = { hash: '1444a1534', parent: '6c1b81d02' };
+        const side = { hash: '29f102c0a', parent: 'root' };
+        const main = { hash: '6c1b81d02', parent: 'root' };
+        const byHash = new Map([merge, side, main].map((commit) => [commit.hash, commit]));
+        expect(traceCommitStack(byHash, merge.hash, main.hash)).toEqual([merge, main]);
+        expect(traceCommitStack(byHash, merge.hash, side.hash)).toBeNull();
+    });
+
+    test('only integer spans switch a deep link from Compare to Commit', () => {
+        const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
+        try {
+            Object.defineProperty(globalThis, 'location', { configurable: true, value: { search: '?commit=base&compare=head&span=2.5' } });
+            expect(readUrl().view).toBe('compare');
+            Object.defineProperty(globalThis, 'location', { configurable: true, value: { search: '?commit=base&compare=head&span=2' } });
+            expect(readUrl().target.span).toBe(2);
+        } finally {
+            if (previous) Object.defineProperty(globalThis, 'location', previous);
+            else Reflect.deleteProperty(globalThis, 'location');
+        }
     });
 });

@@ -680,3 +680,33 @@ func TestCheckStreamsEachPart(t *testing.T) {
 		t.Errorf("a bad ref should stay JSON: %s", text)
 	}
 }
+
+func TestFoldersRoute(t *testing.T) {
+	repo := fixtureRepo(t)
+	handler := newTestHandler(t, repo, noProvider, nil)
+	got := call(t, handler, "GET", "/folders", nil)
+	if !got.Success {
+		t.Fatalf("GET /folders: %s", got.Body)
+	}
+	outside := call(t, handler, "GET", "/folders?path="+t.TempDir(), nil)
+	if outside.Code != 403 || outside.ErrCode != "repo-not-allowed" {
+		t.Errorf("GET /folders outside the roots: %d %s", outside.Code, outside.Body)
+	}
+}
+
+func TestHistoryIncludesParent(t *testing.T) {
+	repo := fixtureRepo(t)
+	first := run(t, repo, "rev-parse", "HEAD")
+	write(t, filepath.Join(repo, "second.md"), "second\n")
+	run(t, repo, "add", "second.md")
+	run(t, repo, "commit", "-m", "Second")
+	handler := newTestHandler(t, repo, noProvider, nil)
+	got := call(t, handler, "GET", "/history", nil)
+	commits := decode[[]struct {
+		Hash   string `json:"hash"`
+		Parent string `json:"parent"`
+	}](t, got.Data)
+	if !got.Success || len(commits) != 2 || commits[0].Parent != first || commits[1].Parent != "" {
+		t.Fatalf("GET /history should carry each commit's parent: %s", got.Body)
+	}
+}

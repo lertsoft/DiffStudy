@@ -59,6 +59,8 @@ const ICONS = {
     more: ['M3.5 8h.01', 'M8 8h.01', 'M12.5 8h.01'],
     library: ['M3 2.5h3v11H3z', 'M7.5 2.5h3v11h-3z', 'M11.5 3.2l2.3.6-2.6 9.7-2.3-.6'],
     check: ['M3.5 8.5l3 3 6-7'],
+    plus: ['M8 3v10', 'M3 8h10'],
+    minus: ['M3 8h10'],
     arrowLeft: ['M13 8H3', 'M7 4L3 8l4 4'],
     arrowRight: ['M3 8h10', 'M9 4l4 4-4 4'],
     refresh: ['M13 3.5V7H9.5', 'M12.6 7A5 5 0 1 0 13 9.5'],

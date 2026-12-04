@@ -82,6 +82,22 @@ type DiffTarget =
 
 `UnavailableNotice` is `{ title, reason?, found: [{ id, name, status, usable }], foundLine, fix, fixCommand }`.
 
+### `GET /folders?path=`
+
+```ts
+{
+  path: string | null;     // the folder listed; null lists the allowed roots
+  parent: string | null;   // where "up" leads; null is the list of allowed roots
+  roots: string[];         // the default repository, then DIFFSTUDY_ALLOWED_REPO_ROOTS
+  folders: { name: string; path: string; repo: boolean }[];
+  truncated: boolean;      // more than 500 subfolders
+}
+```
+
+Feeds the Repository dialog's folder picker. Lists subfolders (hidden ones
+skipped, `repo` set when the folder holds `.git`) only inside the allowed roots;
+a `path` outside them answers 403 `repo-not-allowed`.
+
 ### `GET /harnesses`, `POST /harnesses/refresh`
 
 `{ provider: string | null, harnesses: HarnessSnapshot[] }`. Coding-agent CLIs

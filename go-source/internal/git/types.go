@@ -55,6 +55,8 @@ type CommitInfo struct {
 	Message string   `json:"message"`
 	Author  string   `json:"author"`
 	Files   []string `json:"files"`
+	// Parent is the first parent; empty for a root commit.
+	Parent string `json:"parent,omitempty"`
 }
 
 type BranchInfo struct {

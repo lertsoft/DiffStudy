@@ -2166,6 +2166,41 @@ button.commit:hover,
   font-weight: 700;
 }
 
+.stack-row {
+  display: flex;
+  align-items: center;
+}
+
+.stack-row .commit {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.stack-toggle {
+  flex: 0 0 auto;
+  margin-right: 10px;
+  color: var(--ds-muted);
+}
+
+.stack-toggle[aria-pressed="true"] {
+  color: var(--ds-ink);
+}
+
+.stack-toggle[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.stack-row.is-stacked {
+  background: var(--ds-rail);
+  box-shadow: inset 3px 0 0 var(--ds-ink);
+}
+
+.stack-summary {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
 .commit-row {
   display: grid;
   grid-template-columns: 52px 52px minmax(0, 1fr);
@@ -2726,6 +2761,88 @@ kbd {
 .repo-form .dialog-note {
   font-weight: 400;
   margin: 4px 0 0;
+}
+
+.repo-browser {
+  border: 1px solid var(--ds-rule);
+  border-radius: var(--ds-radius);
+  font-weight: 400;
+  overflow: hidden;
+}
+
+.repo-browser-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
+  background: var(--ds-rail);
+  border-bottom: 1px solid var(--ds-rule);
+}
+
+.repo-browser-path {
+  font: 12px var(--ds-mono);
+  color: var(--ds-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  min-width: 0;
+}
+
+.repo-browser-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.repo-browser-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ds-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.repo-browser-list button:hover {
+  background: var(--ds-hover);
+}
+
+.repo-browser-list button[aria-current="true"] {
+  background: var(--ds-select);
+}
+
+.repo-browser-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repo-browser-tag {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ds-add-bg);
+  color: var(--ds-add-ink);
+}
+
+.repo-browser-msg {
+  padding: 8px;
+  color: var(--ds-muted);
+  font-size: 12px;
 }
 
 /* Sheet toggle (narrow widths) */

@@ -31,6 +31,8 @@ export interface CommitInfo {
     message: string;
     author: string;
     files: string[];
+    /** First parent; absent for a root commit. */
+    parent?: string;
 }
 
 export interface BranchInfo {
@@ -315,15 +317,23 @@ export class GitExtractor {
      * Get recent commit history
      */
     async getCommitHistory(limit: number = 20): Promise<CommitInfo[]> {
-        const log = await this.git.log({ maxCount: limit, '--stat': null });
+        const [log, parentList] = await Promise.all([
+            this.git.log({ maxCount: limit, '--stat': null }),
+            this.git.raw(['rev-list', '--parents', `--max-count=${limit}`, 'HEAD']).catch(() => ''),
+        ]);
+        const parents = new Map(parentList.split('\n').map((line) => line.trim().split(/\s+/)).filter((ids) => ids[0]).map((ids) => [ids[0], ids[1]]));
 
-        return log.all.map(commit => ({
-            hash: commit.hash,
-            date: commit.date,
-            message: commit.message,
-            author: commit.author_name,
-            files: commit.diff?.files.map(f => f.file) || [],
-        }));
+        return log.all.map(commit => {
+            const parent = parents.get(commit.hash);
+            return {
+                hash: commit.hash,
+                date: commit.date,
+                message: commit.message,
+                author: commit.author_name,
+                files: commit.diff?.files.map(f => f.file) || [],
+                ...(parent ? { parent } : {}),
+            };
+        });
     }
 
     /**

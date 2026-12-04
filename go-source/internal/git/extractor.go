@@ -208,7 +208,7 @@ func (g *GitExtractor) GetCommitHistory(limit int) ([]CommitInfo, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	format := `%H%x1f%aI%x1f%s%x1f%an`
+	format := `%H%x1f%aI%x1f%s%x1f%an%x1f%P`
 	out, err := g.runGit("log", fmt.Sprintf("--max-count=%d", limit), "--name-only", "--pretty=format:"+format)
 	if err != nil {
 		return nil, err
@@ -216,14 +216,18 @@ func (g *GitExtractor) GetCommitHistory(limit int) ([]CommitInfo, error) {
 
 	commits := make([]CommitInfo, 0)
 	for _, line := range strings.Split(out, "\n") {
-		if parts := strings.Split(line, "\x1f"); len(parts) >= 4 {
-			commits = append(commits, CommitInfo{
+		if parts := strings.Split(line, "\x1f"); len(parts) >= 5 {
+			commit := CommitInfo{
 				Hash:    parts[0],
 				Date:    parts[1],
 				Message: parts[2],
 				Author:  parts[3],
 				Files:   make([]string, 0),
-			})
+			}
+			if parents := strings.Fields(parts[4]); len(parents) > 0 {
+				commit.Parent = parents[0]
+			}
+			commits = append(commits, commit)
 			continue
 		}
 		if f := strings.TrimSpace(line); f != "" && len(commits) > 0 {

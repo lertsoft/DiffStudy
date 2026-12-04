@@ -10,6 +10,7 @@ import {
     formatCliCommand,
     getGitExtractor,
     getTargetDiffs,
+    listAllowedFolders,
     parseTarget,
     resolveAllowedRepoDir,
     resolveTargetRefs,
@@ -693,6 +694,16 @@ export function createAPIApp(options: APIServerOptions = {}) {
         })();
         return { success: true, data: { provider: config?.provider ?? null, harnesses: await harnessSource(refresh) } };
     };
+
+    // Folder picker for the Repository dialog. It lists folders only inside the
+    // roots `repo` already accepts, so it reveals nothing the user could not open.
+    app.get('/folders', (c) => {
+        try {
+            return c.json({ success: true, data: listAllowedFolders(str(c.req.query('path'))) });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
 
     app.get('/harnesses', async (c) => c.json(await harnessResponse(false)));
 

@@ -3,6 +3,7 @@ package git
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -80,16 +81,35 @@ func realRepoDir(input string) (string, error) {
 // requires it to be inside a trusted root: the default repository, or one of
 // allowedRoots (nil reads $DIFFSTUDY_ALLOWED_REPO_ROOTS).
 func ResolveAllowedRepoDir(input, defaultRepo string, allowedRoots []string) (string, error) {
-	defaultDir, err := realRepoDir(defaultRepo)
+	roots, err := trustedRepoRoots(defaultRepo, allowedRoots)
 	if err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(input) == "" {
-		input = defaultDir
+		input = roots[0]
 	}
 	candidate, err := realRepoDir(input)
 	if err != nil {
 		return "", err
+	}
+	for _, root := range roots {
+		if isWithinRoot(candidate, root) {
+			return candidate, nil
+		}
+	}
+	return "", &DiffStudyError{
+		Code:    "repo-not-allowed",
+		Message: "Repository path is not allowed: " + candidate + ". Add its parent to DIFFSTUDY_ALLOWED_REPO_ROOTS to permit HTTP access.",
+	}
+}
+
+// trustedRepoRoots returns the real paths an HTTP caller may open: the default
+// repository first, then each of allowedRoots (nil reads
+// $DIFFSTUDY_ALLOWED_REPO_ROOTS).
+func trustedRepoRoots(defaultRepo string, allowedRoots []string) ([]string, error) {
+	defaultDir, err := realRepoDir(defaultRepo)
+	if err != nil {
+		return nil, err
 	}
 	if allowedRoots == nil {
 		allowedRoots = make([]string, 0)
@@ -103,17 +123,100 @@ func ResolveAllowedRepoDir(input, defaultRepo string, allowedRoots []string) (st
 	for _, root := range allowedRoots {
 		real, err := realRepoDir(root)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		roots = append(roots, real)
-	}
-	for _, root := range roots {
-		if isWithinRoot(candidate, root) {
-			return candidate, nil
+		if !slices.Contains(roots, real) {
+			roots = append(roots, real)
 		}
 	}
-	return "", &DiffStudyError{
-		Code:    "repo-not-allowed",
-		Message: "Repository path is not allowed: " + candidate + ". Add its parent to DIFFSTUDY_ALLOWED_REPO_ROOTS to permit HTTP access.",
+	return roots, nil
+}
+
+// FolderEntry is one folder in a FolderListing. Repo is set when it holds a
+// .git entry, so it can be opened as a repository.
+type FolderEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Repo bool   `json:"repo"`
+}
+
+// FolderListing is what the web folder picker shows. A nil Path is the list of
+// allowed roots; a nil Parent means "up" leads back to it.
+type FolderListing struct {
+	Path      *string       `json:"path"`
+	Parent    *string       `json:"parent"`
+	Roots     []string      `json:"roots"`
+	Folders   []FolderEntry `json:"folders"`
+	Truncated bool          `json:"truncated"`
+}
+
+// maxListedFolders bounds one listing, so a huge directory stays cheap.
+const maxListedFolders = 500
+
+func folderEntry(dir, name string) FolderEntry {
+	_, err := os.Lstat(filepath.Join(dir, ".git"))
+	return FolderEntry{Name: name, Path: dir, Repo: err == nil}
+}
+
+// ListAllowedFolders lists the subfolders of input for the web folder picker.
+// Browsing never leaves the allowed roots; an empty input lists the roots
+// themselves. Hidden folders are skipped.
+func ListAllowedFolders(input, defaultRepo string, allowedRoots []string) (FolderListing, error) {
+	roots, err := trustedRepoRoots(defaultRepo, allowedRoots)
+	if err != nil {
+		return FolderListing{}, err
 	}
+	if strings.TrimSpace(input) == "" {
+		folders := make([]FolderEntry, 0, len(roots))
+		for _, root := range roots {
+			folders = append(folders, folderEntry(root, root))
+		}
+		return FolderListing{Roots: roots, Folders: folders}, nil
+	}
+
+	dir, err := ResolveAllowedRepoDir(input, defaultRepo, roots)
+	if err != nil {
+		return FolderListing{}, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return FolderListing{}, err
+	}
+	slices.SortFunc(entries, func(a, b os.DirEntry) int {
+		return strings.Compare(strings.ToLower(a.Name()), strings.ToLower(b.Name()))
+	})
+	listing := FolderListing{Path: &dir, Roots: roots, Folders: []FolderEntry{}}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		child := filepath.Join(dir, entry.Name())
+		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(child)
+		if err != nil || !slices.ContainsFunc(roots, func(root string) bool { return isWithinRoot(resolved, root) }) {
+			continue
+		}
+		info, err := os.Stat(resolved)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		if len(listing.Folders) >= maxListedFolders {
+			listing.Truncated = true
+			break
+		}
+		folder := folderEntry(resolved, entry.Name())
+		folder.Path = child
+		listing.Folders = append(listing.Folders, folder)
+	}
+	if up := filepath.Dir(dir); up != dir {
+		for _, root := range roots {
+			if isWithinRoot(up, root) {
+				listing.Parent = &up
+				break
+			}
+		}
+	}
+	return listing, nil
 }

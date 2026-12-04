@@ -141,7 +141,7 @@ function renderPane() {
 function setTarget(target) {
     state.target = target;
     if (target && ['commit', 'branch'].includes(target.kind)) {
-        const view = target.kind === 'commit' ? (target.compare ? 'compare' : 'commit') : 'branch';
+        const view = target.kind === 'commit' ? (target.compare && !target.span ? 'compare' : 'commit') : 'branch';
         state.chosen[view] = target;
         state.view = view;
     } else if (target) {
