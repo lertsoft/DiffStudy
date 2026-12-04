@@ -345,6 +345,27 @@ func runReview(client ChatCapable, diffs []git.ParsedDiff, diffHash string, cach
 	})
 }
 
+// CheckPart is one part of a check, before it runs.
+type CheckPart struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Icon  string `json:"icon"`
+}
+
+// CheckParts lists the parts a check runs, in order: the code review, then the
+// planned audits.
+func CheckParts(plan CheckPlan) []CheckPart {
+	parts := []CheckPart{{ID: ReviewID, Label: "Code review", Icon: "📋"}}
+	for _, id := range plan.Run {
+		icon := "🧩"
+		if e := GetSkillEntry(id); e != nil {
+			icon = e.Icon
+		}
+		parts = append(parts, CheckPart{ID: id, Label: labelFor(id, id), Icon: icon})
+	}
+	return parts
+}
+
 type checkJob struct {
 	id, label, icon string
 	run             func() (SkillRunResult, error)
@@ -356,16 +377,10 @@ func RunCheck(client ChatCapable, diffs []git.ParsedDiff, o CheckOptions) CheckR
 	diffHash := HashDiffs(diffs)
 	plan := PlanCheck(diffs, o.Include)
 
-	jobs := []checkJob{{id: ReviewID, label: "Code review", icon: "📋", run: func() (SkillRunResult, error) {
-		return runReview(client, diffs, diffHash, cache, o.Refresh, o.MaxDiffLines)
-	}}}
-	for _, id := range plan.Run {
-		id := id
-		icon := "🧩"
-		if e := GetSkillEntry(id); e != nil {
-			icon = e.Icon
-		}
-		jobs = append(jobs, checkJob{id: id, label: labelFor(id, id), icon: icon, run: func() (SkillRunResult, error) {
+	var jobs []checkJob
+	for _, part := range CheckParts(plan) {
+		id := part.ID
+		job := checkJob{id: id, label: part.Label, icon: part.Icon, run: func() (SkillRunResult, error) {
 			return RunSkillOnDiffs(client, id, diffs, RunOptions{
 				PromptOptions: PromptOptions{Format: "markdown", Scope: o.Scope},
 				Cache:         cache,
@@ -374,7 +389,13 @@ func RunCheck(client ChatCapable, diffs []git.ParsedDiff, o CheckOptions) CheckR
 				Suffix:        CheckAuditVerdictInstruction,
 				Variant:       "check",
 			})
-		}})
+		}}
+		if id == ReviewID {
+			job.run = func() (SkillRunResult, error) {
+				return runReview(client, diffs, diffHash, cache, o.Refresh, o.MaxDiffLines)
+			}
+		}
+		jobs = append(jobs, job)
 	}
 
 	sections := make([]CheckSection, len(jobs))

@@ -13,6 +13,7 @@ import (
 	"diffstudy-go/internal/config"
 	"diffstudy-go/internal/git"
 	"diffstudy-go/internal/harness"
+	"diffstudy-go/internal/jsonx"
 	"diffstudy-go/internal/llm"
 	"diffstudy-go/internal/skills"
 )
@@ -583,7 +584,7 @@ func (s *server) check(w http.ResponseWriter, r *http.Request) {
 		s.respondUnavailable(w, req, &briefRequest{skill: skills.CheckBriefID, include: include}, map[string]any{"plan": skills.PlanCheck(req.diffs, include)})
 		return
 	}
-	ok(w, s.runCheckFor(req, include, input["refresh"] == true).payload())
+	s.checkResponse(w, r, req, include, input["refresh"] == true, checkRun.payload, nil)
 }
 
 func (s *server) review(w http.ResponseWriter, r *http.Request) {
@@ -728,23 +729,24 @@ func (s *server) ask(w http.ResponseWriter, r *http.Request) {
 	refresh := input["refresh"] == true
 
 	if routed != nil && routed.Kind == "check" {
-		run := s.runCheckFor(req, []string{}, refresh)
-		data := map[string]any{
-			"llmAvailable": true,
-			"route":        route,
-			"content":      skills.FormatCheckResult(run.result),
-			"provenance":   run.prov,
-			"check": map[string]any{
-				"plan":         run.plan,
-				"verdict":      nullable(run.result.Verdict),
-				"verdictLevel": nullable(run.result.Level),
-				"sections":     run.sections(),
-			},
-		}
-		if run.artifact != nil {
-			data["artifact"] = run.artifact
-		}
-		ok(w, data)
+		s.checkResponse(w, r, req, []string{}, refresh, func(run checkRun) map[string]any {
+			data := map[string]any{
+				"llmAvailable": true,
+				"route":        route,
+				"content":      skills.FormatCheckResult(run.result),
+				"provenance":   run.prov,
+				"check": map[string]any{
+					"plan":         run.plan,
+					"verdict":      nullable(run.result.Verdict),
+					"verdictLevel": nullable(run.result.Level),
+					"sections":     run.sections(),
+				},
+			}
+			if run.artifact != nil {
+				data["artifact"] = run.artifact
+			}
+			return data
+		}, jsonx.Obj{}.Set("route", route))
 		return
 	}
 

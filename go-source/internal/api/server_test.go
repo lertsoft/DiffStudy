@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -586,5 +587,81 @@ func TestModelEndpoints(t *testing.T) {
 	project := call(t, handler, "POST", "/run", map[string]any{"skill": "study", "project": true})
 	if project.Code != 400 || project.ErrCode != "project-needs-agent" {
 		t.Errorf("POST /run for a project: %d %s", project.Code, project.Body)
+	}
+}
+
+// streamCall POSTs with Accept: application/x-ndjson over a real connection and
+// returns the events, or nil when the answer was plain JSON.
+func streamCall(t *testing.T, h http.Handler, target string, payload any) (*http.Response, []map[string]any, string) {
+	t.Helper()
+	server := httptest.NewServer(h)
+	t.Cleanup(server.Close)
+	data, _ := json.Marshal(payload)
+	req, _ := http.NewRequest("POST", server.URL+target, strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/x-ndjson, application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(resp.Header.Get("Content-Type"), "application/x-ndjson") {
+		return resp, nil, string(body)
+	}
+	var events []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(body)), "\n") {
+		var event map[string]any
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("bad event line %q", line)
+		}
+		events = append(events, event)
+	}
+	return resp, events, string(body)
+}
+
+func TestCheckStreamsEachPart(t *testing.T) {
+	repo := fixtureRepo(t)
+	handler := newTestHandler(t, repo, withProvider, &fakeLLM{reply: reply})
+
+	resp, events, body := streamCall(t, handler, "/check", map[string]any{"include": []string{"security-audit"}, "refresh": true})
+	if events == nil || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("POST /check did not stream: %s", body)
+	}
+	var kinds []string
+	for _, e := range events {
+		kinds = append(kinds, e["event"].(string))
+	}
+	if strings.Join(kinds, ",") != "start,section,section,done" {
+		t.Fatalf("events = %v", kinds)
+	}
+	start, _ := json.Marshal(events[0]["parts"])
+	if string(start) != `[{"icon":"📋","id":"review","label":"Code review"},{"icon":"🛡️","id":"security-audit","label":"Security check"}]` {
+		t.Errorf("parts = %s", start)
+	}
+	if events[1]["done"] != 1.0 || events[2]["done"] != 2.0 || events[2]["total"] != 2.0 {
+		t.Errorf("progress: %v, %v", events[1], events[2])
+	}
+	done := events[3]
+	data, _ := done["data"].(map[string]any)
+	if done["success"] != true || data == nil || len(data["sections"].([]any)) != 2 || data["artifact"] == nil {
+		t.Errorf("done = %v", done)
+	}
+
+	_, asked, _ := streamCall(t, handler, "/ask", map[string]any{"question": "Can we merge this?", "refresh": true})
+	if asked == nil || asked[0]["event"] != "start" || asked[0]["route"].(map[string]any)["kind"] != "check" {
+		t.Fatalf("a merge question should stream the check: %v", asked)
+	}
+	if last := asked[len(asked)-1]; last["event"] != "done" || last["data"].(map[string]any)["check"] == nil {
+		t.Errorf("ask done = %v", last)
+	}
+
+	_, plain, text := streamCall(t, handler, "/ask", map[string]any{"question": "What changed?", "refresh": true})
+	if plain != nil || !strings.Contains(text, `"success":true`) {
+		t.Errorf("a plain question should stay JSON: %s", text)
+	}
+	_, bad, text := streamCall(t, handler, "/check", map[string]any{"commit": "deadbeef"})
+	if bad != nil || !strings.Contains(text, `"success":false`) {
+		t.Errorf("a bad ref should stay JSON: %s", text)
 	}
 }

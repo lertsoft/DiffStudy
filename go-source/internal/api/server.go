@@ -25,6 +25,7 @@ import (
 	"diffstudy-go/internal/config"
 	"diffstudy-go/internal/git"
 	"diffstudy-go/internal/harness"
+	"diffstudy-go/internal/jsonx"
 	"diffstudy-go/internal/llm"
 	"diffstudy-go/internal/netguard"
 	"diffstudy-go/internal/skills"
@@ -905,12 +906,13 @@ func (c checkRun) sections() []skills.CheckSection {
 	return c.result.Sections
 }
 
-func (s *server) runCheckFor(req modelRequest, include []string, refresh bool) checkRun {
+func (s *server) runCheckFor(req modelRequest, include []string, refresh bool, onSectionDone func(section skills.CheckSection, done, total int)) checkRun {
 	started := time.Now()
 	result := skills.RunCheck(s.llm(req.config), req.diffs, skills.CheckOptions{
-		Scope:   git.DescribeTarget(req.context.target).Scope,
-		Include: include,
-		Refresh: refresh,
+		Scope:         git.DescribeTarget(req.context.target).Scope,
+		Include:       include,
+		Refresh:       refresh,
+		OnSectionDone: onSectionDone,
 	})
 	durationMs := time.Since(started).Milliseconds()
 	allCached, allFailed := true, true
@@ -924,6 +926,60 @@ func (s *server) runCheckFor(req modelRequest, include []string, refresh bool) c
 		run.artifact = s.saveToLibrary(req, skills.CheckBriefID, skills.FormatCheckResult(result), false, result.DiffHash, "", "")
 	}
 	return run
+}
+
+const ndjson = "application/x-ndjson"
+
+// wantsStream reports whether the client asked for a check as a stream of
+// events (docs/specs/api.md).
+func wantsStream(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), ndjson)
+}
+
+// eventStream writes one JSON event per line, flushing each. A client that
+// leaves stops getting events, but the run finishes (and is saved) anyway.
+type eventStream struct {
+	mu sync.Mutex
+	w  http.ResponseWriter
+}
+
+func startEventStream(w http.ResponseWriter) *eventStream {
+	w.Header().Set("Content-Type", ndjson+"; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	return &eventStream{w: w}
+}
+
+func (e *eventStream) send(event jsonx.Obj) {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(event); err != nil {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if _, err := e.w.Write(buf.Bytes()); err == nil {
+		_ = http.NewResponseController(e.w).Flush()
+	}
+}
+
+// checkResponse answers with a check: one JSON reply, or, when the client asks
+// for a stream, the parts first, then each part as it finishes, then the reply
+// as a closing "done" event. start adds fields to the first event.
+func (s *server) checkResponse(w http.ResponseWriter, r *http.Request, req modelRequest, include []string, refresh bool, shape func(run checkRun) map[string]any, start jsonx.Obj) {
+	if !wantsStream(r) {
+		ok(w, shape(s.runCheckFor(req, include, refresh, nil)))
+		return
+	}
+	events := startEventStream(w)
+	plan := skills.PlanCheck(req.diffs, include)
+	events.send(jsonx.Obj{}.Set("event", "start").Merge(start).Set("plan", plan).Set("parts", skills.CheckParts(plan)))
+	run := s.runCheckFor(req, include, refresh, func(section skills.CheckSection, done, total int) {
+		events.send(jsonx.Obj{}.Set("event", "section").Set("section", section).Set("done", done).Set("total", total))
+	})
+	events.send(jsonx.Obj{}.Set("event", "done").Set("success", true).Set("data", shape(run)))
 }
 
 // ---------------------------------------------------------------------------
