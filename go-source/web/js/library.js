@@ -2,13 +2,16 @@
 // its file name on every surface (CLI, MCP, Web): list numbers shift as
 // results are saved and filtered, names do not.
 
-import { $, h, clear, relTime, announce, emitEvent } from './dom.js';
+import { $, h, clear, relTime, announce, copyText, flashCopied, resetCopyFlash, emitEvent } from './dom.js';
 import { apiGet, apiText } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { state } from './state.js';
 import { showDialog } from './shell.js';
 
 let entries = [];
+let viewerSeq = 0;
+let refreshSeq = 0;
+let viewerCopyContent = '';
 
 function entryTime(entry) {
     const time = new Date(entry.modifiedAt || 0).getTime();
@@ -16,7 +19,10 @@ function entryTime(entry) {
 }
 
 export async function refreshLibrary() {
+    const seq = ++refreshSeq;
+    const demo = state.demo;
     const res = await apiGet('/artifacts', { limit: 0 });
+    if (seq !== refreshSeq || demo !== state.demo) return entries;
     entries = res.success && Array.isArray(res.data) ? res.data : [];
     entries.sort((a, b) => entryTime(b) - entryTime(a) || b.name.localeCompare(a.name));
     state.artifacts = entries;
@@ -114,14 +120,28 @@ export function openArtifact(artifact) {
     dl.href = url;
     dl.setAttribute('download', entry.name || 'result.html');
 
+    const seq = ++viewerSeq;
+    viewerCopyContent = '';
+    const copyBtn = $('#viewerCopy');
+    resetCopyFlash(copyBtn);
+    copyBtn.hidden = !isMarkdown;
+    copyBtn.disabled = true;
+
     const body = $('#viewerBody');
     clear(body);
     if (isMarkdown) {
         const host = h('div', { class: 'viewer-md' }, h('p', { class: 'dialog-note' }, 'Loading…'));
         body.append(host);
         void apiText(url.split('?')[0]).then((res) => {
+            if (seq !== viewerSeq) return;
             clear(host);
-            host.append(res.success ? renderMarkdown(res.data, { headingBase: 2 }) : h('p', {}, res.error || 'Could not load this result.'));
+            if (res.success) {
+                viewerCopyContent = res.data;
+                copyBtn.disabled = !String(res.data || '').trim();
+                host.append(renderMarkdown(res.data, { headingBase: 2 }));
+            } else {
+                host.append(h('p', {}, res.error || 'Could not load this result.'));
+            }
         });
     } else {
         body.append(h('iframe', {
@@ -153,10 +173,25 @@ export function hashTarget() {
 export function initLibrary() {
     $('#libSkill').addEventListener('change', renderLibrary);
     $('#libProject').addEventListener('change', renderLibrary);
+    $('#viewerCopy').addEventListener('click', async () => {
+        if (!viewerCopyContent) return;
+        const btn = $('#viewerCopy');
+        if (await copyText(viewerCopyContent)) {
+            flashCopied(btn);
+            announce('Saved result copied.');
+        } else {
+            announce('Could not copy to clipboard.');
+        }
+    });
     for (const id of ['#libraryDrawer', '#viewerDialog']) {
         $(id).addEventListener('close', () => {
             if (/^#(library|result=)/.test(location.hash)) setHash('');
-            if (id === '#viewerDialog') clear($('#viewerBody'));
+            if (id === '#viewerDialog') {
+                viewerSeq++;
+                viewerCopyContent = '';
+                resetCopyFlash($('#viewerCopy'));
+                clear($('#viewerBody'));
+            }
         });
     }
 }

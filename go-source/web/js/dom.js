@@ -144,6 +144,71 @@ export function confirmOn(button, text = 'Copied') {
     }, 1400);
 }
 
+const copyFlash = new WeakMap();
+
+/** Reset any active "Copied" confirmation on a button immediately. */
+export function resetCopyFlash(button) {
+    if (!button) return;
+    const saved = copyFlash.get(button);
+    if (!saved) return;
+    clearTimeout(saved.timer);
+    const label = button.querySelector('.btn-label');
+    if (label && saved.labelText !== null) label.textContent = saved.labelText;
+    const activeIcon = button.querySelector('svg.icon');
+    if (activeIcon && saved.iconEl) activeIcon.replaceWith(saved.iconEl);
+    button.classList.remove('is-copied');
+    copyFlash.delete(button);
+}
+
+/** Flash a checkmark + "Copied" state on a copy button without disabling it. */
+export function flashCopied(button, { text = 'Copied', duration = 1400 } = {}) {
+    if (!button) return;
+    const label = button.querySelector('.btn-label');
+    const existing = copyFlash.get(button);
+    if (existing) clearTimeout(existing.timer);
+    const saved = existing || {
+        labelText: label ? label.textContent : null,
+        iconEl: button.querySelector('svg.icon'),
+    };
+    const size = saved.iconEl ? Number(saved.iconEl.getAttribute('width')) || 16 : 16;
+    if (label) label.textContent = text;
+    const currentIcon = button.querySelector('svg.icon');
+    if (currentIcon) currentIcon.replaceWith(icon('check', { size }));
+    button.classList.add('is-copied');
+    saved.timer = setTimeout(() => resetCopyFlash(button), duration);
+    copyFlash.set(button, saved);
+}
+
+/**
+ * Compact copy button for LLM output text. Copies `text` (string or getter),
+ * flashes a checkmark confirmation, and announces the result to screen readers.
+ */
+export function createCopyButton(getText, {
+    label = 'Copy',
+    ariaLabel = 'Copy text',
+    announced = 'Copied to clipboard.',
+    className = 'copy-btn',
+    iconSize = 14,
+} = {}) {
+    const button = h('button', {
+        type: 'button',
+        class: className,
+        'aria-label': ariaLabel,
+        title: ariaLabel,
+    }, icon('copy', { size: iconSize }), h('span', { class: 'btn-label' }, label));
+    button.addEventListener('click', async () => {
+        const value = typeof getText === 'function' ? getText() : getText;
+        if (!value) return;
+        if (await copyText(String(value))) {
+            flashCopied(button);
+            announce(announced);
+        } else {
+            announce('Could not copy to clipboard.');
+        }
+    });
+    return button;
+}
+
 const numberFormat = new Intl.NumberFormat('en-US');
 export const fmt = (n) => numberFormat.format(n || 0);
 

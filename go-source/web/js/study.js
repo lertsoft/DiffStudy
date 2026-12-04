@@ -2,7 +2,7 @@
 // the ask box. Every model endpoint can answer `llmAvailable: false`; those
 // answers all go through renderUnavailable and are never shown as a result.
 
-import { $, $$, h, clear, icon, spinner, announce, copyText, confirmOn, download, plural, emitEvent } from './dom.js';
+import { $, $$, h, clear, icon, spinner, announce, copyText, confirmOn, flashCopied, createCopyButton, download, plural, emitEvent } from './dom.js';
 import { apiGet, apiPost, apiStream, apiText, targetParams } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { state, actions, currentStation, hasDiff } from './state.js';
@@ -240,9 +240,12 @@ export function renderUnavailable(data, options = {}) {
 }
 
 function cliLine(command) {
-    const copy = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Copy command' }, icon('copy'));
+    const copy = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Copy command', title: 'Copy command' }, icon('copy'));
     copy.addEventListener('click', async () => {
-        if (await copyText(command)) announce('Command copied.');
+        if (await copyText(command)) {
+            flashCopied(copy);
+            announce('Command copied.');
+        }
     });
     return h('div', { class: 'note-cli' }, h('span', {}, 'Or in a terminal'), h('code', { title: command }, command), copy);
 }
@@ -254,7 +257,7 @@ function joinWords(list) {
 
 // ---------- Thread rendering ----------
 
-function renderMessage(message) {
+export function renderMessage(message) {
     const li = h('li', { class: `msg msg-${message.kind}`, dataset: { id: String(message.id) } });
     switch (message.kind) {
         case 'user':
@@ -287,7 +290,15 @@ function renderMessage(message) {
 }
 
 function renderAnswer(li, message) {
-    li.append(h('div', { class: 'msg-head' }, bullet(message.goal), message.title));
+    const title = message.title || 'Answer';
+    const head = h('div', { class: 'msg-head' }, bullet(message.goal), h('span', { class: 'msg-title' }, title));
+    if (message.content && !message.html && String(message.content).trim()) {
+        head.append(createCopyButton(message.content, {
+            ariaLabel: `Copy ${title}`,
+            announced: `${title} copied.`,
+        }));
+    }
+    li.append(head);
     if (message.route && message.route.matched) {
         li.append(h('p', { class: 'msg-route' }, `Answered with ${message.route.label} (matched \u201c${message.route.matched}\u201d)`));
     } else if (message.route && message.route.label && message.routeExplicit) {
@@ -352,6 +363,23 @@ function rowState(row) {
     return [h('span', { class: 'row-state' }, row.cached ? 'Done · cached' : 'Done')];
 }
 
+/** Format a completed Check message as Markdown suitable for copying. */
+export function formatCheckCopyText(message) {
+    const parts = [];
+    if (message.verdict && String(message.verdict).trim()) {
+        parts.push(`**Verdict:** ${String(message.verdict).trim()}`);
+    }
+    for (const row of message.rows || []) {
+        if ((row.state === 'done' || row.state === 'error') && row.content && String(row.content).trim()) {
+            parts.push(`## ${row.label}\n\n${String(row.content).trim()}`);
+        }
+    }
+    if (message.skipped && message.skipped.length) {
+        parts.push(`---\nSkipped: ${message.skipped.map((s) => `${s.label} (${s.reason})`).join('; ')}.`);
+    }
+    return parts.join('\n\n');
+}
+
 function renderCheckRow(row) {
     const dotClass = row.state === 'pending' || row.state === 'skipped' ? ' is-pending' : row.state === 'error' ? ' is-error' : '';
     const li = h('li', { class: 'check-row', dataset: { row: row.id } });
@@ -361,7 +389,15 @@ function renderCheckRow(row) {
         const body = h('div', { class: 'row-body' });
         // A failed part carries its error text in `content` ("Failed: …").
         if (row.state === 'error') body.append(errorBlock(row.content || 'This part of the check failed.', 'Run the check again to retry it.'));
-        else if (row.content) body.append(md(row.content));
+        else if (row.content && String(row.content).trim()) {
+            body.append(
+                h('div', { class: 'row-actions' }, createCopyButton(row.content, {
+                    ariaLabel: `Copy ${row.label}`,
+                    announced: `${row.label} copied.`,
+                })),
+                md(row.content),
+            );
+        }
         details.append(body);
         if (row.open) details.open = true;
         li.append(details);
@@ -372,7 +408,18 @@ function renderCheckRow(row) {
 }
 
 function renderCheck(li, message) {
-    li.append(h('div', { class: 'msg-head' }, bullet('c'), message.title || 'Check'));
+    const title = message.title || 'Check';
+    const head = h('div', { class: 'msg-head' }, bullet('c'), h('span', { class: 'msg-title' }, title));
+    if (!message.pending) {
+        const report = formatCheckCopyText(message);
+        if (report) {
+            head.append(createCopyButton(report, {
+                ariaLabel: `Copy ${title} report`,
+                announced: `${title} report copied.`,
+            }));
+        }
+    }
+    li.append(head);
     if (message.route && message.route.matched) {
         li.append(h('p', { class: 'msg-route' }, `Answered with Check (matched \u201c${message.route.matched}\u201d)`));
     }
