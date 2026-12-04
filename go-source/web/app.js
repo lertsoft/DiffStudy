@@ -267,7 +267,7 @@ async function startDemo() {
     }
     state.fixture = fixture;
     state.demo = true;
-    setDemoHandler((path, params) => g.handleDemoRequest(path, params));
+    setDemoHandler((path, params, onEvent) => g.handleDemoRequest(path, params, onEvent));
     closeOverlays();
     await setTarget(fixture.diff.target);
     void refreshLibrary();

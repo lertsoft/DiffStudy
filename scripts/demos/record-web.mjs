@@ -385,6 +385,15 @@ async function recordBrowseCompare(cdp, baseUrl) {
 
 // Wait for every pending answer in the study sheet to settle, so a frame never
 // stops on "Thinking…".
+async function waitFor(cdp, expression, what, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await cdp.eval(expression)) return;
+    await sleep(50);
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+
 async function waitForAnswers(cdp, timeoutMs = 8000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -491,25 +500,45 @@ async function recordPremergeCheck(cdp, baseUrl) {
   await addOverlayBadge(cdp, '1. Suggestions from a local scan: which checks this diff needs');
   await captureFrame(cdp, frames, 6);
 
+  // The Check streams: every part starts at once, and each one shows up
+  // (with its findings on the route) as soon as it finishes.
+  const doneRows = (n) => `document.querySelectorAll('#thread .check-row details').length >= ${n}`;
   await cdp.eval(click('#btnCheck'));
-  await sleep(600);
-  await addOverlayBadge(cdp, '2. Check — code review plus the audits it needs, one verdict');
+  await waitFor(cdp, `document.querySelectorAll('#thread .check-row').length === 3`, 'the Check parts');
+  // The thread scrolls the new Check into view; capture once it is there.
+  await waitFor(cdp, `(() => {
+    const rows = document.querySelector('#thread > li:last-child .check-rows')?.getBoundingClientRect();
+    const panel = document.querySelector('#studyScroll').getBoundingClientRect();
+    return rows && rows.top >= panel.top && rows.bottom <= panel.bottom;
+  })()`, 'the Check to scroll into view');
+  await addOverlayBadge(cdp, '2. Check — code review plus the audits this diff needs, side by side');
+  await captureFrame(cdp, frames, 5);
+
+  await waitFor(cdp, doneRows(1), 'the first Check part');
+  await addOverlayBadge(cdp, '3. Each part shows up as soon as it finishes');
+  await captureFrame(cdp, frames, 5);
+
+  await waitFor(cdp, doneRows(2), 'the second Check part');
+  await captureFrame(cdp, frames, 4);
+
+  await waitFor(cdp, `${doneRows(3)} && !document.querySelector('#btnCheck').disabled`, 'the Check verdict');
+  await addOverlayBadge(cdp, '4. One verdict: the most severe part wins');
   await captureFrame(cdp, frames, 6);
 
   // Each part of the report is a disclosure row.
   await cdp.eval(`document.querySelectorAll('#thread .check-row details')[1]?.setAttribute('open', '')`);
   await sleep(300);
-  await addOverlayBadge(cdp, '3. Security check findings, with file:line evidence');
+  await addOverlayBadge(cdp, '5. Security check findings, with file:line evidence');
   await captureFrame(cdp, frames, 6);
 
   await cdp.eval(`document.querySelectorAll('#thread .check-row details')[2]?.setAttribute('open', '')`);
   await sleep(300);
-  await addOverlayBadge(cdp, '4. State & workflow check: the race, step by step');
+  await addOverlayBadge(cdp, '6. State & workflow check: the race, step by step');
   await captureFrame(cdp, frames, 6);
 
   await cdp.eval(`window.DiffStudyApp.runSkill('socratic-tutor')`);
   await sleep(400);
-  await addOverlayBadge(cdp, '5. Quiz me — one question at a time until you know the change');
+  await addOverlayBadge(cdp, '7. Quiz me — one question at a time until you know the change');
   await captureFrame(cdp, frames, 8);
 
   const webm = await encodeFramesToWebm(cdp, frames, 5);

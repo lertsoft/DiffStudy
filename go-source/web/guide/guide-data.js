@@ -149,7 +149,7 @@ window.DIFFSTUDY_GUIDE_DATA = {
     {
       id: 'premerge-check',
       title: 'Check',
-      summary: 'Check runs a code review plus whichever of Security check and State & workflow check the diff calls for, in parallel, and ends with a one-line verdict. Skipped checks are listed with the reason.',
+      summary: 'Check runs a code review plus whichever of Security check and State & workflow check the diff calls for, in parallel, shows each part as soon as it finishes, and ends with a one-line verdict. Skipped checks are listed with the reason.',
       keywords: ['check', 'pre-merge', 'review', 'verdict', 'security', 'security-check', 'security-audit', 'state', 'state-check', 'audit-state-machines', 'race'],
       visual: {
         src: '/guide/visuals/05-premerge-check.svg',

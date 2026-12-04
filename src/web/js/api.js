@@ -114,7 +114,7 @@ const STREAM_ENDED = {
  */
 export async function apiStream(path, body = {}, onEvent = () => {}) {
     const payload = withRepo(body);
-    if (demoHandler && DEMO_PATHS.has(path)) return demoHandler(path, payload);
+    if (demoHandler && DEMO_PATHS.has(path)) return demoHandler(path, payload, onEvent);
     let response;
     try {
         response = await fetch(path, {

@@ -382,7 +382,25 @@
     return null;
   }
 
-  async function handleDemoRequest(path, params) {
+  // Plays a Check the way the server streams one: the parts, then each part
+  // as it finishes (review first, the security check last), then the reply.
+  async function streamCheck(check, onEvent, start = {}) {
+    const emit = typeof onEvent === 'function' ? onEvent : () => {};
+    const sections = check.sections;
+    const plan = { run: check.plan.run.filter((id) => id !== 'review'), skipped: check.plan.skipped || [] };
+    await wait(250);
+    emit({ event: 'start', ...start, plan, parts: sections.map(({ id, label, icon }) => ({ id, label, icon })) });
+    const order = ['review', 'audit-state-machines', 'security-audit']
+      .map((id) => sections.find((section) => section.id === id))
+      .filter(Boolean);
+    for (const section of sections) if (!order.includes(section)) order.push(section);
+    for (const [index, section] of order.entries()) {
+      await wait(index === 0 ? 700 : 650);
+      emit({ event: 'section', section, done: index + 1, total: order.length });
+    }
+  }
+
+  async function handleDemoRequest(path, params, onEvent) {
     const fixture = await loadFixture();
     const r = fixture.responses;
     const p = params || {};
@@ -407,7 +425,7 @@
         await wait(500);
         return ok({ llmAvailable: true, skillId: 'review', label: 'Code review', content: r.review.content, verdict: r.review.verdict, cached: false, provenance: fixture.provenance });
       case '/check':
-        await wait(1100);
+        await streamCheck(r.check, onEvent);
         return ok({ llmAvailable: true, ...r.check, provenance: fixture.provenance });
       case '/run': {
         const id = resolveSkill(p.skill);
@@ -429,6 +447,8 @@
         }
         const hit = p.route === false ? null : route(fixture, String(p.question || '').split('\n\n(I am reading')[0]);
         if (hit && hit.kind === 'check') {
+          const routeInfo = { kind: 'check', label: 'Check', matched: hit.matched };
+          await streamCheck(r.check, onEvent, { route: routeInfo });
           return ok({
             llmAvailable: true,
             route: { kind: 'check', label: 'Check', matched: hit.matched },
