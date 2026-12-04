@@ -3,7 +3,7 @@
 // answers all go through renderUnavailable and are never shown as a result.
 
 import { $, $$, h, clear, icon, spinner, announce, copyText, confirmOn, download, plural } from './dom.js';
-import { apiGet, apiPost, apiText, targetParams } from './api.js';
+import { apiGet, apiPost, apiStream, apiText, targetParams } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { state, actions, currentStation, hasDiff } from './state.js';
 import { findingsByFile, routeIdentity, targetKey } from './route.js';
@@ -380,7 +380,7 @@ function renderCheck(li, message) {
     if (outdated) li.append(outdatedNote());
     const level = message.verdictLevel ? ` is-${message.verdictLevel}` : '';
     const verdict = message.pending
-        ? h('p', { class: 'verdict is-pending' }, 'Running the code review and the checks this diff calls for…')
+        ? h('p', { class: 'verdict is-pending' }, pendingVerdict(message))
         : h('p', { class: `verdict${outdated ? ' is-outdated' : level}` },
             message.verdict || 'Incomplete: no part of this check gave a verdict, so it cannot call the change ready to merge. Read the sections below.');
     li.append(verdict);
@@ -390,6 +390,13 @@ function renderCheck(li, message) {
     }
     if (message.artifact) li.append(artifactCard(message.artifact, 'Check'));
     if (message.provenance?.text) li.append(h('p', { class: 'msg-meta' }, message.provenance.text));
+}
+
+/** What a running Check says before its verdict: which parts it still waits for. */
+function pendingVerdict(message) {
+    const waiting = message.rows.filter((row) => row.state === 'pending').map((row) => row.label);
+    if (!message.progress || !waiting.length) return 'Running the code review and the checks this diff calls for…';
+    return `${message.progress.done} of ${plural(message.progress.total, 'part')} done. Still running: ${joinWords(waiting)}.`;
 }
 
 /** Patch a running Check in place: verdict, then each changed row. */
@@ -543,8 +550,8 @@ function expectedCheckRows() {
     return rows;
 }
 
-function checkMessageFrom(data, base = {}) {
-    const rows = (data.sections || []).map((section) => ({
+function rowFrom(section) {
+    return {
         id: section.id,
         label: section.label,
         content: section.content,
@@ -552,7 +559,11 @@ function checkMessageFrom(data, base = {}) {
         error: Boolean(section.error),
         verdict: section.verdict,
         state: section.error ? 'error' : 'done',
-    }));
+    };
+}
+
+function checkMessageFrom(data, base = {}) {
+    const rows = (data.sections || []).map(rowFrom);
     return {
         kind: 'check',
         title: base.title || 'Check',
@@ -574,6 +585,45 @@ function applyFindings(sections, message) {
     actions.findingsChanged();
 }
 
+/**
+ * Show a running Check's progress (the `start` and `section` events of the
+ * stream): the parts it will run, then each part as it finishes. Findings mark
+ * the route as soon as a part names a file.
+ */
+function progressCheck(message, event) {
+    const before = message.rows;
+    if (event.event === 'start' && Array.isArray(event.parts)) {
+        message.rows = event.parts.map((part) => before.find((row) => row.id === part.id && row.state !== 'pending')
+            || { id: part.id, label: part.label, state: 'pending' });
+        message.skipped = event.plan?.skipped || [];
+    } else if (event.event === 'section' && event.section) {
+        const row = rowFrom(event.section);
+        message.rows = before.some((r) => r.id === row.id) ? before.map((r) => (r.id === row.id ? row : r)) : [...before, row];
+        message.progress = { done: event.done, total: event.total };
+    } else {
+        return;
+    }
+    if (!isCurrent(message)) return;
+    updateCheck(message, before);
+    if (event.event === 'section') {
+        announce(`${event.section.label} ${event.section.error ? 'failed' : 'done'}, ${event.done} of ${event.total}.`);
+        applyFindings(message.rows.filter((row) => row.state === 'done'), message);
+    }
+}
+
+/** Settle a running Check with the final answer, patching it in place when it is on screen. */
+function finishCheck(message, done) {
+    if (!isCurrent(message)) {
+        replace(message, done);
+        return false;
+    }
+    const before = message.rows;
+    Object.assign(message, done, { id: message.id, progress: undefined });
+    updateCheck(message, before);
+    saveThread();
+    return true;
+}
+
 export async function check() {
     if (!hasDiff()) return;
     const startedOn = generation;
@@ -583,21 +633,13 @@ export async function check() {
         }
         if (startedOn !== generation) return;
         const message = push({ kind: 'check', title: 'Check', pending: true, rows: expectedCheckRows(), skipped: [] });
-        const res = await apiPost('/check', params());
+        const res = await apiStream('/check', params(), (event) => progressCheck(message, event));
         if (!res.success || res.data.llmAvailable === false) {
             settle(message, res, { title: 'Check', goal: 'c', onAnswer: () => null });
             return;
         }
         if (res.data.artifact) void actions.refreshLibrary();
-        const done = checkMessageFrom(res.data);
-        if (!isCurrent(message)) {
-            replace(message, done);
-            return;
-        }
-        const before = message.rows;
-        Object.assign(message, done, { id: message.id });
-        updateCheck(message, before);
-        saveThread();
+        if (!finishCheck(message, checkMessageFrom(res.data))) return;
         applyFindings(res.data.sections, message);
         announce(`Check finished. ${res.data.verdict || ''}`.trim());
     });
@@ -733,10 +775,19 @@ export async function ask(raw) {
     const body = quiz
         ? { question, skill: 'quiz', history: quiz.history }
         : { question: station && !question.includes(station.base) ? `${question}\n\n(I am reading ${station.path}.)` : question, theme: theme() };
-    const loading = push({ kind: 'loading', title: quiz ? 'Quiz me' : 'Answer', goal: quiz ? 'u' : null, text: quiz ? 'Checking your answer…' : 'Thinking…' });
+    let loading = push({ kind: 'loading', title: quiz ? 'Quiz me' : 'Answer', goal: quiz ? 'u' : null, text: quiz ? 'Checking your answer…' : 'Thinking…' });
     const askBtn = $('#askBtn');
     askBtn.disabled = true;
-    const res = await apiPost('/ask', params(body));
+    // A question that routes to Check streams its parts; the "Thinking…" line
+    // becomes the running Check when the first event arrives.
+    let liveCheck = null;
+    const res = await apiStream('/ask', params(body), (event) => {
+        if (event.event === 'start' && !liveCheck && isCurrent(loading)) {
+            liveCheck = replace(loading, { kind: 'check', title: 'Check', route: event.route, pending: true, rows: [], skipped: [] });
+            loading = liveCheck;
+        }
+        if (liveCheck) progressCheck(liveCheck, event);
+    });
     askBtn.disabled = false;
 
     settle(loading, res, {
@@ -746,8 +797,9 @@ export async function ask(raw) {
             if (data.check) {
                 const next = checkMessageFrom(data.check, { title: 'Check', route: data.route, artifact: data.artifact });
                 next.provenance = data.provenance;
-                replace(loading, next);
                 if (data.artifact) void actions.refreshLibrary();
+                if (liveCheck) finishCheck(liveCheck, next);
+                else replace(loading, next);
                 applyFindings(data.check.sections, loading);
                 return;
             }

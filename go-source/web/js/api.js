@@ -99,6 +99,79 @@ export async function apiPost(path, body = {}) {
     }
 }
 
+const STREAM_ENDED = {
+    success: false,
+    error: 'The connection to the DiffStudy server closed before the answer arrived.',
+    hint: 'Check that `diffstudy web` is still running, then try again.',
+    code: 'unreachable',
+};
+
+/**
+ * A POST that takes its answer as a stream of events (docs/specs/api.md:
+ * Check). `onEvent` gets each progress event as it arrives; the result is the
+ * envelope on the last line. A server that answers with plain JSON instead
+ * (errors, no provider, an /ask that is not a Check, the demo) is parsed as usual.
+ */
+export async function apiStream(path, body = {}, onEvent = () => {}) {
+    const payload = withRepo(body);
+    if (demoHandler && DEMO_PATHS.has(path)) return demoHandler(path, payload);
+    let response;
+    try {
+        response = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson, application/json' },
+            body: JSON.stringify(payload),
+        });
+    } catch {
+        return UNREACHABLE;
+    }
+    if (!(response.headers.get('Content-Type') || '').includes('application/x-ndjson') || !response.body) return parse(response);
+
+    // Returns the envelope for the closing `done` line; reports anything else.
+    const handle = (line) => {
+        if (!line.trim()) return null;
+        let event;
+        try {
+            event = JSON.parse(line);
+        } catch {
+            return null;
+        }
+        if (!event || typeof event !== 'object') return null;
+        if (event.event === 'done') {
+            const envelope = { ...event };
+            delete envelope.event;
+            return envelope;
+        }
+        try {
+            onEvent(event);
+        } catch (error) {
+            console.error(error);
+        }
+        return null;
+    };
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            let newline;
+            while ((newline = buffer.indexOf('\n')) >= 0) {
+                const envelope = handle(buffer.slice(0, newline));
+                buffer = buffer.slice(newline + 1);
+                if (envelope) return envelope;
+            }
+        }
+        const envelope = handle(buffer + decoder.decode());
+        if (envelope) return envelope;
+    } catch {
+        // The connection dropped mid-answer.
+    }
+    return STREAM_ENDED;
+}
+
 /** Raw text (Markdown export, Markdown results). */
 export async function apiText(path, params = {}) {
     const search = new URLSearchParams();
