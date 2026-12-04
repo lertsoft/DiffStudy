@@ -39,7 +39,7 @@ diffstudy study --base main --focus "token validation and retry backoff" --open
 
 Click **Visual diagram** under **Go deeper** (or ask `"draw how this works"`, or type `/diagram`).
 
-Visual diagram draws one core mechanism from the diff as an interactive isometric figure you can step through—useful for state transitions, retry loops, request pipelines, or locking protocols.
+Visual diagram draws the main behavior change as a labeled diagram of the real files and symbols: added and changed parts are marked, a Before / After toggle shows the old path next to the new one, and 2–4 scenarios (the main path, an edge case, a failure) step through the code with toy values and `path:line` citations. It picks a flow, state machine, pipeline, structure, or UI view to fit the change.
 
 ![Visual diagram in the sandboxed viewer](../../src/web/guide/screenshots/07-visual-diagram-viewer.png)
 
@@ -89,7 +89,7 @@ diffstudy brief diagram --project --focus "worker queue lifecycle"
 | --- | --- | --- | --- | --- |
 | Plain explanation | **Understand** or `/explain` | `diffstudy explain` | `explain_changes` | `diffstudy brief study` |
 | Study guide | Go deeper chip or `/study` | `diffstudy study --open` | `run_skill` (`explain-diff`) | `diffstudy brief study` |
-| Visual diagram | Go deeper chip or `/diagram` | `diffstudy diagram --open` | `run_skill` (`anatomy`) | `diffstudy brief diagram` |
+| Visual diagram | Go deeper chip or `/diagram` | `diffstudy diagram --open` | `run_skill` (`diagram`) | `diffstudy brief diagram` |
 | Quiz me | Go deeper chip or `/quiz` | `diffstudy quiz` | `ask_about_diff` (`skill: "quiz"`, `history`) | `diffstudy brief quiz` |
 | Browse Library | `l` or **Library** (`o` for latest) | `diffstudy library --open latest` | `list_artifacts` / `open_artifact` | `diffstudy library` |
 

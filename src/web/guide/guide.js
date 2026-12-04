@@ -22,7 +22,7 @@
 
   const SKILLS = {
     'explain-diff': { label: 'Study guide', command: 'study' },
-    anatomy: { label: 'Visual diagram', command: 'diagram' },
+    'visualize-diff': { label: 'Visual diagram', command: 'diagram' },
     'socratic-tutor': { label: 'Quiz me', command: 'quiz' },
     'security-audit': { label: 'Security check', command: 'security-check' },
     'audit-state-machines': { label: 'State & workflow check', command: 'state-check' },
@@ -434,7 +434,7 @@
       'demo-explain': () => app.understand(),
       'demo-check': () => app.check(),
       'demo-study': () => app.runSkill('explain-diff'),
-      'demo-diagram': () => app.runSkill('anatomy'),
+      'demo-diagram': () => app.runSkill('visualize-diff'),
       'demo-quiz': () => app.runSkill('socratic-tutor'),
       'demo-state': () => app.runSkill('audit-state-machines'),
       'demo-security': () => app.ask('Is this safe?'),
@@ -494,7 +494,7 @@
       'goto-station-0': () => app.goToStation(0),
       'mark-read': () => app.markReadAndAdvance(),
       understand: () => app.understand(),
-      diagram: () => app.runSkill('anatomy'),
+      diagram: () => app.runSkill('visualize-diff'),
       'jump-signal': () => {
         app.openStudy?.();
         const chip = document.querySelector('#suggestions .evidence-link, #suggestions button[data-path]');
@@ -822,7 +822,7 @@
     const r = fixture.responses;
     const label = SKILLS[skillId].label;
     const base = { llmAvailable: true, skillId, label, cached: false, provenance: fixture.provenance, ...extra };
-    if (skillId === 'explain-diff' || skillId === 'anatomy') {
+    if (skillId === 'explain-diff' || skillId === 'visualize-diff') {
       const artifact = artifactFor(fixture, skillId);
       return { ...base, content: `${label} saved to the Library.`, html: Boolean(artifact), artifact };
     }

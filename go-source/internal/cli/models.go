@@ -93,7 +93,7 @@ func skillFormat(entry *skills.SkillEntry, o *modelOptions) string {
 			return f
 		}
 		return "html"
-	case skills.Anatomy:
+	case skills.VisualizeDiff:
 		if o.formatValue() == "markdown" {
 			return "markdown"
 		}
@@ -109,7 +109,7 @@ func runSkillCommand(entry *skills.SkillEntry, o *modelOptions, focus string, ro
 	}
 	format := skillFormat(entry, o)
 	theme := ""
-	if entry.ID == skills.Anatomy {
+	if entry.ID == skills.VisualizeDiff {
 		theme = o.themeValue()
 		if theme == "" {
 			theme = "light"
@@ -469,7 +469,7 @@ func diagramCmd() *cobra.Command {
 	return skillCmd("diagram", "Visual diagram: an interactive picture of how the change works (HTML, saved to the library)", func(cmd *cobra.Command, o *modelOptions) {
 		o.theme = addChoice(cmd, "theme", "", "light", []string{"light", "dark"}, "Color theme")
 		o.format = addChoice(cmd, "format", "", "html", []string{"html", "markdown"}, "Output format")
-		cmd.Flags().StringVar(&o.focus, "focus", "", "The mechanism to draw")
+		cmd.Flags().StringVar(&o.focus, "focus", "", "A flow or question to center the diagram on")
 		cmd.Flags().BoolVar(&o.open, "open", false, "Open the diagram when it is ready")
 		cmd.Flags().BoolVar(&o.save, "save", false, "With --format markdown: save to the library")
 		cmd.Flags().StringVarP(&o.out, "out", "o", "", "Write to this file instead of the library")

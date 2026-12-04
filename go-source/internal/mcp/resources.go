@@ -148,7 +148,7 @@ func (h *Handlers) ListPrompts() jsonx.Obj {
 	for _, entry := range skills.SkillRegistry {
 		arguments := promptTargetArguments(true)
 		arguments = append(arguments, jsonx.Obj{{Key: "name", Value: "focus"}, {Key: "description", Value: "A question or area to focus on"}, {Key: "required", Value: false}})
-		if entry.ID == skills.Anatomy {
+		if entry.ID == skills.VisualizeDiff {
 			arguments = append(arguments, jsonx.Obj{{Key: "name", Value: "theme"}, {Key: "description", Value: "light or dark"}, {Key: "required", Value: false}})
 		}
 		prompts = append(prompts, jsonx.Obj{{Key: "name", Value: entry.Name}, {Key: "title", Value: entry.Label}, {Key: "description", Value: entry.Summary}, {Key: "arguments", Value: arguments}})

@@ -467,7 +467,7 @@ describe('model endpoints without a provider', () => {
 
     test('a whole-project request gets a project brief', async () => {
         const { json } = await post(offline, '/run', { repo, project: true, skill: 'diagram' });
-        expect(json.data.brief.skillId).toBe('anatomy');
+        expect(json.data.brief.skillId).toBe('visualize-diff');
         expect(json.data.brief.command).toBe(`diffstudy -C ${repo} brief diagram --project`);
         expect(json.data.brief.text).toContain('There is no diff for this brief');
     });
@@ -482,7 +482,7 @@ describe('model endpoints with a provider', () => {
         expect(first.json.data.provenance).toMatchObject({ provider: 'openai', model: 'gpt-test', cached: false, usage: { inputTokens: 1200, outputTokens: 300 } });
         expect(first.json.data.provenance.text).toStartWith('openai/gpt-test · ');
         expect(first.json.data.provenance.text).toContain('1.2k in / 300 out');
-        expect(first.json.data.followUps.map((f: { id: string }) => f.id)).toEqual(['explain-diff', 'anatomy', 'socratic-tutor']);
+        expect(first.json.data.followUps.map((f: { id: string }) => f.id)).toEqual(['explain-diff', 'visualize-diff', 'socratic-tutor']);
         expect(first.json.data.followUps[0]).toEqual({
             id: 'explain-diff', label: 'Study guide', icon: '📖', name: 'study', summary: expect.any(String),
         });
@@ -745,7 +745,7 @@ describe('Library', () => {
     test('GET /artifacts lists saved results with urls and filters', async () => {
         const { json } = await get(offline, '/artifacts?limit=0');
         const entry = json.data.find((e: { name: string }) => e.name === name);
-        expect(entry).toMatchObject({ kind: 'diagram', skillId: 'anatomy', label: 'Visual diagram', project: 'repo', source: 'diffstudy', format: 'html' });
+        expect(entry).toMatchObject({ kind: 'diagram', skillId: 'visualize-diff', label: 'Visual diagram', project: 'repo', source: 'diffstudy', format: 'html' });
         expect(entry.url).toBe(`/artifacts/${name}`);
         expect(typeof entry.modifiedAt).toBe('string');
 
@@ -770,7 +770,7 @@ describe('Library', () => {
     test('GET /artifacts/:name/meta returns metadata', async () => {
         const { json } = await get(offline, `/artifacts/${encodeURIComponent(name)}/meta`);
         expect(json.data.name).toBe(name);
-        expect(json.data.metadata).toMatchObject({ skill: 'anatomy', source: 'diffstudy', model: 'openai/gpt-test' });
+        expect(json.data.metadata).toMatchObject({ skill: 'visualize-diff', source: 'diffstudy', model: 'openai/gpt-test' });
     });
 
     test('names cannot leave the library', async () => {

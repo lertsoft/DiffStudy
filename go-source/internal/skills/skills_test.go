@@ -85,7 +85,7 @@ func TestLoadAndResolveSkills(t *testing.T) {
 	if _, err := LoadSkill("../etc", ""); err == nil || !strings.HasPrefix(err.Error(), "Invalid skill name") {
 		t.Errorf("path-like names: %v", err)
 	}
-	for input, want := range map[string]string{"study": ExplainDiff, "diagram": Anatomy, "quiz": SocraticTutor, "security-check": SecurityAudit, "state-check": AuditStateMachines, "Study guide": ExplainDiff} {
+	for input, want := range map[string]string{"study": ExplainDiff, "diagram": VisualizeDiff, "anatomy": VisualizeDiff, "quiz": SocraticTutor, "security-check": SecurityAudit, "state-check": AuditStateMachines, "Study guide": ExplainDiff} {
 		if entry := ResolveSkill(input); entry == nil || entry.ID != want {
 			t.Errorf("ResolveSkill(%q) = %+v", input, entry)
 		}
@@ -322,7 +322,7 @@ func TestBriefs(t *testing.T) {
 	if got := FormatBriefCommand(CheckBriefID, target, BriefCommandOptions{Include: []string{AuditStateMachines}, RepoArg: "/my repo"}); got != "diffstudy -C '/my repo' brief check --commit abc1234 --include state-check" {
 		t.Errorf("FormatBriefCommand(include) = %q", got)
 	}
-	if got := FormatBriefCommand(Anatomy, git.DiffTarget{Kind: git.TargetLocal}, BriefCommandOptions{Focus: "the cache", Theme: "dark"}); got != "diffstudy brief diagram --theme dark --focus 'the cache'" {
+	if got := FormatBriefCommand(VisualizeDiff, git.DiffTarget{Kind: git.TargetLocal}, BriefCommandOptions{Focus: "the cache", Theme: "dark"}); got != "diffstudy brief diagram --theme dark --focus 'the cache'" {
 		t.Errorf("FormatBriefCommand(diagram) = %q", got)
 	}
 }

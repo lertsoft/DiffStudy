@@ -37,7 +37,7 @@ import {
     LLMClient,
     createExplainPrompt,
     createQuestionPrompt,
-    type AnatomyTheme,
+    type DiagramTheme,
     type ChatMessage,
     type ExplainDiffFormat,
 } from '../llm';
@@ -207,7 +207,7 @@ function resolveFormat(value: unknown): ExplainDiffFormat | undefined {
     return value === 'html' || value === 'markdown' || value === 'notion' ? value : undefined;
 }
 
-function resolveTheme(value: unknown): AnatomyTheme | undefined {
+function resolveTheme(value: unknown): DiagramTheme | undefined {
     return value === 'light' || value === 'dark' ? value : undefined;
 }
 
@@ -364,7 +364,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
     const deliverSkillRun = (
         entry: SkillEntry,
         result: SkillRunResult,
-        context: ResolvedTarget & { scope: string; focus?: string; theme?: AnatomyTheme; config: Config },
+        context: ResolvedTarget & { scope: string; focus?: string; theme?: DiagramTheme; config: Config },
     ): SkillDelivery => {
         if (result.html) {
             const key = [entry.id, result.diffHash, result.format, context.theme ?? '', context.focus ?? '', context.repo].join('|');
@@ -861,7 +861,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
             const entry = requireSkillArg(args.skill);
             const resolved = await resolveTargetFor(args, scope, false);
             const focus = str(args.focus);
-            const theme = entry.id === 'anatomy' ? resolveTheme(args.theme) ?? 'light' : undefined;
+            const theme = entry.id === 'visualize-diff' ? resolveTheme(args.theme) ?? 'light' : undefined;
             const format: ExplainDiffFormat = entry.output === 'html' ? resolveFormat(args.format) ?? 'html' : 'markdown';
             const { config, llm } = await requireModel(briefFallback({
                 skill: entry.name,
@@ -982,7 +982,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                 const isTutor = entry.id === 'socratic-tutor';
                 const result = await runSkillOnDiffs(llm, entry.id, diffs, {
                     format: entry.output === 'html' ? 'html' : 'markdown',
-                    theme: entry.id === 'anatomy' ? 'light' : undefined,
+                    theme: entry.id === 'visualize-diff' ? 'light' : undefined,
                     scope: label,
                     cache,
                     ...(isTutor ? { history, message: question } : { focus: question }),
@@ -1142,7 +1142,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                 arguments: [
                     ...promptTargetArguments(true),
                     { name: 'focus', description: 'A question or area to focus on', required: false },
-                    ...(entry.id === 'anatomy' ? [{ name: 'theme', description: 'light or dark', required: false }] : []),
+                    ...(entry.id === 'visualize-diff' ? [{ name: 'theme', description: 'light or dark', required: false }] : []),
                 ],
             })),
             {

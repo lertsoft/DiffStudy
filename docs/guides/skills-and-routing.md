@@ -9,7 +9,7 @@ People see the **Label** and type the **Command** (identical in the CLI and `/sl
 | Label | CLI & `/slash` | Machine id | Library kind | Goal |
 | --- | --- | --- | --- | --- |
 | Study guide | `study` | `explain-diff` | `study-guide` | Understand |
-| Visual diagram | `diagram` | `anatomy` | `diagram` | Understand |
+| Visual diagram | `diagram` | `visualize-diff` | `diagram` | Understand |
 | Quiz me | `quiz` | `socratic-tutor` | none (chat) | Understand |
 | Security check | `security-check` | `security-audit` | `security-check` | Check |
 | State & workflow check | `state-check` | `audit-state-machines` | `state-check` | Check |

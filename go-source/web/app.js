@@ -413,7 +413,7 @@ async function runHook(name) {
         understand: () => study.understand(),
         check: () => study.check(),
         study: () => study.runSkill('explain-diff'),
-        diagram: () => study.runSkill('anatomy'),
+        diagram: () => study.runSkill('visualize-diff'),
         quiz: () => study.runSkill('socratic-tutor'),
         summary: () => study.summary(),
         review: () => study.review(),

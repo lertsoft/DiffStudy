@@ -54,9 +54,9 @@ var routeRules = []routeRule{
 		rp(`\breview\s+(?:my|this|the)\s+(?:pr|pull\s+request|branch|changes?)\b`),
 		rp(`\bpre[-\s]?merge\b`),
 	}},
-	{target: Anatomy, patterns: []routePattern{
+	{target: VisualizeDiff, patterns: []routePattern{
 		rp(`\b(?:draw|illustrate|visuali[sz]e|sketch)\b`),
-		rp(`\b(?:isometric|anatomy)\b`),
+		rp(`\b(?:flow\s*chart|sequence\s+diagram)\b`),
 		rp(`\b(?:diagram|figure|picture)\s+(?:of|for|showing)\b`),
 		rp(`\b(?:show|give|make)\s+me\s+(?:a\s+)?(?:diagram|picture|visual)\b`),
 	}},
@@ -141,6 +141,6 @@ var AdvertisedRoutes = []struct{ Phrase, Target string }{
 	{"Can this race?", AuditStateMachines},
 	{"Quiz me", SocraticTutor},
 	{"Walk me through it", ExplainDiff},
-	{"Draw how this works", Anatomy},
+	{"Draw how this works", VisualizeDiff},
 	{"Is this branch safe to merge?", "check"},
 }

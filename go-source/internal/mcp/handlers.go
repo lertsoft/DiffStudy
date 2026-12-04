@@ -613,6 +613,9 @@ func plain(value any) any {
 
 func (h *Handlers) diffstudyStatus(a args, scope *errorScope, _ CallContext) (jsonx.Obj, error) {
 	cfg := h.opts.LoadConfig()
+	if cfg.Err != nil {
+		return nil, toolError(cfg.Err.Error(), "")
+	}
 	available := h.opts.IsLLMAvailable(cfg)
 	notice := h.opts.BuildNotice(cfg)
 
@@ -1214,7 +1217,7 @@ func (h *Handlers) runSkill(a args, scope *errorScope, _ CallContext) (jsonx.Obj
 	}
 	focus := str(a["focus"])
 	theme := ""
-	if entry.ID == skills.Anatomy {
+	if entry.ID == skills.VisualizeDiff {
 		if theme = resolveTheme(a["theme"]); theme == "" {
 			theme = "light"
 		}
@@ -1456,7 +1459,7 @@ func (h *Handlers) askAboutDiff(a args, scope *errorScope, c CallContext) (jsonx
 			format = "html"
 		}
 		theme := ""
-		if entry.ID == skills.Anatomy {
+		if entry.ID == skills.VisualizeDiff {
 			theme = "light"
 		}
 		options := skills.RunOptions{

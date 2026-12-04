@@ -50,7 +50,8 @@ describe('resolveSkill', () => {
         expect(resolveSkill('security-check')?.id).toBe('security-audit');
         expect(resolveSkill('/study')?.id).toBe('explain-diff');
         expect(resolveSkill('Quiz me')?.id).toBe('socratic-tutor');
-        expect(resolveSkill('diagram')?.id).toBe('anatomy');
+        expect(resolveSkill('diagram')?.id).toBe('visualize-diff');
+        expect(resolveSkill('anatomy')?.id).toBe('visualize-diff');
         expect(resolveSkill('nope')).toBeUndefined();
     });
 

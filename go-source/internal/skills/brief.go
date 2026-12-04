@@ -79,7 +79,7 @@ func resolveFormat(skillID, format string) string {
 			return "html"
 		}
 		return format
-	case Anatomy:
+	case VisualizeDiff:
 		if format == "markdown" {
 			return "markdown"
 		}
@@ -151,7 +151,7 @@ func projectTask(skillID, repoDir, focus, format, theme string) string {
 		output = "Break the project into concrete subskills and start with the first diagnostic question only."
 	case format == "html":
 		themed := ""
-		if skillID == Anatomy {
+		if skillID == VisualizeDiff {
 			if theme == "" {
 				theme = "light"
 			}
@@ -377,7 +377,7 @@ func BuildSkillBrief(o BriefOptions) (SkillBrief, error) {
 	skillID := entry.ID
 	format := resolveFormat(skillID, o.Format)
 	theme := ""
-	if skillID == Anatomy {
+	if skillID == VisualizeDiff {
 		theme = o.Theme
 		if theme == "" {
 			theme = "light"

@@ -11,7 +11,7 @@ import (
 type PromptOptions struct {
 	// Format is html, markdown or notion; each skill picks its default.
 	Format string
-	// Theme is light or dark (anatomy only).
+	// Theme is light or dark (Visual diagram only).
 	Theme string
 	Scope string
 	Focus string
@@ -98,8 +98,8 @@ func explainDiffPrompt(diffs []git.ParsedDiff, o PromptOptions) (*SkillPrompt, e
 	return &SkillPrompt{Skill: skill, SystemPrompt: system, UserPrompt: user, Format: format}, nil
 }
 
-func anatomyPrompt(diffs []git.ParsedDiff, o PromptOptions) (*SkillPrompt, error) {
-	skill, err := LoadSkill(Anatomy, o.SkillsDir)
+func visualizeDiffPrompt(diffs []git.ParsedDiff, o PromptOptions) (*SkillPrompt, error) {
+	skill, err := LoadSkill(VisualizeDiff, o.SkillsDir)
 	if err != nil {
 		return nil, err
 	}
@@ -111,30 +111,19 @@ func anatomyPrompt(diffs []git.ParsedDiff, o PromptOptions) (*SkillPrompt, error
 	if theme == "" {
 		theme = "light"
 	}
-	resources := nonEmptyLines(
-		q("- Skill root: ´"+skill.Dir+"´"),
-		cond(skill.KitDir != "", q("- Drawing kit (iso-kit.mjs, iso.css, lathe.mjs, tube.mjs, audit.mjs, gl.mjs): ´"+skill.KitDir+"´")),
-		cond(len(skill.References) > 0, q("- References ("+strings.Join(skill.References, ", ")+"): ´"+skill.Dir+"/references´")),
-		cond(skill.ScriptsDir != "", q("- Verification & print scripts (capture.mjs, drive.mjs, lines.mjs, print.mjs): ´"+skill.ScriptsDir+"´")),
-		cond(skill.ExamplesDir != "", q("- Reference examples: ´"+skill.ExamplesDir+"´")),
-	)
-	system := persona(o) + `You are executing the DiffStudy skill "` + skill.Name + "\". Follow its craft rules, physical-object metaphor, and workflow faithfully.\n\nBundled Anatomy toolkit paths (available on disk for agentic CLI / MCP workflows):\n" + resources + "\n\n---\n" + skill.Body + "\n---"
+	system := persona(o) + `You are executing the DiffStudy skill "` + skill.Name + "\". Follow its instructions faithfully.\n\n---\n" + skill.Body + "\n---"
 
 	var delivery string
 	if format == "markdown" {
-		delivery = "Provide the Figure sizing, core physical-object metaphor (one sentence: what moves and what that motion means), structured parts list (base, structure, mechanism, indicators), key model equations/values drawn from the diff, and a concise embedded isometric SVG preview."
+		delivery = q("Deliver clean Markdown: the one-sentence before → after summary, the change map, the primary view as a Mermaid diagram labeled with real file and symbol names, 2–4 scenarios as numbered steps citing ´path:line´, and What to watch.")
 	} else {
-		kit := skill.KitDir
-		if kit == "" {
-			kit = skill.Dir
-		}
-		delivery = q("Output a complete, self-contained HTML document starting with ´<!DOCTYPE html>´ and ending with ´</html>´ containing an interactive isometric SVG figure in the **" + theme + "** theme (framed card with title, hint, live readout driven by a real model of the diff's mechanism, four-tone shaded solid parts in painter's order, and smooth pointer/keyboard interaction). If you are running as an agent with filesystem access, you may also build using the bundled kit at ´" + kit + "´.")
+		delivery = q("Output a complete, self-contained HTML document starting with ´<!DOCTYPE html>´ and ending with ´</html>´, in the **" + theme + "** theme: the change map, one interactive diagram of the main behavior change (real file and symbol names on every node, added / changed / removed marked, a Before / After toggle, a detail panel citing ´path:line´), a step-through player for 2–4 scenarios with toy values, and What to watch.")
 		if o.Audience != "agent" {
-			delivery += " Return only the complete HTML document."
+			delivery += " Return only the HTML document."
 		}
 	}
-	user := q("Use the ´anatomy´ skill to explain the core technical mechanism in these code changes as a physical machine or instrument.\n\n") +
-		line("Scope being analyzed: ", o.Scope) + line("Specific mechanism or focus: ", o.Focus) +
+	user := q("Use the ´visualize-diff´ skill to diagram what these code changes do and how they play out when the code runs.\n\n") +
+		line("Scope being compared: ", o.Scope) + line("Specific focus / question: ", o.Focus) +
 		"Theme: " + theme + "\nRequested format: " + format + "\n" + delivery + "\n\n" + diffSection(diffs, o)
 	return &SkillPrompt{Skill: skill, SystemPrompt: system, UserPrompt: user, Format: format}, nil
 }
@@ -208,8 +197,8 @@ func CreateSkillPrompt(skillID string, diffs []git.ParsedDiff, o PromptOptions) 
 	switch normalized {
 	case ExplainDiff:
 		return explainDiffPrompt(diffs, o)
-	case Anatomy:
-		return anatomyPrompt(diffs, o)
+	case VisualizeDiff:
+		return visualizeDiffPrompt(diffs, o)
 	case SocraticTutor:
 		return socraticTutorPrompt(diffs, o)
 	case SecurityAudit:

@@ -28,14 +28,28 @@ func kind(value string) *string { return &value }
 // SkillRegistry mirrors src/skills/registry.ts.
 var SkillRegistry = []SkillEntry{
 	{ID: ExplainDiff, Label: "Study guide", Icon: "📖", Summary: "Guided walkthrough with examples, diagrams, and a short quiz", Name: "study", Command: "/study", ArtifactKind: kind("study-guide"), Goal: "understand", Output: "html", Cost: "high", Background: "suggest"},
-	{ID: Anatomy, Label: "Visual diagram", Icon: "⚙️", Summary: "Interactive diagram of the mechanism as a physical machine", Name: "diagram", Command: "/diagram", ArtifactKind: kind("diagram"), Goal: "understand", Output: "html", Cost: "high", Background: "on-request"},
+	{ID: VisualizeDiff, Label: "Visual diagram", Icon: "⚙️", Summary: "Interactive diagram of what changed and how it plays out, scenario by scenario", Name: "diagram", Command: "/diagram", ArtifactKind: kind("diagram"), Goal: "understand", Output: "html", Cost: "high", Background: "on-request"},
 	{ID: SocraticTutor, Label: "Quiz me", Icon: "🎓", Summary: "Tutoring session that asks one question at a time until you master the change", Name: "quiz", Command: "/quiz", ArtifactKind: nil, Goal: "understand", Output: "markdown", Cost: "medium", Background: "explicit"},
 	{ID: SecurityAudit, Label: "Security check", Icon: "🛡️", Summary: "Read-only security review with evidence, fixes, and regression tests", Name: "security-check", Command: "/security-check", ArtifactKind: kind("security-check"), Goal: "check", Output: "markdown", Cost: "medium", Background: "auto"},
 	{ID: AuditStateMachines, Label: "State & workflow check", Icon: "🔄", Summary: "Finds invalid states, missing transitions, and race conditions", Name: "state-check", Command: "/state-check", ArtifactKind: kind("state-check"), Goal: "check", Output: "markdown", Cost: "medium", Background: "auto"},
 }
 
+// legacySkillIDs are ids from older releases, still accepted from saved
+// results, scripts and agents.
+var legacySkillIDs = map[string]string{
+	"anatomy": VisualizeDiff,
+}
+
+func currentSkillID(id string) string {
+	if current, ok := legacySkillIDs[id]; ok {
+		return current
+	}
+	return id
+}
+
 // GetSkillEntry finds a skill by id.
 func GetSkillEntry(id string) *SkillEntry {
+	id = currentSkillID(id)
 	for i := range SkillRegistry {
 		if SkillRegistry[i].ID == id {
 			return &SkillRegistry[i]
@@ -44,9 +58,10 @@ func GetSkillEntry(id string) *SkillEntry {
 	return nil
 }
 
-// ResolveSkill accepts an id, a command with or without `/`, or a label.
+// ResolveSkill accepts an id, a command with or without `/`, a label, or an
+// id from an older release (`anatomy`).
 func ResolveSkill(input string) *SkillEntry {
-	normalized := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(input)), "/")
+	normalized := currentSkillID(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(input)), "/"))
 	if normalized == "" {
 		return nil
 	}

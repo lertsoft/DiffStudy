@@ -5,13 +5,13 @@ import { loadSkill, resolveSkill, type SkillDefinition } from '../skills';
 const formatter = new DiffFormatter();
 
 export type ExplainDiffFormat = 'html' | 'markdown' | 'notion';
-export type AnatomyTheme = 'light' | 'dark';
+export type DiagramTheme = 'light' | 'dark';
 
 export interface SkillPromptOptions {
     /** Delivery format (`html` default for standalone artifacts, `markdown` for inline terminal/chat, `notion` for Notion pages). */
     format?: ExplainDiffFormat;
-    /** Visual theme for `anatomy` figures (`light` or `dark`). */
-    theme?: AnatomyTheme;
+    /** Visual theme for Visual diagram pages (`light` or `dark`). */
+    theme?: DiagramTheme;
     /** Human-readable description of what is being compared (e.g. "Local Changes", "Commit abc1234", "main...feature"). */
     scope?: string;
     /** Optional user focus area or specific question to center the skill output around. */
@@ -212,43 +212,33 @@ ${diffMarkdown}`;
 }
 
 /**
- * Create a system + user prompt pair backed by the bundled `anatomy` skill.
- * Translates the diff's core technical mechanism into a crafted, interactive isometric SVG figure.
+ * Create a system + user prompt pair backed by the bundled `visualize-diff` skill.
+ * Draws the change as a labeled, interactive diagram of the real files and symbols,
+ * with a Before / After toggle and step-through scenarios.
  */
-export function createAnatomySkillPrompt(
+export function createVisualizeDiffSkillPrompt(
     diffs: ParsedDiff[],
     options: SkillPromptOptions = {},
 ): SkillPromptResult {
-    const skill = loadSkill('anatomy', options.skillsDir);
+    const skill = loadSkill('visualize-diff', options.skillsDir);
     const format: ExplainDiffFormat = options.format === 'markdown' ? 'markdown' : 'html';
-    const theme: AnatomyTheme = options.theme || 'light';
+    const theme: DiagramTheme = options.theme || 'light';
     const diffMarkdown = diffSection(diffs, options);
 
-    const resourceLines = [
-        `- Skill root: \`${skill.dir}\``,
-        skill.kitDir ? `- Drawing kit (iso-kit.mjs, iso.css, lathe.mjs, tube.mjs, audit.mjs, gl.mjs): \`${skill.kitDir}\`` : null,
-        skill.references.length > 0 ? `- References (${skill.references.join(', ')}): \`${skill.dir}/references\`` : null,
-        skill.scriptsDir ? `- Verification & print scripts (capture.mjs, drive.mjs, lines.mjs, print.mjs): \`${skill.scriptsDir}\`` : null,
-        skill.examplesDir ? `- Reference examples: \`${skill.examplesDir}\`` : null,
-    ].filter((line): line is string => Boolean(line)).join('\n');
-
-    const systemPrompt = `${persona(options)}You are executing the DiffStudy skill "${skill.name}". Follow its craft rules, physical-object metaphor, and workflow faithfully.
-
-Bundled Anatomy toolkit paths (available on disk for agentic CLI / MCP workflows):
-${resourceLines}
+    const systemPrompt = `${persona(options)}You are executing the DiffStudy skill "${skill.name}". Follow its instructions faithfully.
 
 ---
 ${skill.body}
 ---`;
 
     const deliveryNote = format === 'markdown'
-        ? 'Provide the Figure sizing, core physical-object metaphor (one sentence: what moves and what that motion means), structured parts list (base, structure, mechanism, indicators), key model equations/values drawn from the diff, and a concise embedded isometric SVG preview.'
-        : `Output a complete, self-contained HTML document starting with \`<!DOCTYPE html>\` and ending with \`</html>\` containing an interactive isometric SVG figure in the **${theme}** theme (framed card with title, hint, live readout driven by a real model of the diff's mechanism, four-tone shaded solid parts in painter's order, and smooth pointer/keyboard interaction). If you are running as an agent with filesystem access, you may also build using the bundled kit at \`${skill.kitDir || skill.dir}\`.${options.audience === 'agent' ? '' : ' Return only the complete HTML document.'}`;
+        ? 'Deliver clean Markdown: the one-sentence before → after summary, the change map, the primary view as a Mermaid diagram labeled with real file and symbol names, 2–4 scenarios as numbered steps citing `path:line`, and What to watch.'
+        : `Output a complete, self-contained HTML document starting with \`<!DOCTYPE html>\` and ending with \`</html>\`, in the **${theme}** theme: the change map, one interactive diagram of the main behavior change (real file and symbol names on every node, added / changed / removed marked, a Before / After toggle, a detail panel citing \`path:line\`), a step-through player for 2–4 scenarios with toy values, and What to watch.${options.audience === 'agent' ? '' : ' Return only the HTML document.'}`;
 
-    const scopeLine = options.scope ? `Scope being analyzed: ${options.scope}\n` : '';
-    const focusLine = options.focus ? `Specific mechanism or focus: ${options.focus}\n` : '';
+    const scopeLine = options.scope ? `Scope being compared: ${options.scope}\n` : '';
+    const focusLine = options.focus ? `Specific focus / question: ${options.focus}\n` : '';
 
-    const userPrompt = `Use the \`anatomy\` skill to explain the core technical mechanism in these code changes as a physical machine or instrument.
+    const userPrompt = `Use the \`visualize-diff\` skill to diagram what these code changes do and how they play out when the code runs.
 
 ${scopeLine}${focusLine}Theme: ${theme}
 Requested format: ${format}
@@ -374,7 +364,7 @@ ${diffMarkdown}`;
 }
 
 /**
- * Build a prompt for any bundled skill by id (`explain-diff`, `anatomy`, `socratic-tutor`,
+ * Build a prompt for any bundled skill by id (`explain-diff`, `visualize-diff`, `socratic-tutor`,
  * `security-audit`, `audit-state-machines`, or custom skills).
  */
 export function createSkillPrompt(
@@ -386,8 +376,8 @@ export function createSkillPrompt(
     if (normalized === 'explain-diff') {
         return createExplainDiffSkillPrompt(diffs, options);
     }
-    if (normalized === 'anatomy') {
-        return createAnatomySkillPrompt(diffs, options);
+    if (normalized === 'visualize-diff') {
+        return createVisualizeDiffSkillPrompt(diffs, options);
     }
     if (normalized === 'socratic-tutor') {
         return createSocraticTutorSkillPrompt(diffs, options);

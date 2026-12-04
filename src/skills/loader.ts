@@ -10,14 +10,14 @@ const EMBEDDED_SKILLS: EmbeddedSkills = readBundledSkills();
 
 export type BuiltinSkillId =
     | 'explain-diff'
-    | 'anatomy'
+    | 'visualize-diff'
     | 'socratic-tutor'
     | 'security-audit'
     | 'audit-state-machines';
 
 export const BUILTIN_SKILL_IDS: readonly BuiltinSkillId[] = [
     'explain-diff',
-    'anatomy',
+    'visualize-diff',
     'socratic-tutor',
     'security-audit',
     'audit-state-machines',
@@ -229,7 +229,7 @@ export function listSkills(skillsDir?: string): SkillMetadata[] {
 }
 
 /**
- * Load a single skill definition by id (e.g. `explain-diff` or `anatomy`).
+ * Load a single skill definition by id (e.g. `explain-diff` or `visualize-diff`).
  */
 export function loadSkill(id: string, skillsDir?: string): SkillDefinition {
     const normalizedId = id.trim();

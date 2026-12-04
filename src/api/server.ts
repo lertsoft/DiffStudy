@@ -50,7 +50,7 @@ import {
     createReviewPrompt,
     createQuestionPrompt,
     createSummaryPrompt,
-    type AnatomyTheme,
+    type DiagramTheme,
 } from '../llm';
 import { noticeFromSnapshots, serializeNotice } from '../llm/unavailable';
 import { formatProvenance, provenanceFrom } from '../llm/provenance';
@@ -238,7 +238,7 @@ function parseInclude(value: unknown): string[] {
         : [];
 }
 
-function parseTheme(value: unknown): AnatomyTheme | undefined {
+function parseTheme(value: unknown): DiagramTheme | undefined {
     return value === 'light' || value === 'dark' ? value : undefined;
 }
 
@@ -324,7 +324,7 @@ interface BriefRequest {
     skill: string;
     focus?: string;
     format?: 'html' | 'markdown';
-    theme?: AnatomyTheme;
+    theme?: DiagramTheme;
     /** Check only: audits the caller forced. */
     include?: string[];
 }

@@ -52,10 +52,10 @@ export const SKILL_REGISTRY: readonly SkillEntry[] = [
         background: 'suggest',
     },
     {
-        id: 'anatomy',
+        id: 'visualize-diff',
         label: 'Visual diagram',
         icon: '⚙️',
-        summary: 'Interactive diagram of the mechanism as a physical machine',
+        summary: 'Interactive diagram of what changed and how it plays out, scenario by scenario',
         name: 'diagram',
         command: '/diagram',
         artifactKind: 'diagram',
@@ -105,23 +105,31 @@ export const SKILL_REGISTRY: readonly SkillEntry[] = [
     },
 ] as const;
 
+/** Ids from older releases, still accepted from saved results, scripts and agents. */
+const LEGACY_SKILL_IDS: Record<string, BuiltinSkillId> = {
+    anatomy: 'visualize-diff',
+};
+
 export function getSkillEntry(id: string): SkillEntry | undefined {
-    return SKILL_REGISTRY.find((entry) => entry.id === id);
+    const current = LEGACY_SKILL_IDS[id] ?? id;
+    return SKILL_REGISTRY.find((entry) => entry.id === current);
 }
 
 /**
  * Resolve anything a person or agent might call a skill: its id
  * (`security-audit`), its command with or without `/` (`security-check`,
- * `/study`), or its label (`Quiz me`). Case-insensitive.
+ * `/study`), its label (`Quiz me`), or an id from an older release
+ * (`anatomy`). Case-insensitive.
  */
 export function resolveSkill(input: string | undefined | null): SkillEntry | undefined {
     if (!input) return undefined;
     const normalized = input.trim().toLowerCase().replace(/^\//, '');
     if (!normalized) return undefined;
+    const current = LEGACY_SKILL_IDS[normalized] ?? normalized;
     return SKILL_REGISTRY.find((entry) =>
-        entry.id === normalized
-        || entry.name === normalized
-        || entry.label.toLowerCase() === normalized);
+        entry.id === current
+        || entry.name === current
+        || entry.label.toLowerCase() === current);
 }
 
 /** Resolve a slash command (e.g. `/study`, `/quiz`) to its skill. */

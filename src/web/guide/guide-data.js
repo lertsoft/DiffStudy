@@ -501,7 +501,7 @@ window.DIFFSTUDY_GUIDE_DATA = {
       id: 'study-visuals',
       title: 'Study guide and Visual diagram',
       summary: 'Two HTML results you open in DiffStudy\u2019s viewer: a Study guide walks through the change with diagrams and a short quiz, and a Visual diagram draws the mechanism as an interactive isometric figure.',
-      keywords: ['study', 'study guide', 'explain-diff', 'diagram', 'visual', 'anatomy', 'isometric', 'html', 'viewer', 'library'],
+      keywords: ['study', 'study guide', 'explain-diff', 'diagram', 'visual', 'visualize-diff', 'flow', 'scenario', 'html', 'viewer', 'library'],
       video: {
         src: '/guide/demos/demo-skills-artifacts.webm',
         poster: '/guide/screenshots/06-study-guide-viewer.png',
@@ -525,14 +525,14 @@ window.DIFFSTUDY_GUIDE_DATA = {
       ],
       highlights: [
         { title: 'Study guide', body: 'Machine id `explain-diff`, command `study`. Background, a before-and-after example, a walkthrough of the code, and questions with feedback.' },
-        { title: 'Visual diagram', body: 'Machine id `anatomy`, command `diagram`. One mechanism from the change drawn as a physical object you can interact with, in light or dark.' },
+        { title: 'Visual diagram', body: 'Machine id `visualize-diff`, command `diagram`. The main behavior change drawn with the real files and symbols: added and changed parts marked, a Before / After toggle, and scenarios you step through, in light or dark.' },
         { title: 'Where they go', body: 'Both are saved to the Library automatically and open in a sandboxed viewer with **Open in tab** and **Download**.' },
       ],
       triggers: [
         { surface: 'Web UI', how: 'After **Understand**, pick **Study guide** or **Visual diagram** under Go deeper, or type `/study` or `/diagram`.' },
         { surface: 'Plain English', how: '"walk me through this" builds a Study guide · "draw how this works" builds a Visual diagram' },
         { surface: 'CLI', how: '`diffstudy study --open` · `diffstudy diagram --theme dark --open`' },
-        { surface: 'MCP', how: '`run_skill` with `skill: "explain-diff"` or `skill: "anatomy"` · `get_skill_brief` to build it with your own model' },
+        { surface: 'MCP', how: '`run_skill` with `skill: "explain-diff"` or `skill: "visualize-diff"` · `get_skill_brief` to build it with your own model' },
       ],
       commands: [
         { label: 'Build and open a Study guide', code: 'diffstudy study --open' },

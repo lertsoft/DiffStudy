@@ -492,7 +492,7 @@ func TestNoProviderReturnsNoticeAndBrief(t *testing.T) {
 			t.Errorf("POST %s: %s", endpoint, got.Body)
 		}
 	}
-	if got := call(t, handler, "POST", "/run", map[string]any{"skill": "diagram"}); !strings.Contains(string(got.Data), `"skillId":"anatomy"`) {
+	if got := call(t, handler, "POST", "/run", map[string]any{"skill": "diagram"}); !strings.Contains(string(got.Data), `"skillId":"visualize-diff"`) {
 		t.Errorf("POST /run without a provider: %s", got.Body)
 	}
 }

@@ -48,7 +48,7 @@ Check fans out to **Code review** plus whichever of **Security check** and **Sta
 ![Check flow diagram](src/web/guide/visuals/05-premerge-check.svg)
 
 ### 4. Understand, Ask routing, Study guide &amp; Visual diagram
-Start with **Understand** or ask in plain English (`"Is this safe?"`, `"Can this race?"`, `"Draw how this works"`), then open standalone HTML Study guides and interactive isometric Visual diagrams in the sandboxed viewer.
+Start with **Understand** or ask in plain English (`"Is this safe?"`, `"Can this race?"`, `"Draw how this works"`), then open standalone HTML Study guides and interactive Visual diagrams (the real files and symbols, Before / After, and scenarios you step through) in the sandboxed viewer.
 
 ![Understand and routed Ask](src/web/guide/screenshots/03-understand-and-ask.png)
 ![Study guide viewer](src/web/guide/screenshots/06-study-guide-viewer.png)
@@ -202,7 +202,7 @@ see the label; `--skill`, JSON and MCP arguments also accept the id. The full co
 | Label | CLI command and `/slash` | Id | Goal |
 | --- | --- | --- | --- |
 | Study guide | `study` | `explain-diff` | Understand |
-| Visual diagram | `diagram` | `anatomy` | Understand |
+| Visual diagram | `diagram` | `visualize-diff` | Understand |
 | Quiz me | `quiz` | `socratic-tutor` | Understand |
 | Security check | `security-check` | `security-audit` | Check |
 | State & workflow check | `state-check` | `audit-state-machines` | Check |

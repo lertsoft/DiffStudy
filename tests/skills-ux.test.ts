@@ -90,8 +90,8 @@ describe('Skill registry', () => {
     });
 
     test('follow-ups are the "understand" skills', () => {
-        expect(getFollowUpSkills().map((e) => e.id)).toEqual(['explain-diff', 'anatomy', 'socratic-tutor']);
-        expect(getFollowUpSkills('anatomy').map((e) => e.id)).not.toContain('anatomy');
+        expect(getFollowUpSkills().map((e) => e.id)).toEqual(['explain-diff', 'visualize-diff', 'socratic-tutor']);
+        expect(getFollowUpSkills('visualize-diff').map((e) => e.id)).not.toContain('visualize-diff');
     });
 });
 
@@ -105,7 +105,8 @@ describe('routeQuestion', () => {
         ['Quiz me on this change', 'socratic-tutor'],
         ['Teach me how the cache works', 'socratic-tutor'],
         ['Quiz me on the security fix', 'socratic-tutor'],
-        ['Draw how the request flows', 'anatomy'],
+        ['Draw how the request flows', 'visualize-diff'],
+        ['Make a flowchart of the retry path', 'visualize-diff'],
         ['Walk me through this diff', 'explain-diff'],
         ['What does this change do?', null],
         ['Why was the auth header renamed?', null],

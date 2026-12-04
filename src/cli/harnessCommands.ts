@@ -17,7 +17,7 @@ import {
     type DiffTarget,
     type ParsedDiff,
 } from '../git';
-import type { AnatomyTheme, ExplainDiffFormat } from '../llm';
+import type { DiagramTheme, ExplainDiffFormat } from '../llm';
 import {
     SKILL_REGISTRY,
     buildArtifactLabel,
@@ -366,7 +366,7 @@ function registerAgentCommands(program: Command): void {
         ].join('\n'))
         .action(action(async (skill: string, options: TargetFlags & {
             format?: ExplainDiffFormat;
-            theme?: AnatomyTheme;
+            theme?: DiagramTheme;
             focus?: string;
             maxDiffLines: number;
             stdout?: boolean;

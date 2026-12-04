@@ -394,7 +394,7 @@ describe('local tools', () => {
         expectConforms('get_skill', skill);
         expect(text(skill)).toContain('Skill map');
 
-        const reference = await handlers.callTool('get_skill', { skill: 'diagram', reference: 'craft.md' });
+        const reference = await handlers.callTool('get_skill', { skill: 'state-check', reference: 'tla-and-state-machine-patterns.md' });
         expectConforms('get_skill', reference);
         expect(text(reference).length).toBeGreaterThan(100);
 
@@ -412,7 +412,7 @@ describe('get_skill_brief', () => {
         expect(text(result)).toContain('Commit message: Fix the job runner');
         expect(text(result)).toContain('save_artifact');
         expect(result.structuredContent).toMatchObject({ skill: 'diagram', title: 'Visual diagram', label: 'demo-abc1234', format: 'html', repo: REPO });
-        expect((result.structuredContent as any).saveArgs).toMatchObject({ skill: 'anatomy', label: 'demo-abc1234' });
+        expect((result.structuredContent as any).saveArgs).toMatchObject({ skill: 'visualize-diff', label: 'demo-abc1234' });
         expect(JSON.stringify(result.structuredContent)).not.toContain('# DiffStudy brief');
     });
 
@@ -465,7 +465,7 @@ describe('library tools', () => {
         expect(fs.readdirSync(artifactsDir).filter((f) => f.endsWith('.html'))).toHaveLength(2);
 
         const sidecar = JSON.parse(fs.readFileSync(`${firstPath}.json`, 'utf-8'));
-        expect(sidecar).toMatchObject({ skill: 'anatomy', source: 'agent', repo: REPO, project: 'demo', scope: 'Local changes' });
+        expect(sidecar).toMatchObject({ skill: 'visualize-diff', source: 'agent', repo: REPO, project: 'demo', scope: 'Local changes' });
 
         const link = first.content.find((c: any) => c.type === 'resource_link') as any;
         expect(link.uri).toBe(`artifact://${path.basename(firstPath)}`);
@@ -727,15 +727,17 @@ describe('resources and prompts', () => {
         const handlers = handlersWith();
         const local = await handlers.readResource('diff://local');
         expect(local.contents[0].text).toContain('# Local changes');
-        const skill = await handlers.readResource('skill://anatomy');
-        expect(skill.contents[0].text).toContain('The object is the explanation');
+        const skill = await handlers.readResource('skill://visualize-diff');
+        expect(skill.contents[0].text).toContain('Play out scenarios');
+        const legacy = await handlers.readResource('skill://anatomy');
+        expect(legacy.contents[0].text).toContain('Play out scenarios');
         const reference = await handlers.readResource('skill://audit-state-machines/references/tla-and-state-machine-patterns.md');
         expect(reference.contents[0].text.length).toBeGreaterThan(100);
     });
 
     test('unknown resources are -32002', async () => {
         const handlers = handlersWith();
-        for (const uri of ['diff://unknown', 'skill://nope', 'skill://anatomy/references/nope.md', 'artifact://missing.html']) {
+        for (const uri of ['diff://unknown', 'skill://nope', 'skill://visualize-diff/references/nope.md', 'artifact://missing.html']) {
             const error = await handlers.readResource(uri).catch((e) => e);
             expect(error).toBeInstanceOf(ProtocolError);
             expect(error.code).toBe(-32002);

@@ -12,21 +12,21 @@ import { stationLabel } from './rail.js';
 const CHECK_SKILLS = new Set(['security-audit', 'audit-state-machines']);
 const SKILL_GOAL = {
     'explain-diff': 'u',
-    anatomy: 'u',
+    'visualize-diff': 'u',
     'socratic-tutor': 'u',
     'security-audit': 'c',
     'audit-state-machines': 'c',
 };
 const SKILL_LABEL = {
     'explain-diff': 'Study guide',
-    anatomy: 'Visual diagram',
+    'visualize-diff': 'Visual diagram',
     'socratic-tutor': 'Quiz me',
     'security-audit': 'Security check',
     'audit-state-machines': 'State & workflow check',
 };
 const PROJECT_BRIEFS = [
     ['explain-diff', 'Study guide', 'A guided walkthrough of the codebase'],
-    ['anatomy', 'Visual diagram', 'How the main mechanism works, drawn'],
+    ['visualize-diff', 'Visual diagram', 'The main flow, drawn with real files and scenarios'],
     ['socratic-tutor', 'Quiz me', 'Questions until you know the project'],
     ['security-audit', 'Security check', 'Trust boundaries and risky code'],
     ['audit-state-machines', 'State & workflow check', 'States, transitions and races'],
@@ -718,7 +718,7 @@ const SLASH = {
     '/explain': () => understand(),
     '/check': () => check(),
     '/study': () => runSkill('explain-diff'),
-    '/diagram': () => runSkill('anatomy'),
+    '/diagram': () => runSkill('visualize-diff'),
     '/quiz': () => runSkill('socratic-tutor'),
     '/security-check': () => runSkill('security-audit'),
     '/state-check': () => runSkill('audit-state-machines'),
@@ -1013,7 +1013,7 @@ export function updateGoals() {
     u.querySelector('small').textContent = project ? 'Brief for your AI app' : 'Explain, then go deeper';
     c.querySelector('small').textContent = project ? 'Needs a diff' : 'Review + audits, verdict';
     for (const item of $$('#moreMenu [data-action]')) {
-        item.disabled = item.dataset.action === 'brief-study' ? !enabled : !hasDiff();
+        item.disabled = item.dataset.action === 'brief-study' || item.dataset.action === 'visualize' ? !enabled : !hasDiff();
     }
 }
 
@@ -1064,7 +1064,8 @@ export function initStudy() {
         if (!item || item.disabled) return;
         menu.hidePopover();
         const action = item.dataset.action;
-        if (action === 'summary') void summary();
+        if (action === 'visualize') void runSkill('visualize-diff');
+        else if (action === 'summary') void summary();
         else if (action === 'review') void review();
         else if (action === 'export') void exportMarkdown();
         else if (action === 'brief-study') void copyBrief('explain-diff', 'Study guide');

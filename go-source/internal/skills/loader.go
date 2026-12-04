@@ -12,14 +12,14 @@ import (
 // Built-in skill ids.
 const (
 	ExplainDiff        = "explain-diff"
-	Anatomy            = "anatomy"
+	VisualizeDiff      = "visualize-diff"
 	SocraticTutor      = "socratic-tutor"
 	SecurityAudit      = "security-audit"
 	AuditStateMachines = "audit-state-machines"
 )
 
 // BuiltinSkillIDs lists the skills every surface offers, in menu order.
-var BuiltinSkillIDs = []string{ExplainDiff, Anatomy, SocraticTutor, SecurityAudit, AuditStateMachines}
+var BuiltinSkillIDs = []string{ExplainDiff, VisualizeDiff, SocraticTutor, SecurityAudit, AuditStateMachines}
 
 // SkillMetadata describes one skill directory.
 type SkillMetadata struct {

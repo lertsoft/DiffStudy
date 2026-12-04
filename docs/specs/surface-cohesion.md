@@ -18,7 +18,7 @@ which is the same word in the CLI and as a slash command.
 | id (machine value) | Label (user-facing) | Command (CLI and `/slash`) | Library file kind | Goal |
 |---|---|---|---|---|
 | `explain-diff` | Study guide | `study` | `study-guide` | Understand |
-| `anatomy` | Visual diagram | `diagram` | `diagram` | Understand |
+| `visualize-diff` | Visual diagram | `diagram` | `diagram` | Understand |
 | `socratic-tutor` | Quiz me | `quiz` | none (chat) | Understand |
 | `security-audit` | Security check | `security-check` | `security-check` | Check |
 | `audit-state-machines` | State & workflow check | `state-check` | `state-check` | Check |
@@ -26,8 +26,10 @@ which is the same word in the CLI and as a slash command.
 - `resolveSkill(input)` accepts an id, a command (with or without `/`), or a
   label, case-insensitively. Every surface resolves through it, so
   `diffstudy brief study`, `--skill security-audit` and `skill: "Quiz me"` all work.
-- There are no other aliases. Slash autocomplete lists commands only.
-- Prose never says "Socratic tutor", "anatomy", or "audit-state-machines" to a
+- The only other alias is `anatomy`, the Visual diagram's id before 2026-12,
+  so saved results and scripts from older releases still resolve. Slash
+  autocomplete lists commands only.
+- Prose never says "Socratic tutor", "visualize-diff", or "audit-state-machines" to a
   person. Ids appear only where a machine value is shown (`--skill`, JSON, MCP).
 
 ### Goals and actions

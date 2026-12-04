@@ -337,7 +337,7 @@ describe('model commands with a provider (fake OpenAI-compatible server)', () =>
     const html = '<!DOCTYPE html><html><body>guide</body></html>';
 
     function reply(prompt: string): string {
-        if (/skill "(explain-diff|anatomy)"/.test(prompt) && !prompt.includes('format: markdown')) return `Here it is:\n\`\`\`html\n${html}\n\`\`\``;
+        if (/skill "(explain-diff|visualize-diff)"/.test(prompt) && !prompt.includes('format: markdown')) return `Here it is:\n\`\`\`html\n${html}\n\`\`\``;
         if (prompt.includes('skill "socratic-tutor"')) return 'Question 1: what does cacheKey return now?';
         if (prompt.includes('Verdict: Ready to merge')) return 'The run endpoint executes user input.\n\nVerdict: Needs changes before merge, the run endpoint executes user input.';
         return 'It versions the cache keys.';
@@ -467,7 +467,7 @@ describe('brief', () => {
     test('writes the brief to a file by default and prints a short summary', async () => {
         const { stdout, exitCode } = await runCLI(['brief', 'diagram', '--commit', 'HEAD']);
         expect(exitCode).toBe(0);
-        expect(stdout).toContain('DiffStudy brief: Visual diagram (anatomy)');
+        expect(stdout).toContain('DiffStudy brief: Visual diagram (visualize-diff)');
         expect(stdout).toContain('diffstudy brief diagram --commit HEAD --stdout');
         expect(stdout).not.toContain('## Skill instructions');
 
@@ -518,7 +518,7 @@ describe('suggest and skills', () => {
     test('skills lists label, command, id and summary, and shows one by any name', async () => {
         const list = await runCLI(['skills']);
         expect(list.exitCode).toBe(0);
-        expect(list.stdout).toMatch(/Visual diagram\s+diffstudy diagram\s+anatomy\s+\S/);
+        expect(list.stdout).toMatch(/Visual diagram\s+diffstudy diagram\s+visualize-diff\s+\S/);
         expect(list.stdout).toMatch(/Quiz me\s+diffstudy quiz\s+socratic-tutor/);
 
         for (const name of ['quiz', '/quiz', 'socratic-tutor', 'Quiz me']) {

@@ -48,10 +48,10 @@ const ROUTE_RULES: RouteRule[] = [
         ],
     },
     {
-        target: 'anatomy',
+        target: 'visualize-diff',
         patterns: [
             /\b(?:draw|illustrate|visuali[sz]e|sketch)\b/i,
-            /\b(?:isometric|anatomy)\b/i,
+            /\b(?:flow\s*chart|sequence\s+diagram)\b/i,
             /\b(?:diagram|figure|picture)\s+(?:of|for|showing)\b/i,
             /\b(?:show|give|make)\s+me\s+(?:a\s+)?(?:diagram|picture|visual)\b/i,
         ],
@@ -145,6 +145,6 @@ export const ADVERTISED_ROUTES: ReadonlyArray<{ phrase: string; target: BuiltinS
     { phrase: 'Can this race?', target: 'audit-state-machines' },
     { phrase: 'Quiz me', target: 'socratic-tutor' },
     { phrase: 'Walk me through it', target: 'explain-diff' },
-    { phrase: 'Draw how this works', target: 'anatomy' },
+    { phrase: 'Draw how this works', target: 'visualize-diff' },
     { phrase: 'Is this branch safe to merge?', target: 'check' },
 ];

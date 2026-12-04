@@ -23,7 +23,7 @@ describe('Embedded skills', () => {
     test('include every bundled skill and its toolkit, without Python caches', () => {
         const paths = bundled.files.map((f) => f.path);
         for (const id of BUILTIN_SKILL_IDS) expect(paths).toContain(`${id}/SKILL.md`);
-        expect(paths).toContain('anatomy/kit/iso-kit.mjs');
+        expect(paths.some((p) => p.startsWith('anatomy/'))).toBe(false);
         expect(paths.some((p) => p.endsWith('.pyc') || p.includes('__pycache__'))).toBe(false);
         expect(bundled.files.find((f) => f.path === 'audit-state-machines/scripts/verify_state_model.py')?.executable).toBe(true);
         expect(bundled.hash).toMatch(/^[0-9a-f]{12}$/);
@@ -44,9 +44,9 @@ describe('Embedded skills', () => {
         expect(listSkills(dir).map((s) => s.id).sort()).toEqual([...BUILTIN_SKILL_IDS].sort());
         expect(fs.statSync(path.join(dir, 'audit-state-machines/scripts/verify_state_model.py')).mode & 0o111).not.toBe(0);
 
-        fs.writeFileSync(path.join(dir, 'anatomy', 'SKILL.md'), 'edited');
+        fs.writeFileSync(path.join(dir, 'visualize-diff', 'SKILL.md'), 'edited');
         unpackEmbeddedSkills(bundled, tmp);
-        expect(fs.readFileSync(path.join(dir, 'anatomy', 'SKILL.md'), 'utf-8')).toBe('edited');
+        expect(fs.readFileSync(path.join(dir, 'visualize-diff', 'SKILL.md'), 'utf-8')).toBe('edited');
         expect(fs.readdirSync(tmp)).toEqual([bundled.hash]);
     });
 

@@ -204,7 +204,7 @@
       "content": "### What this change does\n\nTwo parts of the service change.\n\n1. **Session lookup** (`src/auth/session.ts`)\n   - Reads the token from `Authorization: Bearer <token>` instead of the custom `x-session-token` header, with a `?token=` query fallback.\n   - Rejects revoked sessions, checks the stored secret, and checks `expiresAt` before returning the user.\n2. **Job retries** (`src/jobs/retryWorker.ts`)\n   - Only `pending` or `retrying` jobs start.\n   - Every transition (`running`, `completed`, `retrying`, `failed`) is saved with `db.save(job)`.\n   - A failed attempt retries after `1000 * job.retries` ms until `maxRetries`.\n\nThe new test file covers the happy path, one retry, the final failure, and a job that is already running. The README documents the new header.\n\n**Worth a closer look:** the query-string token at `src/auth/session.ts:17` and the gap between the status check and the save at `src/jobs/retryWorker.ts:25`.",
       "followUps": [
         { "id": "explain-diff", "label": "Study guide", "icon": "📖", "name": "explain-diff", "summary": "A guided walkthrough with diagrams and a short quiz" },
-        { "id": "anatomy", "label": "Visual diagram", "icon": "⚙️", "name": "anatomy", "summary": "The retry mechanism drawn as an interactive figure" },
+        { "id": "visualize-diff", "label": "Visual diagram", "icon": "⚙️", "name": "visualize-diff", "summary": "The job lifecycle before and after, with scenarios to step through" },
         { "id": "socratic-tutor", "label": "Quiz me", "icon": "🎓", "name": "socratic-tutor", "summary": "Questions until you know the change" }
       ]
     },
@@ -267,7 +267,7 @@
         { "pattern": "\\b(race|racy|deadlock|stuck|concurren|state machine)", "matched": "can this race", "kind": "skill", "skillId": "audit-state-machines", "label": "State & workflow check" },
         { "pattern": "\\b(merge|ship|ready)\\b", "matched": "can we merge", "kind": "check", "label": "Check" },
         { "pattern": "\\b(quiz|teach|drill) me\\b|\\bhelp me master\\b", "matched": "quiz me", "kind": "skill", "skillId": "socratic-tutor", "label": "Quiz me" },
-        { "pattern": "\\b(draw|diagram|visuali[sz]e)\\b", "matched": "draw", "kind": "skill", "skillId": "anatomy", "label": "Visual diagram" },
+        { "pattern": "\\b(draw|diagram|visuali[sz]e)\\b", "matched": "draw", "kind": "skill", "skillId": "visualize-diff", "label": "Visual diagram" },
         { "pattern": "\\b(walk me through|study guide|step by step)\\b", "matched": "walk me through", "kind": "skill", "skillId": "explain-diff", "label": "Study guide" }
       ]
     }
@@ -288,12 +288,12 @@
       "source": "diffstudy"
     },
     {
-      "skillId": "anatomy",
+      "skillId": "visualize-diff",
       "name": "2026-12-01-diagram-acme-worker-service-retry-worker.html",
-      "path": "/guide/samples/anatomy-sample.html",
-      "url": "/guide/samples/anatomy-sample.html",
+      "path": "/guide/samples/diagram-sample.html",
+      "url": "/guide/samples/diagram-sample.html",
       "format": "html",
-      "size": 13463,
+      "size": 25103,
       "modifiedAt": "2026-12-01T15:42:00.000Z",
       "kind": "diagram",
       "label": "Visual diagram",

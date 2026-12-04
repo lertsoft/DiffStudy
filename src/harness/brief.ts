@@ -5,7 +5,7 @@ import { DIFF_BUDGETS, fitDiffsToBudget, formatOmittedSection, type OmittedFile 
 import type { ParsedDiff } from '../git/parser';
 import { describeTarget, formatCliCommand, shellQuote, type DiffTarget } from '../git/target';
 import { DiffFormatter } from '../git/formatter';
-import { createSkillPrompt, type AnatomyTheme, type ExplainDiffFormat } from '../llm/prompts';
+import { createSkillPrompt, type DiagramTheme, type ExplainDiffFormat } from '../llm/prompts';
 import {
     buildArtifactFilename,
     buildArtifactLabel,
@@ -35,7 +35,7 @@ export interface BriefOptions {
     /** Diff to explain. Leave undefined for a whole-project brief. */
     diffs?: ParsedDiff[];
     format?: ExplainDiffFormat;
-    theme?: AnatomyTheme;
+    theme?: DiagramTheme;
     focus?: string;
     /** Check only: audits to run even when the diff shows no sign of needing them. */
     include?: string[];
@@ -85,7 +85,7 @@ function openCommand(platform: NodeJS.Platform, target: string): string {
 
 function resolveFormat(skillId: string, format?: ExplainDiffFormat): ExplainDiffFormat {
     if (skillId === 'explain-diff') return format ?? 'html';
-    if (skillId === 'anatomy') return format === 'markdown' ? 'markdown' : 'html';
+    if (skillId === 'visualize-diff') return format === 'markdown' ? 'markdown' : 'html';
     return 'markdown';
 }
 
@@ -152,14 +152,14 @@ function deliverySection(context: DeliveryContext): string {
     ].join('\n');
 }
 
-function projectTask(skillId: string, repoDir: string, focus: string | undefined, format: ExplainDiffFormat, theme?: AnatomyTheme): string {
+function projectTask(skillId: string, repoDir: string, focus: string | undefined, format: ExplainDiffFormat, theme?: DiagramTheme): string {
     const subject = focus
         ? `Focus on: ${focus}`
         : 'Cover the project as a whole: what it does, its main components, and how a request or piece of data moves through them.';
     const output = skillId === 'socratic-tutor'
         ? 'Break the project into concrete subskills and start with the first diagnostic question only.'
         : format === 'html'
-            ? `Produce one complete, self-contained HTML document${skillId === 'anatomy' ? ` in the **${theme ?? 'light'}** theme` : ''}.`
+            ? `Produce one complete, self-contained HTML document${skillId === 'visualize-diff' ? ` in the **${theme ?? 'light'}** theme` : ''}.`
             : 'Produce clean Markdown.';
     return [
         `There is no diff for this brief. Apply the skill below to the current code of the project at \`${repoDir}\`.`,
@@ -286,7 +286,7 @@ export function buildSkillBrief(options: BriefOptions): SkillBrief {
 
     const skillId = entry!.id;
     const format = resolveFormat(skillId, options.format);
-    const theme = skillId === 'anatomy' ? options.theme ?? 'light' : undefined;
+    const theme = skillId === 'visualize-diff' ? options.theme ?? 'light' : undefined;
     const fitted = fitDiffsToBudget(options.diffs ?? [], options.maxDiffLines ?? DIFF_BUDGETS.brief);
     const omittedNote = formatOmittedSection(fitted.omitted, { gitCommand: target.gitCommand, repo, heading: 'Files left out of this brief' });
     const built = createSkillPrompt(skillId, fitted.diffs, {
@@ -382,7 +382,7 @@ export interface BriefCommandOptions {
     repoArg?: string;
     focus?: string;
     format?: ExplainDiffFormat;
-    theme?: AnatomyTheme;
+    theme?: DiagramTheme;
     /** Check only: forced audits (ids, commands or labels). */
     include?: string[];
     maxDiffLines?: number;

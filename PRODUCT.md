@@ -82,7 +82,7 @@ _(inferred from README and harness design)_
 
 - Demo fixture: `src/web/guide/demo-fixture.json` (synthetic sample PR).
 - Sample outputs: `src/web/guide/samples/study-guide-sample.html`,
-  `src/web/guide/samples/anatomy-sample.html`.
+  `src/web/guide/samples/diagram-sample.html`.
 - Recorded demos: `src/web/guide/demos/*.webm`, re-recorded with
   `npm run demos:record` against a throwaway repository and home folder (the
   terminal clip shows captured CLI output); illustrations:

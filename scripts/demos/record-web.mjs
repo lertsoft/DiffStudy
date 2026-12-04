@@ -506,7 +506,7 @@ async function recordSkillsArtifacts(cdp, baseUrl) {
 
   await cdp.eval(closeViewer);
   await sleep(250);
-  await cdp.eval(`window.DiffStudyApp.runSkill('anatomy')`);
+  await cdp.eval(`window.DiffStudyApp.runSkill('visualize-diff')`);
   await waitForViewerFrame(cdp);
   await captureScreenshot(cdp, '07-visual-diagram-viewer.png');
   await addOverlayBadge(cdp, '3. Visual diagram — one mechanism drawn as an interactive figure');

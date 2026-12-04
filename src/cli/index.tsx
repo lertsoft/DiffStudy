@@ -29,7 +29,7 @@ import {
     createReviewPrompt,
     createSkillPrompt,
     createSummaryPrompt,
-    type AnatomyTheme,
+    type DiagramTheme,
     type ChatMessage,
     type ExplainDiffFormat,
     type LLMResponse,
@@ -164,7 +164,7 @@ interface ModelOptions extends TargetFlags {
     out?: string;
     open?: boolean;
     format?: ExplainDiffFormat;
-    theme?: AnatomyTheme;
+    theme?: DiagramTheme;
     once?: boolean;
     json?: boolean;
     all?: boolean;
@@ -205,14 +205,14 @@ interface RouteInfo {
 
 function skillFormat(entry: SkillEntry, options: ModelOptions): ExplainDiffFormat {
     if (entry.id === 'explain-diff') return options.format ?? 'html';
-    if (entry.id === 'anatomy') return options.format === 'markdown' ? 'markdown' : 'html';
+    if (entry.id === 'visualize-diff') return options.format === 'markdown' ? 'markdown' : 'html';
     return 'markdown';
 }
 
 async function runSkillCommand(entry: SkillEntry, options: ModelOptions, route?: RouteInfo): Promise<void> {
     const loaded = await loadTarget(options);
     const format = skillFormat(entry, options);
-    const theme = entry.id === 'anatomy' ? options.theme ?? 'light' : undefined;
+    const theme = entry.id === 'visualize-diff' ? options.theme ?? 'light' : undefined;
     const promptOptions = { format, theme, scope: loaded.scope, focus: options.focus };
 
     if (options.printPrompt) {
@@ -643,7 +643,7 @@ addModelOptions(
 )
     .addOption(new Option('--theme <theme>', 'Color theme').choices(['light', 'dark']).default('light'))
     .addOption(new Option('--format <format>', 'Output format').choices(['html', 'markdown']).default('html'))
-    .option('--focus <text>', 'The mechanism to draw')
+    .option('--focus <text>', 'A flow or question to center the diagram on')
     .option('--open', 'Open the diagram when it is ready')
     .option('--save', 'With --format markdown: save to the library')
     .option('-o, --out <path>', 'Write to this file instead of the library')

@@ -202,13 +202,19 @@ describe('Web UI modules', () => {
     test('index.html loads the guide scripts and the app module', () => {
         const html = readFileSync(join(srcWeb, 'index.html'), 'utf-8');
         expect(html).toContain('src="/guide/guide-data.js"');
-        expect(html).toContain('src="/guide/guide.js"');
+        expect(html).toContain('<script type="module" src="/guide/guide.js"></script>');
         expect(html).toMatch(/<script type="module" src="\/app\.js"><\/script>/);
         expect(html).not.toMatch(/https?:\/\/(fonts\.googleapis|cdn\.|unpkg|cdnjs)/);
     });
 
+    test('the Guide opens modal dialogs through the shared shell', () => {
+        const guide = readFileSync(join(srcWeb, 'guide', 'guide.js'), 'utf-8');
+        expect(guide).toContain("import { closeDialogs, showDialog } from '../js/shell.js'");
+        expect(guide).not.toMatch(/\.showModal\(/);
+    });
+
     test('every relative module import resolves to a file', () => {
-        const files = [join(srcWeb, 'app.js'), ...readdirSync(join(srcWeb, 'js')).filter((f) => f.endsWith('.js')).map((f) => join(srcWeb, 'js', f))];
+        const files = [join(srcWeb, 'app.js'), join(srcWeb, 'guide', 'guide.js'), ...readdirSync(join(srcWeb, 'js')).filter((f) => f.endsWith('.js')).map((f) => join(srcWeb, 'js', f))];
         for (const file of files) {
             const code = readFileSync(file, 'utf-8');
             for (const match of code.matchAll(/from\s+'(\.{1,2}\/[^']+)'/g)) {

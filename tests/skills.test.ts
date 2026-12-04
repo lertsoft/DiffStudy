@@ -1,5 +1,5 @@
 /**
- * Tests for bundled DiffStudy skills (`explain-diff` and `anatomy`),
+ * Tests for bundled DiffStudy skills (`explain-diff` and `visualize-diff`),
  * skill prompts, HTML artifact helpers, MCP skill endpoints, and REST skill endpoints.
  */
 import { describe, test, expect } from 'bun:test';
@@ -17,7 +17,7 @@ import {
 } from '../src/skills';
 import {
     createExplainDiffSkillPrompt,
-    createAnatomySkillPrompt,
+    createVisualizeDiffSkillPrompt,
     createSocraticTutorSkillPrompt,
     createSecurityAuditSkillPrompt,
     createAuditStateMachinesSkillPrompt,
@@ -71,19 +71,12 @@ describe('Skill loader', () => {
         const ids = skills.map((s) => s.id);
 
         expect(ids).toEqual([
-            'anatomy',
             'audit-state-machines',
             'explain-diff',
             'security-audit',
             'socratic-tutor',
+            'visualize-diff',
         ]);
-
-        const anatomy = skills.find((s) => s.id === 'anatomy');
-        expect(anatomy?.kitDir).toBeDefined();
-        expect(anatomy?.scriptsDir).toBeDefined();
-        expect(anatomy?.examplesDir).toBeDefined();
-        expect(anatomy?.references).toContain('craft.md');
-        expect(anatomy?.references).toContain('kit.md');
 
         const stateMachines = skills.find((s) => s.id === 'audit-state-machines');
         expect(stateMachines?.scriptsDir).toBeDefined();
@@ -96,9 +89,10 @@ describe('Skill loader', () => {
         expect(explainDiff.body).toContain('Background');
         expect(explainDiff.body).toContain('Quiz');
 
-        const anatomy = loadSkill('anatomy');
-        expect(anatomy.name).toBe('anatomy');
-        expect(anatomy.body).toContain('The object is the explanation');
+        const visualize = loadSkill('visualize-diff');
+        expect(visualize.name).toBe('visualize-diff');
+        expect(visualize.body).toContain('Play out scenarios');
+        expect(visualize.body).toContain('Before / After');
 
         const tutor = loadSkill('socratic-tutor');
         expect(tutor.name).toBe('socratic-tutor');
@@ -115,22 +109,19 @@ describe('Skill loader', () => {
 
     test('loadSkill rejects path traversal and unknown skills', () => {
         expect(() => loadSkill('../package.json')).toThrow('Invalid skill name');
-        expect(() => loadSkill('anatomy/kit')).toThrow('Invalid skill name');
+        expect(() => loadSkill('audit-state-machines/scripts')).toThrow('Invalid skill name');
         expect(() => loadSkill('nonexistent-skill')).toThrow('Unknown skill');
     });
 
     test('loadSkillReference reads skill reference docs safely', () => {
-        const craft = loadSkillReference('anatomy', 'craft');
-        expect(craft.length).toBeGreaterThan(100);
-
-        const craftWithExt = loadSkillReference('anatomy', 'craft.md');
-        expect(craftWithExt).toBe(craft);
-
         const tlaPatterns = loadSkillReference('audit-state-machines', 'tla-and-state-machine-patterns.md');
         expect(tlaPatterns.length).toBeGreaterThan(100);
 
-        expect(() => loadSkillReference('anatomy', '../SKILL.md')).toThrow('Invalid reference name');
-        expect(() => loadSkillReference('anatomy', 'does-not-exist')).toThrow('not found');
+        const withoutExt = loadSkillReference('audit-state-machines', 'tla-and-state-machine-patterns');
+        expect(withoutExt).toBe(tlaPatterns);
+
+        expect(() => loadSkillReference('audit-state-machines', '../SKILL.md')).toThrow('Invalid reference name');
+        expect(() => loadSkillReference('audit-state-machines', 'does-not-exist')).toThrow('not found');
     });
 });
 
@@ -149,6 +140,8 @@ describe('Skill artifact helpers', () => {
         const fixedDate = new Date(2026, 11, 2); // 2026-12-02 local time
         expect(buildArtifactFilename('explain-diff', 'Commit abc1234', fixedDate))
             .toBe('2026-12-02-study-guide-commit-abc1234.html');
+        expect(buildArtifactFilename('visualize-diff', 'feature/rate-limiter', fixedDate))
+            .toBe('2026-12-02-diagram-feature-rate-limiter.html');
         expect(buildArtifactFilename('anatomy', 'feature/rate-limiter', fixedDate))
             .toBe('2026-12-02-diagram-feature-rate-limiter.html');
         expect(buildArtifactFilename('security-audit', 'Local Changes', fixedDate))
@@ -195,17 +188,30 @@ describe('Skill prompt builders', () => {
         expect(built.userPrompt).toContain('<!DOCTYPE html>');
     });
 
-    test('createAnatomySkillPrompt embeds SKILL.md, toolkit paths, and theme', () => {
-        const built = createAnatomySkillPrompt([sampleDiff], {
+    test('createVisualizeDiffSkillPrompt asks for a diff-grounded diagram, not a metaphor', () => {
+        const built = createVisualizeDiffSkillPrompt([sampleDiff], {
             theme: 'dark',
             scope: 'Local Changes',
+            focus: 'the cache key',
         });
 
-        expect(built.skill.id).toBe('anatomy');
-        expect(built.systemPrompt).toContain('# Anatomy');
-        expect(built.systemPrompt).toContain('iso-kit.mjs');
+        expect(built.skill.id).toBe('visualize-diff');
+        expect(built.format).toBe('html');
+        expect(built.systemPrompt).toContain('# Visualize Diff');
+        expect(built.systemPrompt).not.toContain('iso-kit');
         expect(built.userPrompt).toContain('Theme: dark');
+        expect(built.userPrompt).toContain('Before / After');
+        expect(built.userPrompt).toContain('scenarios');
+        expect(built.userPrompt).toContain('the cache key');
         expect(built.userPrompt).toContain('src/cache.ts');
+        expect(built.userPrompt).toContain('Return only the HTML document.');
+
+        const markdown = createVisualizeDiffSkillPrompt([sampleDiff], { format: 'markdown' });
+        expect(markdown.format).toBe('markdown');
+        expect(markdown.userPrompt).toContain('Mermaid');
+
+        const forAgent = createVisualizeDiffSkillPrompt([sampleDiff], { audience: 'agent' });
+        expect(forAgent.userPrompt).not.toContain('Return only');
     });
 
     test('createSocraticTutorSkillPrompt, createSecurityAuditSkillPrompt, and createAuditStateMachinesSkillPrompt embed SKILL.md and diff', () => {
@@ -234,8 +240,9 @@ describe('Skill prompt builders', () => {
         expect(explainBuilt.skill.id).toBe('explain-diff');
         expect(explainBuilt.format).toBe('markdown');
 
-        const anatomyBuilt = createSkillPrompt('anatomy', [sampleDiff], { theme: 'light' });
-        expect(anatomyBuilt.skill.id).toBe('anatomy');
+        expect(createSkillPrompt('visualize-diff', [sampleDiff], { theme: 'light' }).skill.id).toBe('visualize-diff');
+        expect(createSkillPrompt('diagram', [sampleDiff]).skill.id).toBe('visualize-diff');
+        expect(createSkillPrompt('anatomy', [sampleDiff]).skill.id).toBe('visualize-diff');
 
         expect(createSkillPrompt('socratic-tutor', [sampleDiff]).skill.id).toBe('socratic-tutor');
         expect(createSkillPrompt('security-audit', [sampleDiff]).skill.id).toBe('security-audit');
@@ -283,8 +290,10 @@ describe('MCP skill integration', () => {
         const byId = await handlers.callTool('get_skill', { skill: 'explain-diff' });
         expect(byId.content[0].text).toContain('# Explain Diff');
 
-        const refRes = await handlers.callTool('get_skill', { skill: 'anatomy', reference: 'craft.md' });
-        expect(refRes.content[0].text.length).toBeGreaterThan(100);
+        const diagram = await handlers.callTool('get_skill', { skill: 'diagram' });
+        expect(diagram.content[0].text).toContain('# Visualize Diff');
+        const legacy = await handlers.callTool('get_skill', { skill: 'anatomy' });
+        expect(legacy.content[0].text).toContain('# Visualize Diff');
 
         const smRefRes = await handlers.callTool('get_skill', {
             skill: 'state-check',
@@ -350,11 +359,11 @@ describe('MCP skill integration', () => {
         expect(getPromptJson.result.messages[0].content.text).toContain('# Explain Diff');
         expect(getPromptJson.result.messages[0].content.text).toContain('# DiffStudy brief: Study guide');
 
-        const skillResourceRes = await rpc('resources/read', { uri: 'skill://anatomy' });
+        const skillResourceRes = await rpc('resources/read', { uri: 'skill://visualize-diff' });
         const skillResourceJson = await skillResourceRes.json();
         expect(skillResourceRes.status).toBe(200);
         expect(skillResourceJson.result.cacheScope).toBe('public');
-        expect(skillResourceJson.result.contents[0].text).toContain('The object is the explanation');
+        expect(skillResourceJson.result.contents[0].text).toContain('Play out scenarios');
 
         const smRefResourceRes = await rpc('resources/read', {
             uri: 'skill://audit-state-machines/references/tla-and-state-machine-patterns.md',
@@ -374,11 +383,11 @@ describe('REST API skill endpoints', () => {
         expect(json.success).toBe(true);
         const ids = json.data.map((s: { id: string }) => s.id);
         expect(ids).toEqual([
-            'anatomy',
             'audit-state-machines',
             'explain-diff',
             'security-audit',
             'socratic-tutor',
+            'visualize-diff',
         ]);
     });
 
@@ -389,10 +398,14 @@ describe('REST API skill endpoints', () => {
         expect(json.data.id).toBe('explain-diff');
         expect(json.data.body).toContain('# Explain Diff');
 
-        const refRes = await app.request('/skills/anatomy?reference=craft.md');
+        const refRes = await app.request('/skills/state-check?reference=tla-and-state-machine-patterns.md');
         expect(refRes.status).toBe(200);
         const refJson = await refRes.json();
         expect(refJson.data.content.length).toBeGreaterThan(100);
+
+        const legacyRes = await app.request('/skills/anatomy');
+        expect(legacyRes.status).toBe(200);
+        expect((await legacyRes.json()).data.id).toBe('visualize-diff');
 
         const missingRes = await app.request('/skills/does-not-exist');
         expect(missingRes.status).toBe(404);
