@@ -19,7 +19,7 @@ import {
     toUserError,
     type ParsedDiff,
 } from '../git';
-import { loadConfig, isLLMAvailable, getProviderEnvKey, type Config } from '../config';
+import { loadConfig, isLLMAvailable, getProviderEnvKey, modelLabel, type Config } from '../config';
 import { describeAuth, getHarnessSnapshots, type HarnessSnapshot } from '../harness/registry';
 import {
     LLMClient,
@@ -42,7 +42,7 @@ import { formatBriefCommand } from '../harness/brief';
 import { openInBrowser } from '../harness/open';
 import { formatUpdateMessage, getLatestRelease } from '../update';
 import { VERSION } from '../version';
-import { parsePort } from '../net';
+import { DEFAULT_WEB_PORT, parsePort } from '../net';
 import {
     CliError,
     action,
@@ -179,7 +179,7 @@ function libraryMetadata(loaded: LoadedTarget, config: Config, focus?: string) {
             scope: loaded.scope,
             focus,
             source: 'diffstudy' as const,
-            model: `${config.provider}/${config.model}`,
+            model: modelLabel(config),
         },
     };
 }
@@ -588,9 +588,9 @@ addTargetOptions(
 program
     .command('web')
     .description('Open the web UI in your browser')
-    .option('-p, --port <port>', 'Port for the web server', '3000')
+    .option('-p, --port <port>', 'Port for the web server', String(DEFAULT_WEB_PORT))
     .action(action(async (options: { port: string }) => {
-        const port = parsePort(options.port, 3000);
+        const port = parsePort(options.port, DEFAULT_WEB_PORT);
         console.error(chalk.cyan('Starting the DiffStudy web UI...'));
         const { startAPIServer } = await import('../api/server');
         // The server moves to the next port when this one is taken.
@@ -764,7 +764,7 @@ program
     .option('--mcp', 'MCP server over stdio, for AI apps')
     .option('--mcp-http', 'Stateless Streamable-HTTP MCP server')
     .option('--api', 'REST API server (also serves the web UI)')
-    .option('-p, --port <port>', 'Port for --api (default 3000) or --mcp-http (default 3333)')
+    .option('-p, --port <port>', `Port for --api (default ${DEFAULT_WEB_PORT}) or --mcp-http (default 3333)`)
     .action(action(async (options: { mcp?: boolean; mcpHttp?: boolean; api?: boolean; port?: string }) => {
         const repo = getRepoFlag();
         if (options.mcp) {
@@ -776,7 +776,7 @@ program
             await startMCPHttpServer(parsePort(options.port, 3333), { defaultRepo: repo });
         } else if (options.api) {
             const { startAPIServer } = await import('../api/server');
-            await startAPIServer(parsePort(options.port, 3000));
+            await startAPIServer(parsePort(options.port, DEFAULT_WEB_PORT));
         } else {
             console.error([
                 'Choose a server:',
@@ -840,7 +840,7 @@ program
 
         console.log(chalk.cyan('DiffStudy configuration\n'));
         console.log(`Provider: ${config.providerSource === 'default' ? chalk.gray('none yet') : chalk.yellow(describeProvider(config))}`);
-        if (config.providerSource !== 'default') console.log(`Model:    ${chalk.gray(config.model)}`);
+        if (config.providerSource !== 'default') console.log(`Model:    ${chalk.gray(config.model || 'the first one the provider lists')}`);
         console.log(`Ready:    ${available ? chalk.green('yes') : chalk.red('no')}`);
 
         if (harnesses.length > 0) {

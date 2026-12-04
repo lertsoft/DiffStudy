@@ -48,32 +48,39 @@ func PiBackendViolation(check PiAuthCheck, anthropicOAuthToken string) string {
 // default, read from Pi's settings file (not its credentials), or nil when Pi
 // has no default.
 func PiDefaultSelector(env []string) []string {
+	provider, model := piDefaults(env)
+	if provider != "" {
+		return []string{"--provider", provider}
+	}
+	if model != "" {
+		return []string{"--model", model}
+	}
+	return nil
+}
+
+// piDefaults reads Pi's default provider and model from its settings file
+// (not its credentials); both are "" when it is unreadable.
+func piDefaults(env []string) (provider, model string) {
 	agentDir := envValue(env, "PI_CODING_AGENT_DIR")
 	if agentDir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return nil
+			return "", ""
 		}
 		agentDir = filepath.Join(home, ".pi", "agent")
 	}
 	b, err := os.ReadFile(filepath.Join(agentDir, "settings.json"))
 	if err != nil {
-		return nil
+		return "", ""
 	}
 	var settings struct {
 		DefaultProvider string `json:"defaultProvider"`
 		DefaultModel    string `json:"defaultModel"`
 	}
 	if json.Unmarshal(b, &settings) != nil {
-		return nil
+		return "", ""
 	}
-	if settings.DefaultProvider != "" {
-		return []string{"--provider", settings.DefaultProvider}
-	}
-	if settings.DefaultModel != "" {
-		return []string{"--model", settings.DefaultModel}
-	}
-	return nil
+	return settings.DefaultProvider, settings.DefaultModel
 }
 
 // EnvValue looks up key in a KEY=value environment list.

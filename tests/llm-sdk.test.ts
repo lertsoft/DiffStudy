@@ -83,6 +83,15 @@ describe('LLMClient SDK paths', () => {
         expect(lastOpenAIPayload.max_tokens).toBe(1234);
     });
 
+    test('OpenAI reasoning models get max_completion_tokens and no temperature', async () => {
+        const client = new LLMClient({ provider: 'openai', model: 'gpt-5.2', apiKey: 'test-key', useCLI: false, temperature: 0.3, maxTokens: 900 });
+        await client.chat([{ role: 'user', content: 'Hello' }]);
+
+        expect(lastOpenAIPayload.max_completion_tokens).toBe(900);
+        expect(lastOpenAIPayload.max_tokens).toBeUndefined();
+        expect(lastOpenAIPayload.temperature).toBeUndefined();
+    });
+
     test('streamChat yields chunks for OpenAI', async () => {
         const config: Config = {
             provider: 'openai',

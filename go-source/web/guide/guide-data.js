@@ -619,7 +619,7 @@ window.DIFFSTUDY_GUIDE_DATA = {
         { surface: 'Setup', how: '`diffstudy config` · `diffstudy config --status`' },
         { surface: 'Agent skill', how: '`diffstudy harness install [--mcp]` · `diffstudy harness status`' },
         { surface: 'MCP', how: '`diffstudy serve --mcp` (stdio) · `diffstudy serve --mcp-http` (Streamable HTTP, port 3333)' },
-        { surface: 'REST', how: '`diffstudy serve --api` (port 3000; also serves this page)' },
+        { surface: 'REST', how: '`diffstudy serve --api` (port 3433; also serves this page)' },
       ],
       commands: [
         { label: 'Install the skill and MCP server into your AI apps', code: 'diffstudy harness install --mcp' },

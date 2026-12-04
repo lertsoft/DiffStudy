@@ -54,6 +54,11 @@ type Options struct {
 	Web fs.FS
 	// Version is reported by /status.
 	Version string
+	// Hostname is the address served on. Defaults to $DIFFSTUDY_HOST, then
+	// loopback. Only a loopback server can change settings.
+	Hostname string
+	// Models supplies /models. Defaults to asking the provider's CLI.
+	Models func(provider config.LLMProvider) harness.ModelList
 }
 
 func defaultHarnessSource(refresh bool) []harness.Snapshot {
@@ -62,6 +67,11 @@ func defaultHarnessSource(refresh bool) []harness.Snapshot {
 	}
 	return harness.GetSnapshots(harness.GetOptions{StaleWhileRevalidate: true})
 }
+
+// DefaultPort is the web UI and REST API port. It stays clear of 3000 and its
+// neighbours, which dev servers claim, because a taken port makes the server
+// step up through the next ones.
+const DefaultPort = 3433
 
 // StartAPIServer serves the web UI and REST API, on loopback unless
 // $DIFFSTUDY_HOST says otherwise.
@@ -72,14 +82,18 @@ func StartAPIServer(port int, repoPath string) error {
 // StartAPIServerWith is StartAPIServer with a callback for the URL it serves on.
 func StartAPIServerWith(port int, repoPath string, onReady func(url string)) error {
 	if port == 0 {
-		port = 3000
+		port = DefaultPort
 	}
 	host := netguard.ResolveBindHost("")
 	cfg := config.LoadConfig()
+	// On loopback the AI settings dialog can replace an unknown or removed provider.
+	if cfg.Err != nil && !netguard.IsLoopbackHostname(host) {
+		return cfg.Err
+	}
 	if err := netguard.AssertHarnessNotExposed(host, string(cfg.Provider), cfg.UseCLI); err != nil {
 		return err
 	}
-	handler := NewHandler(Options{RepoPath: repoPath})
+	handler := NewHandler(Options{RepoPath: repoPath, Hostname: host})
 	// Warm the harness cache so the web UI's provider panel opens instantly.
 	go defaultHarnessSource(false)
 
@@ -101,16 +115,24 @@ func StartAPIServerWith(port int, repoPath string, onReady func(url string)) err
 		return fmt.Errorf("Could not find an open port after 10 attempts.")
 	}
 
-	display := host
-	if host == netguard.DefaultBindHost {
-		display = "localhost"
-	}
-	fmt.Printf("\n🔍 DiffStudy Web UI running at http://%s:%d\n", display, current)
-	fmt.Printf("   API available at http://%s:%d/status\n\n", display, current)
+	display := browserHost(host)
+	base := "http://" + net.JoinHostPort(display, strconv.Itoa(current))
+	fmt.Printf("\n🔍 DiffStudy Web UI running at %s\n", base)
+	fmt.Printf("   API available at %s/status\n\n", base)
 	if onReady != nil {
-		onReady(fmt.Sprintf("http://%s:%d", display, current))
+		onReady(base)
 	}
 	return http.Serve(listener, handler)
+}
+
+// browserHost is the name a browser on this machine can open for a bind host:
+// loopback and wildcard addresses become localhost.
+func browserHost(host string) string {
+	switch host {
+	case netguard.DefaultBindHost, "0.0.0.0", "::", "":
+		return "localhost"
+	}
+	return host
 }
 
 // httpError is a failure with an HTTP status, shown to the user as is.
@@ -204,6 +226,13 @@ func (s *savedArtifacts) find(match func(key, path string) bool) (string, bool) 
 	return "", false
 }
 
+type scopedModelClient struct {
+	skills.ChatCapable
+	config config.Config
+}
+
+func (c scopedModelClient) CacheIdentity() string { return config.ModelCacheIdentity(c.config) }
+
 type server struct {
 	repoPath         string
 	allowedRepoRoots []string
@@ -215,6 +244,11 @@ type server struct {
 	formatter        *git.DiffFormatter
 	plainCache       *skills.ResultCache[skills.SkillRunResult]
 	saved            *savedArtifacts
+	models           func(provider config.LLMProvider) harness.ModelList
+	modelLists       *modelListCache
+	// settingsEditable: a server others can reach must not switch itself to a
+	// personal subscription CLI (see netguard.AssertHarnessNotExposed).
+	settingsEditable bool
 }
 
 func defaultWebFS() fs.FS {
@@ -224,6 +258,12 @@ func defaultWebFS() fs.FS {
 		}
 	}
 	return webassets.Assets
+}
+
+// loadConfig is the current configuration, or the error for a removed or unknown provider.
+func (s *server) loadConfig() (config.Config, error) {
+	cfg := s.config()
+	return cfg, cfg.Err
 }
 
 // NewHandler builds the web UI and REST API routes.
@@ -247,6 +287,16 @@ func NewHandler(opts Options) http.Handler {
 		formatter:        git.NewDiffFormatter(),
 		plainCache:       skills.NewResultCache[skills.SkillRunResult](50),
 		saved:            &savedArtifacts{paths: map[string]string{}},
+		models:           opts.Models,
+		modelLists:       &modelListCache{entries: map[config.LLMProvider]*modelListEntry{}},
+		settingsEditable: netguard.IsLoopbackHostname(netguard.ResolveBindHost(opts.Hostname)),
+	}
+	if s.models == nil {
+		s.models = func(provider config.LLMProvider) harness.ModelList {
+			// API keys saved only in the config file reach the environment through LoadConfig.
+			config.LoadConfig()
+			return harness.ListModels(provider, harness.ProbeDeps{})
+		}
 	}
 	if s.harnesses == nil {
 		s.harnesses = defaultHarnessSource
@@ -254,8 +304,12 @@ func NewHandler(opts Options) http.Handler {
 	if s.config == nil {
 		s.config = config.LoadConfig
 	}
-	if s.llm == nil {
-		s.llm = func(cfg config.Config) skills.ChatCapable { return llm.NewClient(cfg) }
+	createLLM := s.llm
+	if createLLM == nil {
+		createLLM = func(cfg config.Config) skills.ChatCapable { return llm.NewClient(cfg) }
+	}
+	s.llm = func(cfg config.Config) skills.ChatCapable {
+		return scopedModelClient{ChatCapable: createLLM(cfg), config: cfg}
 	}
 	if s.web == nil {
 		s.web = defaultWebFS()
@@ -270,6 +324,9 @@ func NewHandler(opts Options) http.Handler {
 	mux.HandleFunc("GET /guide/", s.serveGuide)
 	mux.HandleFunc("GET /status", s.status)
 	mux.HandleFunc("GET /folders", s.folders)
+	mux.HandleFunc("GET /settings", s.getSettings)
+	mux.HandleFunc("POST /settings", s.saveSettings)
+	mux.HandleFunc("GET /models", s.listModels)
 	mux.HandleFunc("GET /harnesses", func(w http.ResponseWriter, r *http.Request) { s.harnessResponse(w, false) })
 	mux.HandleFunc("POST /harnesses/refresh", func(w http.ResponseWriter, r *http.Request) { s.harnessResponse(w, true) })
 	mux.HandleFunc("GET /diff", s.diff)
@@ -308,7 +365,13 @@ func NewHandler(opts Options) http.Handler {
 			w.Header().Add("Vary", "Origin")
 		}
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			// Reflect what the preflight asks for, as the TypeScript server's cors() does.
+			allowHeaders := r.Header.Get("Access-Control-Request-Headers")
+			if allowHeaders == "" {
+				allowHeaders = "Content-Type"
+			}
+			w.Header().Add("Vary", "Access-Control-Request-Headers")
+			w.Header().Set("Access-Control-Allow-Headers", allowHeaders)
 			w.Header().Set("Access-Control-Allow-Methods", "GET,HEAD,PUT,POST,DELETE,PATCH")
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -670,10 +733,14 @@ func (s *server) artifact(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+func artifactScope(repo string, cfg config.Config) string {
+	return sha16(repo) + "|" + config.ModelCacheIdentity(cfg)
+}
+
 // saveToLibrary saves a result once per distinct result: a cached answer
 // returns the artifact saved the first time instead of a copy.
 func (s *server) saveToLibrary(req modelRequest, skillID, text string, isHTML bool, diffHash, focus, extra string) *artifactRef {
-	key := strings.Join([]string{skillID, diffHash, focus, extra, sha16(text)}, "|")
+	key := strings.Join([]string{artifactScope(req.context.repoDir, req.config), skillID, diffHash, focus, extra, sha16(text)}, "|")
 	if known, found := s.saved.get(key); found && fileExists(known) {
 		return artifactInfo(known, skillID)
 	}
@@ -691,7 +758,7 @@ func (s *server) saveToLibrary(req modelRequest, skillID, text string, isHTML bo
 		Label:     skills.BuildArtifactLabel(project, description.Slug, focus),
 		Metadata: &skills.ArtifactMetadata{
 			Source:  "diffstudy",
-			Model:   string(req.config.Provider) + "/" + req.config.Model,
+			Model:   config.ModelLabel(req.config),
 			Repo:    ctx.repoDir,
 			Project: project,
 			Scope:   description.Scope,
@@ -824,7 +891,10 @@ func (s *server) prepareModelRequest(input body) (modelRequest, error) {
 	if err != nil {
 		return modelRequest{}, err
 	}
-	cfg := s.config()
+	cfg, err := s.loadConfig()
+	if err != nil {
+		return modelRequest{context: ctx}, err
+	}
 	diffs, err := git.GetTargetDiffs(ctx.git, ctx.target, git.SurfaceWeb)
 	if err != nil {
 		return modelRequest{context: ctx}, err
@@ -1056,7 +1126,8 @@ func (s *server) serveGuide(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	_, _ = w.Write(data)
+	// ServeContent answers Range requests, so browsers can seek the demo videos.
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }
 
 func (s *server) serveAsset(w http.ResponseWriter, r *http.Request) {

@@ -2,10 +2,15 @@ package config
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,11 +43,17 @@ type Config struct {
 	ProviderSource string
 	Provider       LLMProvider
 	Model          string
-	APIKey         string
-	BaseURL        string
-	Temperature    float64
-	MaxTokens      int
-	UseCLI         bool
+	// Effort is the thinking level from $DIFFSTUDY_EFFORT; "" leaves the provider's default.
+	Effort      string
+	APIKey      string
+	BaseURL     string
+	Temperature float64
+	MaxTokens   int
+	UseCLI      bool
+	// Err is set when the configured provider is removed or unknown, as the
+	// TypeScript loadConfig() throws. The other fields then hold the openai
+	// defaults. Check it before using the config.
+	Err error
 }
 
 type providerDefaults struct {
@@ -56,12 +67,15 @@ type providerDefaults struct {
 	authHint []string
 }
 
+// API and local providers have no built-in model: with $DIFFSTUDY_MODEL unset,
+// the client uses the first model the account or server lists (see
+// harness.ResolveDefaultModel).
 var providerDefaultsMap = map[LLMProvider]providerDefaults{
-	ProviderOpenAI:      {model: "gpt-4o", envKey: "OPENAI_API_KEY"},
-	ProviderAnthropic:   {model: "claude-sonnet-4-20250514", envKey: "ANTHROPIC_API_KEY"},
-	ProviderGoogle:      {model: "gemini-2.0-flash", envKey: "GOOGLE_AI_API_KEY"},
-	ProviderOllama:      {model: "llama3.2", noAPIKey: true, baseURL: "http://localhost:11434/v1"},
-	ProviderLMStudio:    {model: "local-model", noAPIKey: true, baseURL: "http://localhost:1234/v1"},
+	ProviderOpenAI:      {envKey: "OPENAI_API_KEY"},
+	ProviderAnthropic:   {envKey: "ANTHROPIC_API_KEY"},
+	ProviderGoogle:      {envKey: "GOOGLE_AI_API_KEY"},
+	ProviderOllama:      {noAPIKey: true, baseURL: "http://localhost:11434/v1"},
+	ProviderLMStudio:    {noAPIKey: true, baseURL: "http://localhost:1234/v1"},
 	ProviderClaude:      {model: "claude", cli: true, command: "claude", authCmd: []string{"claude", "auth", "login"}, authHint: []string{"Complete the sign-in in your browser with your Claude account."}},
 	ProviderCodex:       {model: "codex", cli: true, command: "codex", authCmd: []string{"codex", "login"}},
 	ProviderCursor:      {model: "cursor", cli: true, command: "agent", authCmd: []string{"agent", "login"}, authHint: []string{"For scripts, you can set CURSOR_API_KEY."}},
@@ -73,6 +87,9 @@ var providerDefaultsMap = map[LLMProvider]providerDefaults{
 
 // valuesLoadedFromConfigFile records what LoadConfig copied from the config file
 // into the process environment.
+var configMu sync.Mutex
+var providerOptionKeys = []string{"DIFFSTUDY_MODEL", "DIFFSTUDY_EFFORT"}
+
 var valuesLoadedFromConfigFile = map[string]string{}
 
 // HarnessEnv is the environment for a subscription harness subprocess. API keys
@@ -81,6 +98,8 @@ var valuesLoadedFromConfigFile = map[string]string{}
 // always uses ANTHROPIC_API_KEY when set), which would silently bill the key.
 // Keys the user exported in their own shell are passed through.
 func HarnessEnv() []string {
+	configMu.Lock()
+	defer configMu.Unlock()
 	apiKeys := map[string]bool{}
 	for _, d := range providerDefaultsMap {
 		if d.envKey != "" {
@@ -145,6 +164,39 @@ func ConfigFilePath() string {
 // UpdateConfigFile sets and removes keys in the config file, keeping every
 // other line. The file is kept owner-only because it can hold API keys.
 func UpdateConfigFile(set map[string]string, remove []string) (string, error) {
+	configMu.Lock()
+	defer configMu.Unlock()
+	return updateConfigFileLocked(set, remove)
+}
+
+// SaveProviderSelection keeps model options when the saved provider stays the same.
+func SaveProviderSelection(name string) (string, error) {
+	configMu.Lock()
+	defer configMu.Unlock()
+	saved := loadConfigFromFile()["DIFFSTUDY_LLM_PROVIDER"]
+	if saved == "" {
+		saved = string(loadConfigLocked().Provider)
+	}
+	var remove []string
+	if name != saved {
+		remove = providerOptionKeys
+	}
+	return updateConfigFileLocked(map[string]string{"DIFFSTUDY_LLM_PROVIDER": name}, remove)
+}
+
+// SaveModelSettings persists and applies one settings change while readers are locked out.
+func SaveModelSettings(set map[string]string, remove []string) (Config, []string, error) {
+	configMu.Lock()
+	defer configMu.Unlock()
+	loadConfigLocked()
+	if _, err := updateConfigFileLocked(set, remove); err != nil {
+		return Config{}, nil, err
+	}
+	overridden := applySavedConfigLocked(set, remove)
+	return loadConfigLocked(), overridden, nil
+}
+
+func updateConfigFileLocked(set map[string]string, remove []string) (string, error) {
 	file := ConfigFilePath()
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return "", err
@@ -165,6 +217,8 @@ func UpdateConfigFile(set map[string]string, remove []string) (string, error) {
 			}
 			lines = append(lines, line)
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
 	keys := make([]string, 0, len(set))
 	for k := range set {
@@ -174,17 +228,24 @@ func UpdateConfigFile(set map[string]string, remove []string) (string, error) {
 	for _, k := range keys {
 		lines = append(lines, k+"="+set[k])
 	}
-	if err := os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	staged, err := os.CreateTemp(filepath.Dir(file), ".config-*")
+	if err != nil {
 		return "", err
 	}
-	// WriteFile's mode only applies when the file is created; tighten an older, looser file too.
-	return file, os.Chmod(file, 0o600)
+	defer os.Remove(staged.Name())
+	_, writeErr := staged.WriteString(strings.Join(lines, "\n") + "\n")
+	if err := errors.Join(writeErr, staged.Close()); err != nil {
+		return "", err
+	}
+	return file, os.Rename(staged.Name(), file)
 }
 
 // ShellOverrides lists keys just saved to the config file that the user's shell
 // sets to something else. The shell wins over the config file, so the saved
 // values do nothing until these are unset.
 func ShellOverrides(saved map[string]string) []string {
+	configMu.Lock()
+	defer configMu.Unlock()
 	keys := make([]string, 0, len(saved))
 	for k := range saved {
 		keys = append(keys, k)
@@ -241,8 +302,20 @@ func loadConfigFromFile() map[string]string {
 }
 
 func LoadConfig() Config {
+	configMu.Lock()
+	defer configMu.Unlock()
+	return loadConfigLocked()
+}
+
+func loadConfigLocked() Config {
 	fileCfg := loadConfigFromFile()
+	fileProvider := fileCfg["DIFFSTUDY_LLM_PROVIDER"]
+	envProvider := os.Getenv("DIFFSTUDY_LLM_PROVIDER")
+	otherProvider := fileProvider != "" && envProvider != "" && fileProvider != envProvider
 	for k, v := range fileCfg {
+		if otherProvider && slices.Contains(providerOptionKeys, k) {
+			continue
+		}
 		if os.Getenv(k) == "" {
 			_ = os.Setenv(k, v)
 			valuesLoadedFromConfigFile[k] = v
@@ -260,8 +333,11 @@ func LoadConfig() Config {
 		source = "default"
 	}
 
+	var providerErr error
 	if msg, removed := removedProviders[provider]; removed {
-		fmt.Fprintln(os.Stderr, "Warning: "+msg)
+		providerErr = errors.New(msg)
+	} else if _, known := providerDefaultsMap[provider]; !known {
+		providerErr = fmt.Errorf("Unknown LLM provider: %s. Use 'openai', 'anthropic', 'google', 'ollama', 'lmstudio', 'claude-code', 'codex', 'cursor-cli', 'antigravity', or 'pi'.", provider)
 	}
 
 	d, ok := providerDefaultsMap[provider]
@@ -278,20 +354,19 @@ func LoadConfig() Config {
 
 	temp, _ := strconv.ParseFloat(defaultStr(os.Getenv("DIFFSTUDY_TEMPERATURE"), "0.3"), 64)
 	maxTokens, _ := strconv.Atoi(defaultStr(os.Getenv("DIFFSTUDY_MAX_TOKENS"), "4096"))
-	baseURL := os.Getenv("DIFFSTUDY_BASE_URL")
-	if baseURL == "" {
-		baseURL = d.baseURL
-	}
+	baseURL := ProviderBaseURL(provider)
 
 	return Config{
 		ProviderSource: source,
 		Provider:       provider,
 		Model:          defaultStr(os.Getenv("DIFFSTUDY_MODEL"), d.model),
+		Effort:         strings.TrimSpace(os.Getenv("DIFFSTUDY_EFFORT")),
 		APIKey:         apiKey,
 		BaseURL:        baseURL,
 		Temperature:    temp,
 		MaxTokens:      maxTokens,
 		UseCLI:         d.cli,
+		Err:            providerErr,
 	}
 }
 
@@ -321,7 +396,200 @@ func IsCLIProvider(name string) bool {
 	return providerDefaultsMap[LLMProvider(name)].cli
 }
 
+// LLMProviders lists every provider, in the order the web settings show them.
+var LLMProviders = []LLMProvider{
+	ProviderOpenAI, ProviderAnthropic, ProviderGoogle, ProviderOllama, ProviderLMStudio,
+	ProviderClaude, ProviderCodex, ProviderCursor, ProviderAntigravity, ProviderPi,
+}
+
+var providerLabels = map[LLMProvider]string{
+	ProviderClaude:      "Claude Code",
+	ProviderCodex:       "Codex",
+	ProviderCursor:      "Cursor",
+	ProviderAntigravity: "Antigravity",
+	ProviderPi:          "Pi",
+	ProviderOpenAI:      "OpenAI API",
+	ProviderAnthropic:   "Anthropic API",
+	ProviderGoogle:      "Google AI API",
+	ProviderOllama:      "Ollama",
+	ProviderLMStudio:    "LM Studio",
+}
+
+// ProviderLabel is the provider's name for people.
+func ProviderLabel(p LLMProvider) string {
+	return providerLabels[p]
+}
+
+// ProviderKind is "cli" (a signed-in subscription CLI), "api" (an API key) or
+// "local" (a model server on this machine).
+func ProviderKind(p LLMProvider) string {
+	d := providerDefaultsMap[p]
+	switch {
+	case d.cli:
+		return "cli"
+	case d.noAPIKey:
+		return "local"
+	}
+	return "api"
+}
+
+// ProviderDefaultModel is the model a provider uses when $DIFFSTUDY_MODEL is
+// unset. For CLIs it is a placeholder for "the CLI's own default"; API and
+// local providers have none.
+func ProviderDefaultModel(p LLMProvider) string {
+	return providerDefaultsMap[p].model
+}
+
+// ProviderBaseURL is $DIFFSTUDY_BASE_URL, else the provider's own (local servers only).
+func ProviderBaseURL(p LLMProvider) string {
+	if v := os.Getenv("DIFFSTUDY_BASE_URL"); v != "" {
+		return v
+	}
+	return providerDefaultsMap[p].baseURL
+}
+
+// resolvedModels holds the models picked for API and local providers with no
+// model set, by ResolvedModelKey.
+var resolvedModels sync.Map
+
+// ResolvedModelKey identifies a provider, server and key for RememberResolvedModel.
+func ResolvedModelKey(c Config) string {
+	return string(c.Provider) + "\x00" + c.BaseURL + "\x00" + c.APIKey
+}
+
+// RememberResolvedModel records the model picked for c, for EffectiveModel.
+func RememberResolvedModel(c Config, model string) {
+	resolvedModels.Store(ResolvedModelKey(c), model)
+}
+
+// EffectiveModel is the model a run uses: the configured one, else the one
+// already picked from the provider's list, else "".
+func EffectiveModel(c Config) string {
+	if c.Model != "" {
+		return c.Model
+	}
+	if v, ok := resolvedModels.Load(ResolvedModelKey(c)); ok {
+		return v.(string)
+	}
+	return ""
+}
+
+// ModelLabel is provider/model, or just the provider before a model has been picked.
+func ModelLabel(c Config) string {
+	if model := EffectiveModel(c); model != "" {
+		return string(c.Provider) + "/" + model
+	}
+	return string(c.Provider)
+}
+
+var safeModelName = regexp.MustCompile(`^[A-Za-z0-9][\w.:/@\-\[\]=,]{0,199}$`)
+
+// IsSafeModelName reports whether model can be passed to a CLI as one
+// argument: one that looks like a flag could change what the CLI does.
+func IsSafeModelName(model string) bool {
+	return safeModelName.MatchString(model)
+}
+
+// ExplicitCLIModel is the model to pass to a CLI, or "" to leave the CLI on
+// its own default.
+func ExplicitCLIModel(c Config) string {
+	model := strings.TrimSpace(c.Model)
+	if model == "" || model == providerDefaultsMap[c.Provider].model || !IsSafeModelName(model) {
+		return ""
+	}
+	return model
+}
+
+// effortLevels are the thinking levels each provider accepts, in increasing
+// order. Providers not listed take none: Cursor bakes it into the model id,
+// and the API clients send a fixed temperature that reasoning models reject.
+var effortLevels = map[LLMProvider][]string{
+	ProviderClaude:      {"low", "medium", "high", "xhigh", "max"},
+	ProviderCodex:       {"minimal", "low", "medium", "high", "xhigh", "ultra", "max"},
+	ProviderAntigravity: {"low", "medium", "high", "xhigh", "max"},
+	ProviderPi:          {"off", "minimal", "low", "medium", "high", "xhigh", "max"},
+}
+
+// EffortLevels lists the provider's thinking levels, or nil when it takes none.
+func EffortLevels(p LLMProvider) []string {
+	return effortLevels[p]
+}
+
+var codexEffortToken = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+
+// ExplicitEffort is the thinking level to pass, or "" when unset or the
+// provider cannot take it. Codex validates catalog levels itself.
+func ExplicitEffort(c Config) string {
+	effort := strings.TrimSpace(c.Effort)
+	if (c.Provider == ProviderCodex && codexEffortToken.MatchString(effort)) || slices.Contains(effortLevels[c.Provider], effort) {
+		return effort
+	}
+	return ""
+}
+
+// ModelCacheIdentity identifies the effective settings that can change an answer.
+func ModelCacheIdentity(c Config) string {
+	data, _ := json.Marshal([]any{c.Provider, EffectiveModel(c), ExplicitEffort(c), c.BaseURL, strconv.FormatFloat(c.Temperature, 'g', -1, 64), c.MaxTokens, c.APIKey})
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// ShellOwnedKeys lists which of keys the user's shell sets.
+func ShellOwnedKeys(keys []string) []string {
+	configMu.Lock()
+	defer configMu.Unlock()
+	out := []string{}
+	for _, k := range keys {
+		if shellOwns(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+func shellOwns(key string) bool {
+	current := os.Getenv(key)
+	return current != "" && valuesLoadedFromConfigFile[key] != current
+}
+
+func applySavedConfigLocked(set map[string]string, remove []string) []string {
+	provider := set["DIFFSTUDY_LLM_PROVIDER"]
+	providerOverridden := provider != "" && shellOwns("DIFFSTUDY_LLM_PROVIDER") && os.Getenv("DIFFSTUDY_LLM_PROVIDER") != provider
+	forOtherProvider := func(key string) bool {
+		return providerOverridden && slices.Contains(providerOptionKeys, key)
+	}
+	overridden := []string{}
+	for k, v := range set {
+		if forOtherProvider(k) {
+			continue
+		}
+		if shellOwns(k) {
+			if os.Getenv(k) != v {
+				overridden = append(overridden, k)
+			}
+			continue
+		}
+		_ = os.Setenv(k, v)
+		valuesLoadedFromConfigFile[k] = v
+	}
+	for _, k := range remove {
+		if forOtherProvider(k) {
+			continue
+		}
+		if shellOwns(k) {
+			overridden = append(overridden, k)
+			continue
+		}
+		_ = os.Unsetenv(k)
+		delete(valuesLoadedFromConfigFile, k)
+	}
+	sort.Strings(overridden)
+	return overridden
+}
+
 func IsLLMAvailable(c Config) bool {
+	if c.Err != nil {
+		return false
+	}
 	if c.UseCLI || c.Provider == ProviderOllama || c.Provider == ProviderLMStudio {
 		return true
 	}

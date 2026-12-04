@@ -16,6 +16,13 @@ type ChatCapable interface {
 	Chat(messages []llm.ChatMessage) (llm.LLMResponse, error)
 }
 
+func clientCacheIdentity(client ChatCapable) string {
+	if identified, ok := client.(interface{ CacheIdentity() string }); ok {
+		return identified.CacheIdentity()
+	}
+	return ""
+}
+
 // SkillRunResult is one model answer for a diff.
 type SkillRunResult struct {
 	SkillID  string          `json:"skillId"`
@@ -135,9 +142,11 @@ func RunSkillOnDiffs(client ChatCapable, skillID string, diffs []git.ParsedDiff,
 	diffHash := HashDiffs(diffs)
 	cache := cacheOf(o.Cache)
 	cacheable := id != SocraticTutor && len(o.History) == 0 && o.Message == ""
-	key := CacheKey{SkillID: id, DiffHash: diffHash, Format: built.Format, Theme: o.Theme, Focus: o.Focus, Variant: o.Variant}.String()
+	key := func() string {
+		return CacheKey{Model: clientCacheIdentity(client), SkillID: id, DiffHash: diffHash, Format: built.Format, Theme: o.Theme, Focus: o.Focus, Variant: o.Variant}.String()
+	}
 	if cacheable && !o.Refresh {
-		if hit, ok := cache.Get(key); ok {
+		if hit, ok := cache.Get(key()); ok {
 			hit.Cached = true
 			return hit, nil
 		}
@@ -172,7 +181,7 @@ func RunSkillOnDiffs(client ChatCapable, skillID string, diffs []git.ParsedDiff,
 		result.HTML = ExtractHTMLDocument(response.Content)
 	}
 	if cacheable {
-		cache.Set(key, result)
+		cache.Set(key(), result)
 	}
 	return result, nil
 }
@@ -195,10 +204,12 @@ type PromptRun struct {
 func RunPromptOnDiffs(client ChatCapable, diffs []git.ParsedDiff, run PromptRun) (SkillRunResult, error) {
 	cache := cacheOf(run.Cache)
 	diffHash := HashDiffs(diffs)
-	key := CacheKey{SkillID: run.ID, DiffHash: diffHash, Focus: run.Focus}.String()
+	key := func() string {
+		return CacheKey{Model: clientCacheIdentity(client), SkillID: run.ID, DiffHash: diffHash, Focus: run.Focus}.String()
+	}
 	cacheable := len(run.History) == 0
 	if cacheable && !run.Refresh {
-		if hit, ok := cache.Get(key); ok {
+		if hit, ok := cache.Get(key()); ok {
 			hit.Cached = true
 			return hit, nil
 		}
@@ -224,7 +235,7 @@ func RunPromptOnDiffs(client ChatCapable, diffs []git.ParsedDiff, run PromptRun)
 		CreatedAt:  time.Now(),
 	}
 	if cacheable {
-		cache.Set(key, result)
+		cache.Set(key(), result)
 	}
 	return result, nil
 }
@@ -232,11 +243,16 @@ func RunPromptOnDiffs(client ChatCapable, diffs []git.ParsedDiff, run PromptRun)
 // ListCachedResults is the latest cached result per skill for a diff.
 // Answers to specific questions (runs with a focus) are left out.
 func ListCachedResults(diffHash string, cache *ResultCache[SkillRunResult]) []SkillRunResult {
+	return ListCachedModelResults(diffHash, cache, "")
+}
+
+// ListCachedModelResults returns ready results for the effective model settings.
+func ListCachedModelResults(diffHash string, cache *ResultCache[SkillRunResult], model string) []SkillRunResult {
 	latest := map[string]SkillRunResult{}
 	order := []string{}
 	for _, r := range cacheOf(cache).ValuesMatching(func(key string) bool {
-		parts := strings.Split(key, "|")
-		return len(parts) > 1 && parts[1] == diffHash
+		parts := strings.SplitN(key, "|", 4)
+		return len(parts) > 2 && parts[0] == model && parts[2] == diffHash
 	}) {
 		if GetSkillEntry(r.SkillID) == nil || r.Focus != "" {
 			continue

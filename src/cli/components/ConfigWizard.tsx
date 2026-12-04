@@ -4,7 +4,7 @@ import {
     loadConfig,
     getCLIAuthCommand,
     getCLIAuthHint,
-    updateConfigFile,
+    saveProviderSelection,
     shellOverrides,
     formatShellOverrides,
     LLMProvider,
@@ -174,10 +174,14 @@ async function isLocalProviderRunning(provider: ProviderInfo): Promise<boolean> 
 
 type Screen = 'main' | 'select' | 'api-setup' | 'cli-auth' | 'model-select' | 'status' | 'success';
 
-/** Save settings to the config file; returns the error message on failure. */
+/**
+ * Save settings to the config file; returns the error message on failure. A
+ * model and thinking level belong to one provider, so choosing a provider
+ * drops the ones it does not set.
+ */
 function trySave(values: Record<string, string>): string | null {
     try {
-        updateConfigFile(values);
+        saveProviderSelection(values);
         return null;
     } catch (error) {
         return error instanceof Error ? error.message : String(error);

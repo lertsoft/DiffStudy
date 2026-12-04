@@ -32,6 +32,7 @@ func HashDiffs(diffs []git.ParsedDiff) string {
 
 // CacheKey identifies one cached run.
 type CacheKey struct {
+	Model    string
 	SkillID  string
 	DiffHash string
 	Format   string
@@ -41,9 +42,9 @@ type CacheKey struct {
 	Variant string
 }
 
-// String is `skill|diffHash|format|theme|focus[|variant]`, as in TypeScript.
+// String includes model identity before the diff and prompt fields.
 func (k CacheKey) String() string {
-	key := strings.Join([]string{k.SkillID, k.DiffHash, k.Format, k.Theme, k.Focus}, "|")
+	key := strings.Join([]string{k.Model, k.SkillID, k.DiffHash, k.Format, k.Theme, k.Focus}, "|")
 	if k.Variant != "" {
 		key += "|" + k.Variant
 	}

@@ -1,11 +1,12 @@
 import OpenAI from 'openai';
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { Config, getCLIAuthCommand, getCLIAuthHint, harnessEnv } from '../config';
+import { Config, explicitCLIModel, explicitEffort, getCLIAuthCommand, getCLIAuthHint, harnessEnv, modelCacheIdentity } from '../config';
 import { spawn } from 'child_process';
 import { harnessProcessEnv, harnessWorkdir } from '../harness/path';
 import { piBackendViolation, piDefaultProviderSelector, type PiAuthCheck } from '../harness/pi';
 import { diagnoseHarnessFailure, harnessCommand, type HarnessId } from '../harness/registry';
+import { resolveDefaultModel } from '../harness/models';
 
 export { harnessWorkdir } from '../harness/path';
 export { piBackendViolation, piDefaultProviderSelector, type PiAuthCheck } from '../harness/pi';
@@ -37,12 +38,19 @@ export interface LLMResponse {
 
 export class LLMClient {
     private config: Config;
+
+    get cacheIdentity(): string {
+        return modelCacheIdentity(this.config);
+    }
     private openaiClient?: OpenAI;
     private anthropicClient?: Anthropic;
     private googleClient?: GoogleGenerativeAI;
+    /** The model API and local providers send; filled from the provider's list when none is configured. */
+    private model: string;
 
     constructor(config: Config) {
         this.config = config;
+        this.model = config.model;
         this.initializeClient();
     }
 
@@ -79,6 +87,7 @@ export class LLMClient {
         if (this.config.useCLI) {
             return this.chatCLI(messages);
         }
+        await this.ensureModel();
 
         switch (this.config.provider) {
             case 'openai':
@@ -140,7 +149,8 @@ export class LLMClient {
      * Execute Claude Code headless: claude -p, limited to read-only tools.
      */
     private async execClaudeCLI(prompt: string): Promise<string> {
-        return this.execCLIWithStdin(harnessCommand('claude-code'), ['-p', '--tools', 'Read,Glob,Grep', '--no-session-persistence'], prompt, {
+        const args = ['-p', '--tools', 'Read,Glob,Grep', '--no-session-persistence', ...this.modelArgs('--model'), ...this.effortArgs('--effort')];
+        return this.execCLIWithStdin(harnessCommand('claude-code'), args, prompt, {
             harness: 'claude-code',
             authCommand: getCLIAuthCommand('claude-code'),
             authHint: getCLIAuthHint('claude-code'),
@@ -158,7 +168,7 @@ export class LLMClient {
         };
         // `--trust` only covers the empty harness workdir; headless runs
         // otherwise stop at the workspace trust prompt.
-        const args = ['-p', '--trust', '--mode', 'ask'];
+        const args = ['-p', '--trust', '--mode', 'ask', ...this.modelArgs('--model')];
         const command = harnessCommand('cursor-cli');
 
         try {
@@ -183,7 +193,12 @@ export class LLMClient {
     private async execCodexCLI(prompt: string): Promise<string> {
         return this.execCLIWithStdin(
             harnessCommand('codex'),
-            ['exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '-'],
+            [
+                'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral',
+                ...this.modelArgs('--model'),
+                ...this.effortArgs('-c').map((arg) => (arg === '-c' ? arg : `model_reasoning_effort="${arg}"`)),
+                '-',
+            ],
             prompt,
             {
                 harness: 'codex',
@@ -198,7 +213,8 @@ export class LLMClient {
      * Slash commands are disabled so diff text can never expand into one.
      */
     private async execAntigravityCLI(prompt: string): Promise<string> {
-        return this.execCLIWithStdin(harnessCommand('antigravity'), ['--disable-slash-commands', '--output-format', 'text'], prompt, {
+        const args = ['--disable-slash-commands', '--output-format', 'text', ...this.modelArgs('--model'), ...this.effortArgs('--effort')];
+        return this.execCLIWithStdin(harnessCommand('antigravity'), args, prompt, {
             harness: 'antigravity',
             authCommand: getCLIAuthCommand('antigravity'),
             authHint: getCLIAuthHint('antigravity'),
@@ -216,7 +232,7 @@ export class LLMClient {
             authCommand: getCLIAuthCommand('pi'),
             authHint: getCLIAuthHint('pi'),
         };
-        const model = this.config.model && this.config.model !== 'pi' ? this.config.model : undefined;
+        const model = explicitCLIModel(this.config);
         const env = harnessEnv();
         const command = harnessCommand('pi');
 
@@ -246,7 +262,19 @@ export class LLMClient {
 
         const args = ['-p', '--no-session', '--no-approve', '--no-mcp', '--tools', 'read,grep,find,ls'];
         if (model) args.push('--model', model);
+        args.push(...this.effortArgs('--thinking'));
         return this.execCLIWithStdin(command, args, prompt, authOptions);
+    }
+
+    /** `[flag, model]` when a model was chosen; nothing leaves the CLI on its own default. */
+    private modelArgs(flag: string): string[] {
+        const model = explicitCLIModel(this.config);
+        return model ? [flag, model] : [];
+    }
+
+    private effortArgs(flag: string): string[] {
+        const effort = explicitEffort(this.config);
+        return effort ? [flag, effort] : [];
     }
 
     /**
@@ -339,17 +367,31 @@ export class LLMClient {
         return `\n${lines.join('\n')}`;
     }
 
+    private async ensureModel(): Promise<void> {
+        if (!this.model) this.model = await resolveDefaultModel(this.config);
+    }
+
+    /**
+     * OpenAI's reasoning models (o-series, GPT-5 and later) reject `temperature`
+     * and `max_tokens`; they take `max_completion_tokens` instead.
+     */
+    private openAIOptions(): { temperature?: number; max_tokens?: number; max_completion_tokens?: number } {
+        if (this.config.provider === 'openai' && /^(o\d|gpt-([5-9]|\d{2,}))/i.test(this.model)) {
+            return { max_completion_tokens: this.config.maxTokens };
+        }
+        return { temperature: this.config.temperature, max_tokens: this.config.maxTokens };
+    }
+
     private async chatOpenAI(messages: ChatMessage[]): Promise<LLMResponse> {
         if (!this.openaiClient) throw new Error('OpenAI client not initialized');
 
         const response = await this.openaiClient.chat.completions.create({
-            model: this.config.model,
+            model: this.model,
             messages: messages.map(m => ({
                 role: m.role,
                 content: m.content,
             })),
-            temperature: this.config.temperature,
-            max_tokens: this.config.maxTokens,
+            ...this.openAIOptions(),
         });
 
         return {
@@ -369,7 +411,7 @@ export class LLMClient {
         const chatMessages = messages.filter(m => m.role !== 'system');
 
         const response = await this.anthropicClient.messages.create({
-            model: this.config.model,
+            model: this.model,
             max_tokens: this.config.maxTokens || 4096,
             system: systemMessage,
             messages: chatMessages.map(m => ({
@@ -393,7 +435,7 @@ export class LLMClient {
     private async chatGoogle(messages: ChatMessage[]): Promise<LLMResponse> {
         if (!this.googleClient) throw new Error('Google client not initialized');
 
-        const model = this.googleClient.getGenerativeModel({ model: this.config.model });
+        const model = this.googleClient.getGenerativeModel({ model: this.model });
 
         // Convert messages to Google format
         const systemMessage = messages.find(m => m.role === 'system')?.content;
@@ -423,6 +465,7 @@ export class LLMClient {
             yield response.content;
             return;
         }
+        await this.ensureModel();
 
         switch (this.config.provider) {
             case 'openai':
@@ -445,13 +488,12 @@ export class LLMClient {
         if (!this.openaiClient) return;
 
         const stream = await this.openaiClient.chat.completions.create({
-            model: this.config.model,
+            model: this.model,
             messages: messages.map(m => ({
                 role: m.role,
                 content: m.content,
             })),
-            temperature: this.config.temperature,
-            max_tokens: this.config.maxTokens,
+            ...this.openAIOptions(),
             stream: true,
         });
 
@@ -468,7 +510,7 @@ export class LLMClient {
         const chatMessages = messages.filter(m => m.role !== 'system');
 
         const stream = await this.anthropicClient.messages.create({
-            model: this.config.model,
+            model: this.model,
             max_tokens: this.config.maxTokens || 4096,
             system: systemMessage,
             messages: chatMessages.map(m => ({

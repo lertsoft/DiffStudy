@@ -17,6 +17,7 @@ export function hashDiffs(diffs: ParsedDiff[]): string {
 }
 
 export interface SkillCacheKeyParts {
+    model?: string;
     skillId: string;
     diffHash: string;
     format?: string;
@@ -27,7 +28,7 @@ export interface SkillCacheKeyParts {
 }
 
 export function buildSkillCacheKey(parts: SkillCacheKeyParts): string {
-    const key = [parts.skillId, parts.diffHash, parts.format || '', parts.theme || '', parts.focus || ''].join('|');
+    const key = [parts.model || '', parts.skillId, parts.diffHash, parts.format || '', parts.theme || '', parts.focus || ''].join('|');
     return parts.variant ? `${key}|${parts.variant}` : key;
 }
 

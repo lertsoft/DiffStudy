@@ -341,6 +341,9 @@ func briefFallback(a jsonx.Obj) string {
 // requireModel is DiffStudy's own model, or the no-provider notice as a tool error.
 func (h *Handlers) requireModel(fallback, matched string) (config.Config, skills.ChatCapable, error) {
 	cfg := h.opts.LoadConfig()
+	if cfg.Err != nil {
+		return cfg, nil, toolError(cfg.Err.Error(), "")
+	}
 	if !h.opts.IsLLMAvailable(cfg) {
 		notice := h.opts.BuildNotice(cfg)
 		return cfg, nil, toolError(llm.FormatUnavailable(notice, "mcp", fallback, matched), "")
@@ -404,7 +407,7 @@ func (h *Handlers) deliverSkillRun(entry skills.SkillEntry, result skills.SkillR
 				Scope:   c.scope,
 				Focus:   c.focus,
 				Source:  "diffstudy",
-				Model:   fmt.Sprintf("%s/%s", c.cfg.Provider, c.cfg.Model),
+				Model:   config.ModelLabel(c.cfg),
 			})
 			if err != nil {
 				return skillDelivery{}, err
@@ -659,7 +662,7 @@ func (h *Handlers) diffstudyStatus(a args, scope *errorScope, _ CallContext) (js
 		}
 		agents = strings.Join(names, ", ")
 	}
-	providerLine := fmt.Sprintf("%s/%s", cfg.Provider, cfg.Model)
+	providerLine := config.ModelLabel(cfg)
 	if available {
 		providerLine += " (ready)"
 	} else {
@@ -698,7 +701,7 @@ func (h *Handlers) diffstudyStatus(a args, scope *errorScope, _ CallContext) (js
 	structured := jsonx.Obj{
 		{Key: "version", Value: update.Version},
 		{Key: "provider", Value: string(cfg.Provider)},
-		{Key: "model", Value: cfg.Model},
+		{Key: "model", Value: config.EffectiveModel(cfg)},
 		{Key: "available", Value: available},
 	}.Opt("providerSource", cfg.ProviderSource).
 		Set("codingAgents", agentsList).

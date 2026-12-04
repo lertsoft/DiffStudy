@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -681,6 +683,48 @@ func TestCheckStreamsEachPart(t *testing.T) {
 	}
 }
 
+// The in-app Guide plays demo videos; browsers seek them with Range requests.
+func TestGuideAssetsAnswerRangeRequests(t *testing.T) {
+	handler := newTestHandler(t, "../..", noProvider, nil)
+	req := httptest.NewRequest("GET", "/guide/demos/demo-premerge-check.webm", nil)
+	req.Header.Set("Range", "bytes=0-99")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusPartialContent || w.Body.Len() != 100 || w.Header().Get("Content-Type") != "video/webm" {
+		t.Fatalf("range: %d %q len=%d", w.Code, w.Header().Get("Content-Type"), w.Body.Len())
+	}
+	if !strings.HasPrefix(w.Header().Get("Content-Range"), "bytes 0-99/") {
+		t.Errorf("Content-Range = %q", w.Header().Get("Content-Range"))
+	}
+}
+
+func TestPreflightReflectsRequestedHeaders(t *testing.T) {
+	handler := newTestHandler(t, "../..", noProvider, nil)
+	for requested, want := range map[string]string{"": "Content-Type", "content-type, x-trace": "content-type, x-trace"} {
+		req := httptest.NewRequest("OPTIONS", "/status", nil)
+		req.Header.Set("Origin", "http://localhost:3433")
+		if requested != "" {
+			req.Header.Set("Access-Control-Request-Headers", requested)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusNoContent || w.Header().Get("Access-Control-Allow-Headers") != want {
+			t.Errorf("preflight %q: %d %q", requested, w.Code, w.Header().Get("Access-Control-Allow-Headers"))
+		}
+	}
+}
+
+func TestBrowserHost(t *testing.T) {
+	for host, want := range map[string]string{"127.0.0.1": "localhost", "0.0.0.0": "localhost", "::": "localhost", "::1": "::1", "10.0.0.5": "10.0.0.5"} {
+		if got := browserHost(host); got != want {
+			t.Errorf("browserHost(%q) = %q, want %q", host, got, want)
+		}
+	}
+	if got := net.JoinHostPort(browserHost("::1"), "3433"); got != "[::1]:3433" {
+		t.Errorf("IPv6 loopback URL host = %q", got)
+	}
+}
+
 func TestFoldersRoute(t *testing.T) {
 	repo := fixtureRepo(t)
 	handler := newTestHandler(t, repo, noProvider, nil)
@@ -708,5 +752,30 @@ func TestHistoryIncludesParent(t *testing.T) {
 	}](t, got.Data)
 	if !got.Success || len(commits) != 2 || commits[0].Parent != first || commits[1].Parent != "" {
 		t.Fatalf("GET /history should carry each commit's parent: %s", got.Body)
+	}
+}
+
+func TestUnknownProviderIsAnError(t *testing.T) {
+	bad := func() config.Config {
+		return config.Config{Err: errors.New("Unknown LLM provider: typo-ai. Use 'openai'.")}
+	}
+	handler := newTestHandler(t, fixtureRepo(t), bad, nil)
+	for _, target := range []string{"/status", "/harnesses"} {
+		got := call(t, handler, "GET", target, nil)
+		if got.Code != 500 || !strings.Contains(got.Error, "Unknown LLM provider: typo-ai") {
+			t.Errorf("GET %s: %d %s", target, got.Code, got.Body)
+		}
+	}
+
+	// The dialog must still open, so the bad saved provider can be replaced.
+	got := call(t, handler, "GET", "/settings", nil)
+	settings := decode[struct {
+		Provider      string `json:"provider"`
+		ProviderError string `json:"providerError"`
+		Editable      bool   `json:"editable"`
+		Providers     []any  `json:"providers"`
+	}](t, got.Data)
+	if got.Code != 200 || settings.Provider != "" || !strings.Contains(settings.ProviderError, "typo-ai") || !settings.Editable || len(settings.Providers) != len(config.LLMProviders) {
+		t.Errorf("GET /settings with a bad provider: %d %s", got.Code, got.Body)
 	}
 }

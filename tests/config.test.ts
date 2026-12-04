@@ -87,7 +87,8 @@ describe('Config', () => {
             expect(config.provider).toBe('ollama');
             expect(config.useCLI).toBe(false);
             expect(config.baseUrl).toBe('http://localhost:11434/v1');
-            expect(config.model).toBe('llama3.2');
+            // No built-in model: the client picks the first one the server lists.
+            expect(config.model).toBe('');
         });
 
         test('should use LM Studio provider with default base URL', () => {

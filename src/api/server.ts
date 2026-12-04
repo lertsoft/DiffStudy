@@ -19,7 +19,30 @@ import {
     type GitExtractor,
     type ParsedDiff,
 } from '../git';
-import { loadConfig, isLLMAvailable, type Config } from '../config';
+import {
+    LLM_PROVIDERS,
+    applySavedConfig,
+    explicitEffort,
+    formatShellOverrides,
+    getConfigFilePath,
+    getEffortLevels,
+    getProviderDefaultModel,
+    modelLabel,
+    effectiveModel,
+    getProviderKind,
+    getProviderLabel,
+    isCLIProvider,
+    isLLMAvailable,
+    isLLMProvider,
+    isSafeModelName,
+    loadConfig,
+    modelCacheIdentity,
+    shellOwnedKeys,
+    updateConfigFile,
+    type Config,
+    type LLMProvider,
+} from '../config';
+import { listProviderModels, type ModelList } from '../harness/models';
 import {
     LLMClient,
     type ChatMessage,
@@ -74,7 +97,7 @@ import {
 import { buildSkillBrief, CHECK_BRIEF_ID, formatBriefCommand } from '../harness/brief';
 import { VERSION } from '../version';
 import { getHarnessSnapshots, type HarnessSnapshot } from '../harness/registry';
-import { assertHarnessNotExposed, defaultAllowedOrigins, isOriginAllowed, parsePort, resolveBindHost } from '../net';
+import { DEFAULT_WEB_PORT, assertHarnessNotExposed, defaultAllowedOrigins, isLoopbackHostname, isOriginAllowed, parsePort, resolveBindHost } from '../net';
 import { join, dirname, resolve, extname, sep, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { createHash } from 'crypto';
@@ -378,6 +401,15 @@ export interface APIServerOptions {
     config?: () => Config;
     /** Model client for a configuration. Defaults to `LLMClient`. */
     llm?: (config: Config) => ChatCapable;
+    /** Where `/models` gets a provider's models. Defaults to asking the provider's CLI. */
+    models?: (provider: LLMProvider) => Promise<ModelList>;
+}
+
+const SETTINGS_KEYS = ['DIFFSTUDY_LLM_PROVIDER', 'DIFFSTUDY_MODEL', 'DIFFSTUDY_EFFORT'];
+const MODEL_LIST_FRESH_MS = 5 * 60_000;
+
+function artifactScope(repo: string, config: Config): string {
+    return createHash('sha256').update(repo).digest('hex') + '|' + modelCacheIdentity(config);
 }
 
 function defaultHarnessSource(refresh: boolean): Promise<HarnessSnapshot[]> {
@@ -391,7 +423,19 @@ export function createAPIApp(options: APIServerOptions = {}) {
     const allowedOrigins = options.allowedOrigins ?? defaultAllowedOrigins();
     const harnessSource = options.harnesses ?? defaultHarnessSource;
     const getConfig = options.config ?? loadConfig;
-    const createLLM = options.llm ?? ((config: Config) => new LLMClient(config));
+    const createLLM = (config: Config): ChatCapable => {
+        const client = options.llm?.(config) ?? new LLMClient(config);
+        return { get cacheIdentity() { return modelCacheIdentity(config); }, chat: (messages) => client.chat(messages) };
+    };
+    const modelSource = options.models ?? ((provider: LLMProvider) => {
+        // API keys saved only in the config file reach the environment through loadConfig.
+        try { loadConfig(); } catch { /* Listing does not need a valid saved provider. */ }
+        return listProviderModels(provider);
+    });
+    const modelLists = new Map<LLMProvider, { at?: number; list: Promise<ModelList> }>();
+    // A server others can reach must not switch itself to a personal
+    // subscription CLI (see assertHarnessNotExposed), so only loopback can save.
+    const settingsEditable = isLoopbackHostname(resolveBindHost(options.hostname));
     const plainCache = new SkillResultCache<SkillRunResult>(50);
     // Library path per cached result, so a cache hit does not save a duplicate.
     const savedArtifacts = new Map<string, string>();
@@ -502,7 +546,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
         identity: { diffHash: string; focus?: string; extra?: string },
     ) => {
         const text = 'html' in body ? body.html : body.content;
-        const key = [skillId, identity.diffHash, identity.focus ?? '', identity.extra ?? '', createHash('sha256').update(text).digest('hex').slice(0, 16)].join('|');
+        const key = [artifactScope(request.context.repoDir, request.config), skillId, identity.diffHash, identity.focus ?? '', identity.extra ?? '', createHash('sha256').update(text).digest('hex').slice(0, 16)].join('|');
         const known = savedArtifacts.get(key);
         if (known && existsSync(known)) return artifactInfo(known, skillId);
 
@@ -515,7 +559,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
             label: buildArtifactLabel(project, description.slug, identity.focus),
             metadata: {
                 source: 'diffstudy',
-                model: `${config.provider}/${config.model}`,
+                model: modelLabel(config),
                 repo: context.repoDir,
                 project,
                 scope: description.scope,
@@ -670,7 +714,8 @@ export function createAPIApp(options: APIServerOptions = {}) {
                     llm: {
                         available,
                         provider: config.provider,
-                        model: config.model,
+                        model: effectiveModel(config),
+                        ...(config.effort ? { effort: config.effort } : {}),
                         providerSource: config.providerSource ?? 'default',
                     },
                     ...(available ? {} : { notice: serializeNotice(await buildNotice(config)) }),
@@ -703,6 +748,117 @@ export function createAPIApp(options: APIServerOptions = {}) {
         } catch (error) {
             return failure(c, error);
         }
+    });
+
+    // DiffStudy's model settings for the AI status dialog: the provider (a CLI
+    // harness, an API, or a local server), its model, and its thinking level.
+    // With no config, `providerError` says why the saved provider cannot be used.
+    const settingsData = (config: Config | undefined, providerError?: string) => ({
+        provider: config?.provider ?? '',
+        providerSource: config ? config.providerSource ?? 'default' : 'chosen',
+        model: !config || config.model === getProviderDefaultModel(config.provider) ? '' : config.model,
+        effort: config?.effort ?? '',
+        ...(providerError ? { providerError } : {}),
+        editable: settingsEditable,
+        configFile: getConfigFilePath(),
+        shellOverrides: shellOwnedKeys(SETTINGS_KEYS),
+        providers: LLM_PROVIDERS.map((id) => ({
+            id,
+            label: getProviderLabel(id),
+            kind: getProviderKind(id),
+            efforts: getEffortLevels(id),
+        })),
+    });
+
+    const loadModelList = async (provider: LLMProvider, refresh = false): Promise<ModelList> => {
+        const cached = modelLists.get(provider);
+        if (cached && (cached.at === undefined || (!refresh && Date.now() - cached.at < MODEL_LIST_FRESH_MS))) {
+            return cached.list;
+        }
+
+        const entry: NonNullable<typeof cached> = {
+            list: Promise.resolve().then(() => modelSource(provider)).catch((error: unknown): ModelList => ({
+                models: [], source: 'none', error: error instanceof Error ? error.message : String(error),
+            })),
+        };
+        modelLists.set(provider, entry);
+        const list = await entry.list;
+        if (list.error) modelLists.delete(provider);
+        else entry.at = Date.now();
+        return list;
+    };
+
+    // An unknown or removed saved provider must stay fixable from the dialog.
+    const currentSettings = () => {
+        let config: Config;
+        try {
+            config = getConfig();
+        } catch (error) {
+            return settingsData(undefined, error instanceof Error ? error.message : String(error));
+        }
+        return settingsData(config);
+    };
+
+    app.get('/settings', (c) => {
+        try {
+            return c.json({ success: true, data: currentSettings() });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    app.post('/settings', async (c) => {
+        if (!settingsEditable) {
+            return c.json({ success: false, error: 'Settings can only be changed when DiffStudy serves on this machine only (a loopback address).', code: 'settings-locked' }, 403);
+        }
+        const body = await readBody(c);
+        const provider = str(body.provider);
+        if (!isLLMProvider(provider)) {
+            return c.json({ success: false, error: `Unknown provider: ${provider ?? '(none)'}` }, 400);
+        }
+        const model = str(body.model) ?? '';
+        if (model && model !== getProviderDefaultModel(provider) && !isSafeModelName(model)) {
+            return c.json({ success: false, error: `Not a model id: ${model}` }, 400);
+        }
+        const effort = str(body.effort) ?? '';
+        if (effort && !getEffortLevels(provider)?.includes(effort)) {
+            const explicitModel = model && model !== getProviderDefaultModel(provider);
+            const advertised = provider === 'codex' && explicitEffort({ provider, effort }) &&
+                (await loadModelList(provider)).models.some((option) =>
+                    (explicitModel ? option.id === model : option.default) && option.efforts?.includes(effort));
+            if (!advertised) {
+                return c.json({ success: false, error: `${getProviderLabel(provider)} has no thinking level '${effort}'.` }, 400);
+            }
+        }
+
+        const set: Record<string, string> = { DIFFSTUDY_LLM_PROVIDER: provider };
+        const remove: string[] = [];
+        if (model && model !== getProviderDefaultModel(provider)) set.DIFFSTUDY_MODEL = model;
+        else remove.push('DIFFSTUDY_MODEL');
+        if (effort) set.DIFFSTUDY_EFFORT = effort;
+        else remove.push('DIFFSTUDY_EFFORT');
+
+        try {
+            try { getConfig(); } catch { /* The submitted settings can repair an invalid saved provider. */ }
+            updateConfigFile(set, remove);
+            const overridden = applySavedConfig(set, remove);
+            const warning = formatShellOverrides(overridden);
+            return c.json({ success: true, data: { ...currentSettings(), ...(warning ? { warning } : {}) } });
+        } catch (error) {
+            return failure(c, error);
+        }
+    });
+
+    app.get('/models', async (c) => {
+        const provider = str(c.req.query('provider'));
+        if (!isLLMProvider(provider)) {
+            return c.json({ success: false, error: `Unknown provider: ${provider ?? '(none)'}` }, 400);
+        }
+        // Asking a subscription CLI runs the operator's own account; nobody else may.
+        if (!settingsEditable && isCLIProvider(provider)) {
+            return c.json({ success: false, error: 'Subscription CLI models can only be listed when DiffStudy serves on this machine only (a loopback address).', code: 'settings-locked' }, 403);
+        }
+        return c.json({ success: true, data: await loadModelList(provider, c.req.query('refresh') === '1') });
     });
 
     app.get('/harnesses', async (c) => c.json(await harnessResponse(false)));
@@ -906,12 +1062,12 @@ export function createAPIApp(options: APIServerOptions = {}) {
                 return c.json({ success: true, data: { diffHash: null, results: [] } });
             }
             const diffHash = hashDiffs(diffs);
-            const results = listCachedResults(diffHash)
+            const config = getConfig();
+            const results = listCachedResults(diffHash, defaultSkillCache, modelCacheIdentity(config))
                 .filter((result) => getSkillEntry(result.skillId))
                 .map((result) => {
                     const entry = getSkillEntry(result.skillId)!;
-                    // Saved under skillId|diffHash|focus|format|theme|textHash; cached results have no focus.
-                    const prefix = `${result.skillId}|${diffHash}||${result.format}|`;
+                    const prefix = `${artifactScope(context.repoDir, config)}|${result.skillId}|${diffHash}||${result.format}|`;
                     const suffix = `|${createHash('sha256').update(result.html ?? result.content).digest('hex').slice(0, 16)}`;
                     const saved = [...savedArtifacts.entries()]
                         .find(([key, path]) => key.startsWith(prefix) && key.endsWith(suffix) && existsSync(path));
@@ -1347,7 +1503,7 @@ async function readWorkingTree(repoDir: string): Promise<{ changedFiles: number;
     return { changedFiles, fingerprint: createHash('sha256').update(JSON.stringify(fingerprints)).digest('hex') };
 }
 
-export async function startAPIServer(port: number = 3000, options: APIServerOptions = {}) {
+export async function startAPIServer(port: number = DEFAULT_WEB_PORT, options: APIServerOptions = {}) {
     const hostname = resolveBindHost(options.hostname);
     assertHarnessNotExposed(hostname, options.config ?? loadConfig);
     const app = createAPIApp(options);
@@ -1388,5 +1544,5 @@ export async function startAPIServer(port: number = 3000, options: APIServerOpti
 }
 
 if (import.meta.main) {
-    startAPIServer(parsePort(process.env.PORT, 3000)).catch(console.error);
+    startAPIServer(parsePort(process.env.PORT, DEFAULT_WEB_PORT)).catch(console.error);
 }

@@ -24,7 +24,11 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, err, nil, "")
 		return
 	}
-	cfg := s.config()
+	cfg, err := s.loadConfig()
+	if err != nil {
+		s.failure(w, err, nil, "")
+		return
+	}
 	available := config.IsLLMAvailable(cfg)
 	source := cfg.ProviderSource
 	if source == "" {
@@ -37,10 +41,13 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 		"llm": map[string]any{
 			"available":      available,
 			"provider":       cfg.Provider,
-			"model":          cfg.Model,
+			"model":          config.EffectiveModel(cfg),
 			"providerSource": source,
 		},
 		"skillsBackground": skills.SkillsBackgroundMode(),
+	}
+	if cfg.Effort != "" {
+		data["llm"].(map[string]any)["effort"] = cfg.Effort
 	}
 	if !available {
 		data["notice"] = s.buildNotice(cfg)
@@ -56,7 +63,12 @@ func (s *server) harnessResponse(w http.ResponseWriter, refresh bool) {
 		snapshots = []harness.Snapshot{}
 	}
 	var provider any
-	if cfg := s.config(); cfg.Provider != "" {
+	cfg, err := s.loadConfig()
+	if err != nil {
+		s.failure(w, err, nil, "")
+		return
+	}
+	if cfg.Provider != "" {
 		provider = cfg.Provider
 	}
 	ok(w, map[string]any{"provider": provider, "harnesses": snapshots})
@@ -340,7 +352,12 @@ func (s *server) suggest(w http.ResponseWriter, r *http.Request) {
 	if len(diffs) > 0 {
 		diffHash = skills.HashDiffs(diffs)
 	}
-	ok(w, map[string]any{"mode": mode, "diffHash": diffHash, "llmAvailable": config.IsLLMAvailable(s.config()), "suggestions": suggestions})
+	cfg, err := s.loadConfig()
+	if err != nil {
+		s.failure(w, err, nil, "")
+		return
+	}
+	ok(w, map[string]any{"mode": mode, "diffHash": diffHash, "llmAvailable": config.IsLLMAvailable(cfg), "suggestions": suggestions})
 }
 
 // cached lists results already generated for this diff, so the UI can show them as ready.
@@ -361,7 +378,12 @@ func (s *server) cached(w http.ResponseWriter, r *http.Request) {
 	}
 	diffHash := skills.HashDiffs(diffs)
 	results := []map[string]any{}
-	for _, result := range skills.ListCachedResults(diffHash, nil) {
+	cfg, err := s.loadConfig()
+	if err != nil {
+		s.failure(w, err, nil, "")
+		return
+	}
+	for _, result := range skills.ListCachedModelResults(diffHash, nil, config.ModelCacheIdentity(cfg)) {
 		entry := skills.GetSkillEntry(result.SkillID)
 		if entry == nil {
 			continue
@@ -370,8 +392,7 @@ func (s *server) cached(w http.ResponseWriter, r *http.Request) {
 		if result.HTML != "" {
 			text = result.HTML
 		}
-		// Saved under skillId|diffHash|focus|format|theme|textHash; cached results have no focus.
-		prefix := strings.Join([]string{result.SkillID, diffHash, "", result.Format, ""}, "|")
+		prefix := strings.Join([]string{artifactScope(ctx.repoDir, cfg), result.SkillID, diffHash, "", result.Format, ""}, "|")
 		suffix := "|" + sha16(text)
 		saved, found := s.saved.find(func(key, p string) bool {
 			return strings.HasPrefix(key, prefix) && strings.HasSuffix(key, suffix) && fileExists(p)

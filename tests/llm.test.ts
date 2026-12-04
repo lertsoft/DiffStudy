@@ -32,7 +32,7 @@ describe("LLMClient", () => {
             provider: 'claude-code',
             useCLI: true,
             apiKey: 'test',
-            model: 'test',
+            model: 'claude',
             spawner: mockSpawn,
         };
 
@@ -163,6 +163,31 @@ describe("LLMClient", () => {
         expect(proc.stdin.end).toHaveBeenCalled();
     });
 
+    test("a chosen model and thinking level reach each CLI in its own flags", async () => {
+        const run = async (provider: Config['provider'], model: string, effort?: string) => {
+            mockSpawn.mockClear();
+            await new LLMClient({ provider, useCLI: true, apiKey: '', model, effort, spawner: mockSpawn }).chat([{ role: 'user', content: 'x' }]);
+            return mockSpawn.mock.calls[0][1] as string[];
+        };
+
+        expect(await run('claude-code', 'opus', 'high')).toEqual(['-p', '--tools', 'Read,Glob,Grep', '--no-session-persistence', '--model', 'opus', '--effort', 'high']);
+        expect(await run('codex', 'gpt-6.2-sol', 'low')).toEqual([
+            'exec', '--sandbox', 'read-only', '--skip-git-repo-check', '--ephemeral', '--model', 'gpt-6.2-sol', '-c', 'model_reasoning_effort="low"', '-',
+        ]);
+        expect(await run('cursor-cli', 'composer-2.5', 'high')).toEqual(['-p', '--trust', '--mode', 'ask', '--model', 'composer-2.5', '--output-format', 'text']);
+        expect(await run('antigravity', 'gemini-4-neon', 'max')).toEqual(['--disable-slash-commands', '--output-format', 'text', '--model', 'gemini-4-neon', '--effort', 'max']);
+    });
+
+    test("placeholder models, unknown thinking levels and flag-like models are not passed", async () => {
+        mockSpawn.mockClear();
+        await new LLMClient({ provider: 'claude-code', useCLI: true, apiKey: '', model: 'claude', effort: 'turbo', spawner: mockSpawn }).chat([{ role: 'user', content: 'x' }]);
+        expect(mockSpawn.mock.calls[0][1]).toEqual(['-p', '--tools', 'Read,Glob,Grep', '--no-session-persistence']);
+
+        mockSpawn.mockClear();
+        await new LLMClient({ provider: 'cursor-cli', useCLI: true, apiKey: '', model: '--force', spawner: mockSpawn }).chat([{ role: 'user', content: 'x' }]);
+        expect(mockSpawn.mock.calls[0][1]).not.toContain('--force');
+    });
+
     test("CLI auth failures include a provider-specific auth hint", async () => {
         const authErrorSpawn = mock(() => {
             const proc: any = new EventEmitter();
@@ -224,6 +249,14 @@ describe("LLMClient with pi", () => {
             '-p', '--no-session', '--no-approve', '--no-mcp', '--tools', 'read,grep,find,ls', '--model', 'openai/gpt-5',
         ]);
         expect(spawn.mock.results[1].value.stdin.write.mock.calls[0][0]).toContain('User: explain diff');
+    });
+
+    test("passes the thinking level as --thinking", async () => {
+        const spawn = makePiSpawn({ status: 'ready', provider: 'openai-codex', authType: 'oauth' });
+
+        await new LLMClient({ ...piConfig(spawn), effort: 'high' }).chat([{ role: 'user', content: 'x' }]);
+
+        expect(spawn.mock.calls[1][1].slice(-4)).toEqual(['--model', 'openai/gpt-5', '--thinking', 'high']);
     });
 
     test("refuses to run pi on a Claude subscription login", async () => {

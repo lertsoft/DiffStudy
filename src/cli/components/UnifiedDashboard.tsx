@@ -23,7 +23,7 @@ import {
 } from '../../git';
 import { LLMClient, type ChatMessage } from '../../llm';
 import { createExplainPrompt, createQuestionPrompt, createReviewPrompt, createSummaryPrompt, SYSTEM_PROMPT } from '../../llm/prompts';
-import { loadConfig, isLLMAvailable, type Config } from '../../config';
+import { loadConfig, isLLMAvailable, modelLabel, type Config } from '../../config';
 import { buildUnavailableNotice, formatUnavailable, type UnavailableNotice } from '../../llm/unavailable';
 import { formatProvenance, provenanceFrom } from '../../llm/provenance';
 import {
@@ -145,7 +145,7 @@ function defaultOpenPath(target: string): void {
 
 async function defaultStartWeb(): Promise<string> {
     const { startAPIServer } = await import('../../api/server');
-    const { port, hostname } = await startAPIServer(3000);
+    const { port, hostname } = await startAPIServer();
     return `http://${hostname === '0.0.0.0' || hostname === '::' ? 'localhost' : hostname}:${port}`;
 }
 
@@ -440,10 +440,10 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
 
     const suggestions = useMemo(() => suggestSkills(subjectDiffs, skillsBackgroundMode), [subjectDiffs]);
     const readySkillIds = useMemo(
-        () => new Set(suggestions.filter((s) => peekSkillResult(s.skillId, subjectDiffs)).map((s) => s.skillId)),
+        () => new Set(suggestions.filter((s) => peekSkillResult(s.skillId, subjectDiffs, { cacheIdentity: llm?.cacheIdentity })).map((s) => s.skillId)),
         // cacheVersion bumps when a background run lands in the shared cache
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [suggestions, subjectDiffs, cacheVersion],
+        [suggestions, subjectDiffs, cacheVersion, llm],
     );
 
     useEffect(() => {
@@ -534,7 +534,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
             label: buildArtifactLabel(projectName, subjectDesc.slug, focus),
             metadata: {
                 source: 'diffstudy',
-                model: config ? `${config.provider}/${config.model}` : undefined,
+                model: config ? modelLabel(config) : undefined,
                 repo: repoRoot,
                 project: projectName,
                 scope: subjectDesc.scope,
@@ -809,7 +809,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
             return;
         }
         if (applyConfig(loaded.config) && loaded.config) {
-            sayInfo(`🤖 Using ${loaded.config.provider}/${loaded.config.model}.\nTo change it, run diffstudy config in another terminal, then /config here to re-check.`, 'success');
+            sayInfo(`🤖 Using ${modelLabel(loaded.config)}.\nTo change it, run diffstudy config in another terminal, then /config here to re-check.`, 'success');
             return;
         }
         noticeRef.current = (svc.unavailableNotice ?? ((c) => buildUnavailableNotice(c)))(loaded.config);
@@ -1331,7 +1331,7 @@ export const UnifiedDashboard: React.FC<UnifiedDashboardProps> = ({
         return entries.length > 0 ? `Chat ${entries.filter((e) => e.role === 'user').length}` : 'Chat';
     };
 
-    const aiLabel = !configChecked ? '…' : llm && config ? `🤖 ${config.provider}/${config.model}` : 'No AI · /config';
+    const aiLabel = !configChecked ? '…' : llm && config ? `🤖 ${modelLabel(config)}` : 'No AI · /config';
 
     const footer = (): { text: string; color?: string } => {
         if (typing) {

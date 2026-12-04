@@ -341,7 +341,9 @@ would let other people's requests spend your subscription.
 
 ## Web UI
 
-`diffstudy web` opens the Web UI in your browser (`-p` picks the port).
+`diffstudy web` opens the Web UI in your browser on port 3433 (`-p` picks another port).
+
+> **Why 3433:** it spells "DIFF" on a phone keypad. It also stays clear of 3000, which many dev servers use.
 
 - **Targets.** Tabs across the top pick what to read: Local, Staged, Commit, Compare (two commits), Branch, or Project. The **Repo** button opens another local clone.
 - **Reading route.** The changed files are listed as stations in reading order: source, then tests, then docs and config. Lockfiles, generated, minified, vendored and binary files are listed under "Left out". Mark a station read with `Space`; read marks are kept in the browser until that file's changes change.
@@ -464,8 +466,16 @@ agy
 pi
 ```
 
-Pi uses whichever model it is set up with; set `DIFFSTUDY_MODEL` (for example
-`openai/gpt-5`) to pick a different Pi model for DiffStudy. Pi can sign in to
+Each CLI runs its own default model unless you pick one. Choose the CLI, model
+and thinking level in the Web UI's **AI status** dialog (it lists the models
+each CLI offers and saves to the config file), or set them yourself:
+`DIFFSTUDY_MODEL` (passed as `--model`; for Pi, `<provider>/<model>` such as
+`openai/gpt-5`) and `DIFFSTUDY_EFFORT` (Claude Code and Antigravity take
+`low`…`max` as `--effort`, Codex takes `minimal`…`max` as
+`model_reasoning_effort`, Pi takes `off`…`max` as `--thinking`). Cursor puts the
+thinking level in the model id, so pick a variant such as `gpt-5.6-sol-high`.
+
+Pi can sign in to
 other providers' subscriptions itself, and not all of them allow that. Before
 each run DiffStudy asks Pi which account it will use (`pi auth check`, which
 never prints the credential). It refuses to run through Pi on a Claude
@@ -558,7 +568,7 @@ diffstudy config
 Or set environment variables directly:
 
 ```bash
-# Use Ollama
+# Use Ollama (without DIFFSTUDY_MODEL, the first model Ollama lists is used)
 export DIFFSTUDY_LLM_PROVIDER=ollama
 export DIFFSTUDY_MODEL=llama3.2
 
@@ -585,7 +595,8 @@ export DIFFSTUDY_LLM_PROVIDER=anthropic
 export GOOGLE_AI_API_KEY=...
 export DIFFSTUDY_LLM_PROVIDER=google
 
-# Optional: Custom model
+# Optional: Pick a model. Without one, DiffStudy asks the API which models
+# your key can use and takes the first (for OpenAI, the newest chat model).
 export DIFFSTUDY_MODEL=gpt-4o-mini
 
 # Optional: Send requests through a proxy or gateway instead of the public API
@@ -718,7 +729,7 @@ and `repo`.
 
 ```bash
 # Start API server
-diffstudy serve --api --port 3000
+diffstudy serve --api   # default port 3433
 
 # No model call
 GET  /status                        # Version, repo, provider, and the setup notice when there is none

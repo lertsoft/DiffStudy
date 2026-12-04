@@ -32,7 +32,7 @@ import {
     type ParsedDiff,
 } from '../git';
 import { VERSION } from '../version';
-import { loadConfig, isLLMAvailable, type Config } from '../config';
+import { loadConfig, isLLMAvailable, effectiveModel, modelLabel, type Config } from '../config';
 import {
     LLMClient,
     createExplainPrompt,
@@ -377,7 +377,7 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                 scope: context.scope,
                 focus: context.focus,
                 source: 'diffstudy',
-                model: `${context.config.provider}/${context.config.model}`,
+                model: modelLabel(context.config),
             });
             savedRuns.set(key, savedPath);
             const saved = entryForPath(savedPath);
@@ -481,14 +481,14 @@ export function createMCPHandlers(deps: MCPDependencies = {}) {
                 ? [defaultRepoDir(), ...(deps.allowedRepoRoots ?? (process.env.DIFFSTUDY_ALLOWED_REPO_ROOTS || '').split(delimiter).map((root) => root.trim()).filter(Boolean))]
                 : undefined;
             const provider = config?.provider ?? 'unknown';
-            const model = config?.model ?? '';
+            const model = config ? effectiveModel(config) : '';
             const agents = notice.found.length > 0 ? notice.found.map((h) => `${h.name} (${h.status})`).join(', ') : 'none found';
 
             const lines = [
                 '# DiffStudy status',
                 '',
                 `- Version: ${VERSION}`,
-                `- AI provider: ${config ? `${provider}/${model}` : 'none'}${available ? ' (ready)' : ' (not set up)'}${config?.providerSource ? `, ${config.providerSource}` : ''}`,
+                `- AI provider: ${config ? modelLabel(config) : 'none'}${available ? ' (ready)' : ' (not set up)'}${config?.providerSource ? `, ${config.providerSource}` : ''}`,
                 configError ? `- Configuration error: ${configError}` : null,
                 `- Coding-agent CLIs: ${agents}`,
                 repo ? `- Repository: ${repo.path}${repo.isGitRepo ? (repo.branch ? ` (branch ${repo.branch})` : '') : ' (not a git repository)'}` : null,

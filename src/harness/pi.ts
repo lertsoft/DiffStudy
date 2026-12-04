@@ -52,20 +52,25 @@ export function piBackendViolation(check: PiAuthCheck, env: NodeJS.ProcessEnv): 
  * settings file (not its credentials). Null when Pi has no default.
  */
 export function piDefaultProviderSelector(env: NodeJS.ProcessEnv): string[] | null {
+    const { provider, model } = piDefaults(env);
+    if (provider) return ['--provider', provider];
+    if (model) return ['--model', model];
+    return null;
+}
+
+/** Pi's default provider and model from its settings file (not its credentials); empty when unreadable. */
+export function piDefaults(env: NodeJS.ProcessEnv): { provider?: string; model?: string } {
     const agentDir = env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent');
     try {
         const settings = JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf-8')) as {
             defaultProvider?: unknown;
             defaultModel?: unknown;
         };
-        if (typeof settings.defaultProvider === 'string' && settings.defaultProvider) {
-            return ['--provider', settings.defaultProvider];
-        }
-        if (typeof settings.defaultModel === 'string' && settings.defaultModel) {
-            return ['--model', settings.defaultModel];
-        }
+        return {
+            ...(typeof settings.defaultProvider === 'string' && settings.defaultProvider ? { provider: settings.defaultProvider } : {}),
+            ...(typeof settings.defaultModel === 'string' && settings.defaultModel ? { model: settings.defaultModel } : {}),
+        };
     } catch {
-        // No readable settings: Pi has no default we can check.
+        return {};
     }
-    return null;
 }

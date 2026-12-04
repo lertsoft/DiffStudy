@@ -119,3 +119,49 @@ func TestUpdateConfigFileKeepsOtherLinesAndIsOwnerOnly(t *testing.T) {
 		t.Error("provider lookups are wrong")
 	}
 }
+
+func TestSaveProviderSelectionPreservesOptionsForSameProvider(t *testing.T) {
+	t.Setenv("DIFFSTUDY_HOME", t.TempDir())
+	if _, err := UpdateConfigFile(map[string]string{
+		"DIFFSTUDY_LLM_PROVIDER": "codex", "DIFFSTUDY_MODEL": "gpt-6.2-sol", "DIFFSTUDY_EFFORT": "ultra",
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SaveProviderSelection("codex"); err != nil {
+		t.Fatal(err)
+	}
+	saved := loadConfigFromFile()
+	if saved["DIFFSTUDY_MODEL"] != "gpt-6.2-sol" || saved["DIFFSTUDY_EFFORT"] != "ultra" {
+		t.Fatalf("reselecting Codex cleared its settings: %v", saved)
+	}
+	if _, err := SaveProviderSelection("claude-code"); err != nil {
+		t.Fatal(err)
+	}
+	saved = loadConfigFromFile()
+	if saved["DIFFSTUDY_LLM_PROVIDER"] != "claude-code" || saved["DIFFSTUDY_MODEL"] != "" || saved["DIFFSTUDY_EFFORT"] != "" {
+		t.Fatalf("switching providers retained Codex settings: %v", saved)
+	}
+}
+
+// An unknown or removed provider is an error, as the TypeScript loadConfig() throws.
+func TestLoadConfigRejectsUnknownAndRemovedProviders(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DIFFSTUDY_HOME", "")
+	for provider, want := range map[string]string{
+		"gemini-cli": "was removed",
+		"typo-ai":    "Unknown LLM provider: typo-ai",
+	} {
+		t.Setenv("DIFFSTUDY_LLM_PROVIDER", provider)
+		cfg := LoadConfig()
+		if cfg.Err == nil || !strings.Contains(cfg.Err.Error(), want) {
+			t.Errorf("%s: Err = %v, want it to contain %q", provider, cfg.Err, want)
+		}
+		if IsLLMAvailable(cfg) {
+			t.Errorf("%s: a config with an error must not be available", provider)
+		}
+	}
+	t.Setenv("DIFFSTUDY_LLM_PROVIDER", "ollama")
+	if cfg := LoadConfig(); cfg.Err != nil {
+		t.Errorf("ollama: unexpected error %v", cfg.Err)
+	}
+}

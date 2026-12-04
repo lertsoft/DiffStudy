@@ -98,6 +98,43 @@ Feeds the Repository dialog's folder picker. Lists subfolders (hidden ones
 skipped, `repo` set when the folder holds `.git`) only inside the allowed roots;
 a `path` outside them answers 403 `repo-not-allowed`.
 
+### `GET /settings`, `POST /settings { provider, model?, effort? }`
+
+```ts
+{
+  provider: string;        // '' when the saved provider is unknown or removed
+  providerError?: string;  // why the saved provider cannot be used; pick another and POST to replace it
+  providerSource: 'chosen' | 'detected' | 'default';
+  model: string;           // '' is the provider's default (a CLI's own; for an API or local server, the first model it lists)
+  effort: string;          // '' is the provider's default thinking level
+  editable: boolean;       // false off loopback: POST answers 403 settings-locked
+  configFile: string;
+  shellOverrides: string[]; // DIFFSTUDY_* settings the shell sets, which win over the file
+  providers: { id: string; label: string; kind: 'cli' | 'api' | 'local'; efforts: string[] | null }[];
+  warning?: string;        // POST only: saved values the shell overrides
+}
+```
+
+`POST` writes `DIFFSTUDY_LLM_PROVIDER`, `DIFFSTUDY_MODEL` and `DIFFSTUDY_EFFORT`
+to the config file (an empty `model` or `effort` removes the key) and applies
+them to the running server. It answers 400 for an unknown provider, a model id
+that could read as a flag, or a thinking level the provider does not take.
+
+### `GET /models?provider=&refresh=`
+
+```ts
+{ models: { id: string; label?: string; default?: boolean; efforts?: string[] }[]; source: 'cli' | 'api' | 'builtin' | 'none'; error?: string }
+```
+
+Models for the settings picker. CLIs are asked (`agent models`, `codex debug
+models`, `pi --list-models`, `agy models`); Claude Code gets its aliases; API and
+local providers are asked for their model list (`GET /models` on the API or
+local server), the first one marked default: with no model set, that is the one
+DiffStudy uses. Kept five minutes; `refresh=1` asks again, and a new first
+model becomes the default runs use from then on. API keys saved only in the
+config file are used. Off loopback, subscription CLI providers answer 403
+`settings-locked`: listing their models runs the operator's own account.
+
 ### `GET /harnesses`, `POST /harnesses/refresh`
 
 `{ provider: string | null, harnesses: HarnessSnapshot[] }`. Coding-agent CLIs

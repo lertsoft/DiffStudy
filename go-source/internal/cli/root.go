@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -352,9 +353,9 @@ func parsePort(value string, fallback int) (int, error) {
 func webCmd() *cobra.Command {
 	var portFlag string
 	cmd := &cobra.Command{Use: "web", Short: "Open the web UI in your browser"}
-	cmd.Flags().StringVarP(&portFlag, "port", "p", "3000", "Port for the web server")
+	cmd.Flags().StringVarP(&portFlag, "port", "p", strconv.Itoa(api.DefaultPort), "Port for the web server")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		port, err := parsePort(portFlag, 3000)
+		port, err := parsePort(portFlag, api.DefaultPort)
 		if err != nil {
 			return err
 		}
@@ -371,7 +372,7 @@ func serveCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&useMCP, "mcp", false, "MCP server over stdio, for AI apps")
 	cmd.Flags().BoolVar(&useMCPHTTP, "mcp-http", false, "Stateless Streamable-HTTP MCP server")
 	cmd.Flags().BoolVar(&useAPI, "api", false, "REST API server (also serves the web UI)")
-	cmd.Flags().StringVarP(&portFlag, "port", "p", "", "Port for --api (default 3000) or --mcp-http (default 3333)")
+	cmd.Flags().StringVarP(&portFlag, "port", "p", "", fmt.Sprintf("Port for --api (default %d) or --mcp-http (default 3333)", api.DefaultPort))
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		switch {
 		case useMCP:
@@ -384,7 +385,7 @@ func serveCmd() *cobra.Command {
 			}
 			return mcp.ServeHTTP(port, mcp.Options{Repo: repoFlag})
 		case useAPI:
-			port, err := parsePort(portFlag, 3000)
+			port, err := parsePort(portFlag, api.DefaultPort)
 			if err != nil {
 				return err
 			}
@@ -430,6 +431,9 @@ func configCmd() *cobra.Command {
 			return useProvider(use)
 		}
 		cfg := config.LoadConfig()
+		if cfg.Err != nil {
+			return cliError(cfg.Err.Error(), "")
+		}
 		harnesses := harness.GetSnapshots(harness.GetOptions{Refresh: refresh})
 		available := config.IsLLMAvailable(cfg)
 		for _, s := range harnesses {
@@ -456,7 +460,7 @@ func configCmd() *cobra.Command {
 		}
 		stdout("Provider: " + provider)
 		if cfg.ProviderSource != "default" {
-			stdout("Model:    " + gray(cfg.Model))
+			stdout("Model:    " + gray(cmp.Or(cfg.Model, "the first one the provider lists")))
 		}
 		ready := red("no")
 		if available {
@@ -503,7 +507,7 @@ func useProvider(name string) error {
 		snapshot = &s
 	}
 	saved := map[string]string{"DIFFSTUDY_LLM_PROVIDER": name}
-	file, err := config.UpdateConfigFile(saved, nil)
+	file, err := config.SaveProviderSelection(name)
 	if err != nil {
 		return err
 	}

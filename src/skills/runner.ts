@@ -15,6 +15,7 @@ import { getSkillEntry } from './registry';
 import { detectDiffSignals } from './signals';
 
 export interface ChatCapable {
+    readonly cacheIdentity?: string;
     chat(messages: ChatMessage[]): Promise<LLMResponse>;
 }
 
@@ -69,12 +70,12 @@ function isCacheable(skillId: string, options: RunSkillOptions): boolean {
 export function peekSkillResult(
     skillId: string,
     diffs: ParsedDiff[],
-    options: Pick<RunSkillOptions, 'format' | 'theme' | 'focus' | 'cache'> = {},
+    options: Pick<RunSkillOptions, 'format' | 'theme' | 'focus' | 'cache'> & { cacheIdentity?: string } = {},
 ): SkillRunResult | undefined {
     const cache = options.cache ?? defaultSkillCache;
     const entry = getSkillEntry(skillId);
     const format = options.format ?? (entry?.output === 'html' ? 'html' : 'markdown');
-    const key = buildSkillCacheKey({ skillId, diffHash: hashDiffs(diffs), format, theme: options.theme, focus: options.focus });
+    const key = buildSkillCacheKey({ skillId, diffHash: hashDiffs(diffs), format, theme: options.theme, focus: options.focus, model: options.cacheIdentity });
     const hit = cache.get(key);
     return hit ? { ...hit, cached: true } : undefined;
 }
@@ -95,10 +96,10 @@ export async function runSkillOnDiffs(
     const diffHash = hashDiffs(diffs);
     const cache = options.cache ?? defaultSkillCache;
     const cacheable = isCacheable(id, options);
-    const key = buildSkillCacheKey({ skillId: id, diffHash, format: built.format, theme: options.theme, focus: options.focus, variant: options.variant });
+    const key = () => buildSkillCacheKey({ skillId: id, diffHash, format: built.format, theme: options.theme, focus: options.focus, variant: options.variant, model: llm.cacheIdentity });
 
     if (cacheable && !options.refresh) {
-        const hit = cache.get(key);
+        const hit = cache.get(key());
         if (hit) return { ...hit, cached: true };
     }
 
@@ -124,7 +125,7 @@ export async function runSkillOnDiffs(
         createdAt: Date.now(),
     };
 
-    if (cacheable) cache.set(key, result);
+    if (cacheable) cache.set(key(), result);
     return result;
 }
 
@@ -149,10 +150,10 @@ export interface PromptRun {
 export async function runPromptOnDiffs(llm: ChatCapable, diffs: ParsedDiff[], run: PromptRun): Promise<SkillRunResult> {
     const cache = run.cache ?? defaultSkillCache;
     const diffHash = hashDiffs(diffs);
-    const key = buildSkillCacheKey({ skillId: run.id, diffHash, focus: run.focus });
+    const key = () => buildSkillCacheKey({ skillId: run.id, diffHash, focus: run.focus, model: llm.cacheIdentity });
     const cacheable = !run.history?.length;
     if (cacheable && !run.refresh) {
-        const hit = cache.get(key);
+        const hit = cache.get(key());
         if (hit) return { ...hit, cached: true };
     }
 
@@ -177,7 +178,7 @@ export async function runPromptOnDiffs(llm: ChatCapable, diffs: ParsedDiff[], ru
         durationMs: Date.now() - started,
         createdAt: Date.now(),
     };
-    if (cacheable) cache.set(key, result);
+    if (cacheable) cache.set(key(), result);
     return result;
 }
 
@@ -189,9 +190,13 @@ export async function runPromptOnDiffs(llm: ChatCapable, diffs: ParsedDiff[], ru
 export function listCachedResults(
     diffHash: string,
     cache: SkillResultCache<SkillRunResult> = defaultSkillCache,
+    cacheIdentity = '',
 ): SkillRunResult[] {
     const latest = new Map<string, SkillRunResult>();
-    for (const result of cache.valuesMatching((key) => key.split('|')[1] === diffHash)) {
+    for (const result of cache.valuesMatching((key) => {
+        const [model, , hash] = key.split('|', 3);
+        return model === cacheIdentity && hash === diffHash;
+    })) {
         if (!getSkillEntry(result.skillId) || result.focus) continue;
         const previous = latest.get(result.skillId);
         if (!previous || previous.createdAt <= result.createdAt) latest.set(result.skillId, result);
@@ -279,9 +284,9 @@ async function runReview(
     refresh?: boolean,
     maxDiffLines?: number,
 ): Promise<SkillRunResult> {
-    const key = buildSkillCacheKey({ skillId: REVIEW_ID, diffHash });
+    const key = () => buildSkillCacheKey({ skillId: REVIEW_ID, diffHash, model: llm.cacheIdentity });
     if (!refresh) {
-        const hit = cache.get(key);
+        const hit = cache.get(key());
         if (hit) return { ...hit, cached: true };
     }
 
@@ -304,7 +309,7 @@ async function runReview(
         durationMs: Date.now() - started,
         createdAt: Date.now(),
     };
-    cache.set(key, result);
+    cache.set(key(), result);
     return result;
 }
 

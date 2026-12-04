@@ -63,7 +63,7 @@ func libraryMetadata(loaded *loadedTarget, cfg config.Config, focus string) (str
 		Scope:   loaded.scope,
 		Focus:   focus,
 		Source:  "diffstudy",
-		Model:   string(cfg.Provider) + "/" + cfg.Model,
+		Model:   config.ModelLabel(cfg),
 	}
 }
 

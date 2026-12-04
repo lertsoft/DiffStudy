@@ -12,10 +12,8 @@ import (
 
 // runPi checks which backend Pi will use, then runs it headless and read-only:
 // no session, no MCP, project-local files ignored, prompt on stdin.
-func runPi(model, prompt string) (string, error) {
-	if model == "pi" {
-		model = ""
-	}
+// model and effort are "" for Pi's own defaults.
+func runPi(model, effort, prompt string) (string, error) {
 	env := harness.ProcessEnv()
 
 	selector := []string{"--model", model}
@@ -50,6 +48,9 @@ func runPi(model, prompt string) (string, error) {
 	args := []string{"-p", "--no-session", "--no-approve", "--no-mcp", "--tools", "read,grep,find,ls"}
 	if model != "" {
 		args = append(args, "--model", model)
+	}
+	if effort != "" {
+		args = append(args, "--thinking", effort)
 	}
 	return runCLIWithStdin(harness.Pi, args, prompt)
 }

@@ -93,6 +93,13 @@ export function defaultAllowedOrigins(): string[] {
 }
 
 /**
+ * Default port for the web UI and REST API. Kept away from 3000 and its
+ * neighbours, which dev servers claim, because a taken port makes the server
+ * step up through the next ones.
+ */
+export const DEFAULT_WEB_PORT = 3433;
+
+/**
  * Validate a user-supplied port, falling back when none was given. Throws
  * instead of silently handing `NaN` to `Bun.serve`, which would listen on a
  * random port.

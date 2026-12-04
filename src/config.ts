@@ -31,6 +31,8 @@ export type SpawnLike = (command: string, args: string[], options: SpawnLikeOpti
 export interface Config {
     provider: LLMProvider;
     model: string;
+    /** Thinking level from DIFFSTUDY_EFFORT; unset leaves the provider's default. */
+    effort?: string;
     apiKey: string;
     baseUrl?: string;  // Custom API base URL (for Ollama/LM Studio)
     temperature?: number;
@@ -52,13 +54,16 @@ interface ProviderDefaults {
     noApiKey?: boolean;  // Provider doesn't require API key
 }
 
+// API and local providers have no built-in model: with DIFFSTUDY_MODEL unset,
+// the client uses the first model the account or server lists (see
+// `resolveDefaultModel`).
 const PROVIDER_DEFAULTS: Record<LLMProvider, ProviderDefaults> = {
-    openai: { model: 'gpt-4o', envKey: 'OPENAI_API_KEY' },
-    anthropic: { model: 'claude-sonnet-4-20250514', envKey: 'ANTHROPIC_API_KEY' },
-    google: { model: 'gemini-2.0-flash', envKey: 'GOOGLE_AI_API_KEY' },
+    openai: { model: '', envKey: 'OPENAI_API_KEY' },
+    anthropic: { model: '', envKey: 'ANTHROPIC_API_KEY' },
+    google: { model: '', envKey: 'GOOGLE_AI_API_KEY' },
     // Local LLM providers (OpenAI-compatible APIs)
-    ollama: { model: 'llama3.2', envKey: '', baseUrl: 'http://localhost:11434/v1', noApiKey: true },
-    lmstudio: { model: 'local-model', envKey: '', baseUrl: 'http://localhost:1234/v1', noApiKey: true },
+    ollama: { model: '', envKey: '', baseUrl: 'http://localhost:11434/v1', noApiKey: true },
+    lmstudio: { model: '', envKey: '', baseUrl: 'http://localhost:1234/v1', noApiKey: true },
     // CLI-based providers (use existing subscriptions)
     'claude-code': {
         model: 'claude',
@@ -149,6 +154,9 @@ export async function isCLIAvailable(command: string): Promise<boolean> {
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { createHash } from 'crypto';
+
+const PROVIDER_OPTION_KEYS = ['DIFFSTUDY_MODEL', 'DIFFSTUDY_EFFORT'];
 
 const migratedHomes = new Set<string>();
 
@@ -200,6 +208,16 @@ export function updateConfigFile(set: Record<string, string>, remove: string[] =
     // `mode` only applies when the file is created; tighten an older, looser file too.
     fs.chmodSync(file, 0o600);
     return file;
+}
+
+/** Provider selection keeps model settings when the saved provider stays the same. */
+export function saveProviderSelection(values: Record<string, string>): void {
+    const saved = loadConfigFromFile();
+    const provider = values.DIFFSTUDY_LLM_PROVIDER;
+    const remove = provider && provider !== (saved.DIFFSTUDY_LLM_PROVIDER || loadConfig().provider)
+        ? PROVIDER_OPTION_KEYS.filter((key) => !(key in values))
+        : [];
+    updateConfigFile(values, remove);
 }
 
 /**
@@ -293,7 +311,10 @@ export function loadConfig(): Config {
     const fileConfig = loadConfigFromFile();
 
     // Merge file config into process.env (env vars take precedence)
+    const fileProvider = fileConfig.DIFFSTUDY_LLM_PROVIDER;
+    const otherProvider = fileProvider && process.env.DIFFSTUDY_LLM_PROVIDER && fileProvider !== process.env.DIFFSTUDY_LLM_PROVIDER;
     for (const [key, value] of Object.entries(fileConfig)) {
+        if (otherProvider && PROVIDER_OPTION_KEYS.includes(key)) continue;
         if (!process.env[key]) {
             process.env[key] = value;
             valuesLoadedFromConfigFile.set(key, value);
@@ -322,13 +343,13 @@ export function loadConfig(): Config {
     const needsApiKey = !useCLI && !defaults.noApiKey;
     const apiKey = needsApiKey ? (process.env[defaults.envKey] || '') : 'local';
 
-    // Get base URL (custom or default)
-    const baseUrl = process.env.DIFFSTUDY_BASE_URL || defaults.baseUrl;
+    const baseUrl = getProviderBaseUrl(provider);
 
     return {
         providerSource,
         provider,
         model: process.env.DIFFSTUDY_MODEL || defaults.model,
+        ...(process.env.DIFFSTUDY_EFFORT?.trim() ? { effort: process.env.DIFFSTUDY_EFFORT.trim() } : {}),
         apiKey,
         baseUrl,
         temperature: parseFloat(process.env.DIFFSTUDY_TEMPERATURE || '0.3'),
@@ -359,6 +380,153 @@ export function detectProvider(): LLMProvider | null {
 
     // No API keys - will check for CLIs later
     return null;
+}
+
+export const LLM_PROVIDERS = Object.keys(PROVIDER_DEFAULTS) as LLMProvider[];
+
+const PROVIDER_LABELS: Record<LLMProvider, string> = {
+    'claude-code': 'Claude Code',
+    codex: 'Codex',
+    'cursor-cli': 'Cursor',
+    antigravity: 'Antigravity',
+    pi: 'Pi',
+    openai: 'OpenAI API',
+    anthropic: 'Anthropic API',
+    google: 'Google AI API',
+    ollama: 'Ollama',
+    lmstudio: 'LM Studio',
+};
+
+export function getProviderLabel(provider: LLMProvider): string {
+    return PROVIDER_LABELS[provider];
+}
+
+/** `cli`: a signed-in subscription CLI; `api`: an API key; `local`: a model server on this machine. */
+export function getProviderKind(provider: LLMProvider): 'cli' | 'api' | 'local' {
+    const defaults = PROVIDER_DEFAULTS[provider];
+    return defaults.cli ? 'cli' : defaults.noApiKey ? 'local' : 'api';
+}
+
+/** Which of `keys` the user's shell sets; those win over anything saved to the config file. */
+export function shellOwnedKeys(keys: string[], env: NodeJS.ProcessEnv = process.env): string[] {
+    return keys.filter((key) => !!env[key] && valuesLoadedFromConfigFile.get(key) !== env[key]);
+}
+
+export function isLLMProvider(value: unknown): value is LLMProvider {
+    return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PROVIDER_DEFAULTS, value);
+}
+
+/**
+ * The model a provider uses when DIFFSTUDY_MODEL is unset. For CLIs it is a
+ * placeholder for "the CLI's own default"; API and local providers have none.
+ */
+export function getProviderDefaultModel(provider: LLMProvider): string {
+    return PROVIDER_DEFAULTS[provider].model;
+}
+
+/** The API base URL: `$DIFFSTUDY_BASE_URL`, else the provider's own (local servers only). */
+export function getProviderBaseUrl(provider: LLMProvider, env: NodeJS.ProcessEnv = process.env): string | undefined {
+    return env.DIFFSTUDY_BASE_URL || PROVIDER_DEFAULTS[provider].baseUrl;
+}
+
+/** Models picked for API and local providers with no model set, by `resolvedModelKey`. */
+const resolvedModels = new Map<string, string>();
+
+export function resolvedModelKey(config: Pick<Config, 'provider' | 'apiKey' | 'baseUrl'>): string {
+    return [config.provider, config.baseUrl ?? '', config.apiKey].join('\0');
+}
+
+export function rememberResolvedModel(config: Pick<Config, 'provider' | 'apiKey' | 'baseUrl'>, model: string): void {
+    resolvedModels.set(resolvedModelKey(config), model);
+}
+
+/** The model a run uses: the configured one, else the one already picked from the provider's list, else ''. */
+export function effectiveModel(config: Pick<Config, 'provider' | 'model' | 'apiKey' | 'baseUrl'>): string {
+    return config.model || resolvedModels.get(resolvedModelKey(config)) || '';
+}
+
+/** `provider/model`, or just the provider before a model has been picked. */
+export function modelLabel(config: Pick<Config, 'provider' | 'model' | 'apiKey' | 'baseUrl'>): string {
+    const model = effectiveModel(config);
+    return model ? `${config.provider}/${model}` : config.provider;
+}
+
+export function isCLIProvider(provider: LLMProvider): boolean {
+    return !!PROVIDER_DEFAULTS[provider].cli;
+}
+
+/** The model to pass to a CLI, or undefined to leave the CLI on its own default. */
+export function explicitCLIModel(config: Pick<Config, 'provider' | 'model'>): string | undefined {
+    const model = config.model?.trim();
+    return model && model !== PROVIDER_DEFAULTS[config.provider]?.model && isSafeModelName(model) ? model : undefined;
+}
+
+/**
+ * Thinking levels each provider accepts, in increasing order. Providers not
+ * listed take none: Cursor bakes it into the model id, and the API clients
+ * send a fixed temperature that reasoning models reject.
+ */
+const EFFORT_LEVELS: Partial<Record<LLMProvider, readonly string[]>> = {
+    'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'],
+    codex: ['minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max'],
+    antigravity: ['low', 'medium', 'high', 'xhigh', 'max'],
+    pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+};
+
+/** Model ids are passed to CLIs as one argument; one that looks like a flag could change what the CLI does. */
+export function isSafeModelName(model: string): boolean {
+    return /^[A-Za-z0-9][\w.:/@\-[\]=,]{0,199}$/.test(model);
+}
+
+export function getEffortLevels(provider: LLMProvider): readonly string[] | null {
+    return EFFORT_LEVELS[provider] ?? null;
+}
+
+/** The thinking level to pass, or undefined when unset or the provider cannot take it. */
+export function explicitEffort(config: Pick<Config, 'provider' | 'effort'>): string | undefined {
+    const effort = config.effort?.trim();
+    if (!effort) return undefined;
+    // Codex validates its own catalog levels. Keep the TOML value a simple token.
+    if (config.provider === 'codex') return /^[a-z][a-z0-9-]{0,31}$/.test(effort) ? effort : undefined;
+    return EFFORT_LEVELS[config.provider]?.includes(effort) ? effort : undefined;
+}
+
+export function modelCacheIdentity(config: Config): string {
+    return createHash('sha256').update(JSON.stringify([
+        config.provider, effectiveModel(config), explicitEffort(config), config.baseUrl, config.temperature, config.maxTokens, config.apiKey,
+    ])).digest('hex');
+}
+
+/**
+ * Apply values just written to the config file to this process, so a running
+ * server uses them without a restart. Keys the user's shell sets are left
+ * alone (they win over the config file) and returned, so the caller can say so.
+ */
+export function applySavedConfig(set: Record<string, string>, remove: string[] = [], env: NodeJS.ProcessEnv = process.env): string[] {
+    const shellOwns = (key: string) => shellOwnedKeys([key], env).length > 0;
+    const provider = set.DIFFSTUDY_LLM_PROVIDER;
+    const providerOverridden = provider && shellOwns('DIFFSTUDY_LLM_PROVIDER') && env.DIFFSTUDY_LLM_PROVIDER !== provider;
+    const forOtherProvider = (key: string) => providerOverridden && PROVIDER_OPTION_KEYS.includes(key);
+    const overridden: string[] = [];
+    for (const [key, value] of Object.entries(set)) {
+        if (forOtherProvider(key)) continue;
+        if (shellOwns(key)) {
+            if (env[key] !== value) overridden.push(key);
+            continue;
+        }
+        env[key] = value;
+        valuesLoadedFromConfigFile.set(key, value);
+    }
+    for (const key of remove) {
+        if (forOtherProvider(key)) continue;
+        if (shellOwns(key)) {
+            overridden.push(key);
+            continue;
+        }
+        delete env[key];
+        valuesLoadedFromConfigFile.delete(key);
+    }
+    return overridden.sort();
 }
 
 /** Environment variable holding the provider's API key, or '' for CLI and local providers. */

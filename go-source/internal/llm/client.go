@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 
 	"diffstudy-go/internal/config"
@@ -33,10 +35,27 @@ func NewClient(cfg config.Config) *Client {
 	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: requestTimeout}}
 }
 
+func (c *Client) CacheIdentity() string {
+	return config.ModelCacheIdentity(c.cfg)
+}
+
 func (c *Client) Chat(messages []ChatMessage) (LLMResponse, error) {
 	if c.cfg.UseCLI {
 		return c.chatCLI(messages)
 	}
+	if c.cfg.Model == "" {
+		model, err := harness.ResolveDefaultModel(c.cfg, nil)
+		if err != nil {
+			return LLMResponse{}, err
+		}
+		resolved := *c
+		resolved.cfg.Model = model
+		return resolved.chatAPI(messages)
+	}
+	return c.chatAPI(messages)
+}
+
+func (c *Client) chatAPI(messages []ChatMessage) (LLMResponse, error) {
 	switch c.cfg.Provider {
 	case config.ProviderOpenAI, config.ProviderOllama, config.ProviderLMStudio:
 		return c.chatOpenAICompat(messages)
@@ -88,31 +107,59 @@ func (c *Client) chatCLI(messages []ChatMessage) (LLMResponse, error) {
 
 	// Each harness runs unmodified, headless and read-only, with the prompt on
 	// stdin. DiffStudy never reads or replays a harness's login.
+	args := harnessArgs(c.cfg)
 	switch c.cfg.Provider {
 	case config.ProviderClaude:
-		out, err := runCLIWithStdin(harness.ClaudeCode, []string{"-p", "--tools", "Read,Glob,Grep", "--no-session-persistence"}, prompt)
+		out, err := runCLIWithStdin(harness.ClaudeCode, args, prompt)
 		return LLMResponse{Content: out}, err
 	case config.ProviderCursor:
-		// `--trust` only covers the empty harness workdir; headless runs
-		// otherwise stop at the workspace trust prompt.
-		args := []string{"-p", "--trust", "--mode", "ask"}
 		out, err := runCLIWithStdin(harness.CursorCLI, append(append([]string{}, args...), "--output-format", "text"), prompt)
 		if err != nil && strings.Contains(strings.ToLower(err.Error()), "output-format") {
 			out, err = runCLIWithStdin(harness.CursorCLI, args, prompt)
 		}
 		return LLMResponse{Content: out}, err
 	case config.ProviderCodex:
-		out, err := runCLIWithStdin(harness.Codex, []string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "-"}, prompt)
+		out, err := runCLIWithStdin(harness.Codex, args, prompt)
 		return LLMResponse{Content: out}, err
 	case config.ProviderAntigravity:
-		out, err := runCLIWithStdin(harness.Antigravity, []string{"--disable-slash-commands", "--output-format", "text"}, prompt)
+		out, err := runCLIWithStdin(harness.Antigravity, args, prompt)
 		return LLMResponse{Content: out}, err
 	case config.ProviderPi:
-		out, err := runPi(c.cfg.Model, prompt)
+		out, err := runPi(config.ExplicitCLIModel(c.cfg), config.ExplicitEffort(c.cfg), prompt)
 		return LLMResponse{Content: out}, err
 	default:
 		return LLMResponse{}, fmt.Errorf("unsupported CLI provider: %s", c.cfg.Provider)
 	}
+}
+
+// harnessArgs are the arguments for a headless run of the provider's CLI,
+// with the chosen model and thinking level when there are any. Pi builds its
+// own (see runPi); Cursor's `--output-format` is added by the caller.
+func harnessArgs(cfg config.Config) []string {
+	model, effort := config.ExplicitCLIModel(cfg), config.ExplicitEffort(cfg)
+	flag := func(name, value string) []string {
+		if value == "" {
+			return nil
+		}
+		return []string{name, value}
+	}
+	switch cfg.Provider {
+	case config.ProviderClaude:
+		return slices.Concat([]string{"-p", "--tools", "Read,Glob,Grep", "--no-session-persistence"}, flag("--model", model), flag("--effort", effort))
+	case config.ProviderCursor:
+		// `--trust` only covers the empty harness workdir; headless runs
+		// otherwise stop at the workspace trust prompt.
+		return slices.Concat([]string{"-p", "--trust", "--mode", "ask"}, flag("--model", model))
+	case config.ProviderCodex:
+		var reasoning []string
+		if effort != "" {
+			reasoning = []string{"-c", `model_reasoning_effort="` + effort + `"`}
+		}
+		return slices.Concat([]string{"exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral"}, flag("--model", model), reasoning, []string{"-"})
+	case config.ProviderAntigravity:
+		return slices.Concat([]string{"--disable-slash-commands", "--output-format", "text"}, flag("--model", model), flag("--effort", effort))
+	}
+	return nil
 }
 
 // harnessCmd prepares a harness process in the scratch workdir with the
@@ -217,17 +264,22 @@ func joinURL(base, path string) string {
 	return strings.TrimSuffix(base, "/") + path
 }
 
+var openAIReasoning = regexp.MustCompile(`(?i)^(o\d|gpt-([5-9]|\d{2,}))`)
+
 func (c *Client) chatOpenAICompat(messages []ChatMessage) (LLMResponse, error) {
 	url := joinURL(sdkBaseURL("OPENAI_BASE_URL", "https://api.openai.com/v1"), "/chat/completions")
 	if c.cfg.Provider == config.ProviderOllama || c.cfg.Provider == config.ProviderLMStudio {
 		url = joinURL(c.cfg.BaseURL, "/chat/completions")
 	}
 
-	payload := map[string]any{
-		"model":       c.cfg.Model,
-		"messages":    messages,
-		"temperature": c.cfg.Temperature,
-		"max_tokens":  c.cfg.MaxTokens,
+	payload := map[string]any{"model": c.cfg.Model, "messages": messages}
+	// OpenAI's reasoning models (o-series, GPT-5 and later) reject
+	// `temperature` and `max_tokens`; they take `max_completion_tokens` instead.
+	if c.cfg.Provider == config.ProviderOpenAI && openAIReasoning.MatchString(c.cfg.Model) {
+		payload["max_completion_tokens"] = c.cfg.MaxTokens
+	} else {
+		payload["temperature"] = c.cfg.Temperature
+		payload["max_tokens"] = c.cfg.MaxTokens
 	}
 	body, _ := json.Marshal(payload)
 	headers := map[string]string{"Content-Type": "application/json"}
@@ -272,7 +324,7 @@ func (c *Client) chatAnthropic(messages []ChatMessage) (LLMResponse, error) {
 		}
 		msgs = append(msgs, map[string]string{"role": role, "content": m.Content})
 	}
-	payload := map[string]any{"model": c.cfg.Model, "system": system, "max_tokens": c.cfg.MaxTokens, "messages": msgs}
+	payload := map[string]any{"model": c.cfg.Model, "system": system, "max_tokens": c.cfg.MaxTokens, "messages": msgs, "temperature": c.cfg.Temperature}
 	body, _ := json.Marshal(payload)
 	headers := map[string]string{
 		"Content-Type":      "application/json",

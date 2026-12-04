@@ -363,6 +363,9 @@ func withSpinner[T any](label string, run func() (T, error)) (T, error) {
 // result from the user's AI app.
 func requireProvider(fallback, matched string) (config.Config, error) {
 	cfg := config.LoadConfig()
+	if cfg.Err != nil {
+		return cfg, cliError(cfg.Err.Error(), "")
+	}
 	if config.IsLLMAvailable(cfg) {
 		return cfg, nil
 	}

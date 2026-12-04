@@ -805,3 +805,48 @@ describe('Static files', () => {
         expect((await offline.request('/diff/local')).status).toBe(404);
     });
 });
+
+
+describe('model and repository cache boundaries', () => {
+    test('Check and Review share results only for the same model settings', async () => {
+        let config: Config = { ...withProvider, provider: 'codex', model: 'test-model-one', effort: 'high' };
+        let calls = 0;
+        const app = createAPIApp({ harnesses, config: () => config, llm: (cfg) => ({
+            chat: async () => {
+                calls += 1;
+                return { content: `${cfg.model}/${cfg.effort}\nVerdict: Ready to merge` };
+            },
+        }) });
+        const input = { repo, commit: firstCommit };
+        await post(app, '/check', input);
+        const { json: before } = await post(app, '/review', input);
+        expect(before.data.cached).toBe(true);
+        expect(calls).toBe(1);
+
+        config = { ...config, model: 'test-model-two' };
+        const { json: next } = await post(app, '/review', input);
+        expect(next.data).toMatchObject({ cached: false, provenance: { model: 'test-model-two' } });
+        expect(next.data.content).toContain('test-model-two/high');
+
+        config = { ...config, effort: 'ultra' };
+        const { json: deep } = await post(app, '/review', input);
+        expect(deep.data.cached).toBe(false);
+        expect(deep.data.content).toContain('test-model-two/ultra');
+        expect(calls).toBe(3);
+    });
+
+    test('identical diffs get separate Library entries in separate repositories', async () => {
+        const copies = ['artifact-first', 'artifact-second'].map((name) => path.join(root, name));
+        for (const dir of copies) {
+            initRepo(dir);
+            write(dir, 'src/format.ts', 'export const pad = (s: string) => s.trim();\n');
+        }
+        const { app } = online(() => 'A shared answer');
+        const first = await post(app, '/run', { repo: copies[0], skill: 'security-audit' });
+        const second = await post(app, '/run', { repo: copies[1], skill: 'security-audit' });
+        expect(first.json.data.artifact.name).toContain('artifact-first');
+        expect(second.json.data.artifact.name).toContain('artifact-second');
+        const cached = await get(app, `/skills/cached?repo=${encodeURIComponent(copies[1])}`);
+        expect(cached.json.data.results[0].artifact.name).toBe(second.json.data.artifact.name);
+    });
+});

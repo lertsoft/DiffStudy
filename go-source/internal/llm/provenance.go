@@ -50,7 +50,7 @@ type Provenance struct {
 // ProvenanceFrom builds provenance for a result; cached results carry no
 // duration or usage. durationMs < 0 means unknown.
 func ProvenanceFrom(cfg config.Config, cached bool, usage *TokenUsage, durationMs int64) Provenance {
-	p := Provenance{Provider: string(cfg.Provider), Model: cfg.Model, Cached: cached}
+	p := Provenance{Provider: string(cfg.Provider), Model: config.EffectiveModel(cfg), Cached: cached}
 	if !cached {
 		if durationMs >= 0 {
 			d := durationMs
@@ -82,7 +82,10 @@ func formatDuration(ms int64) string {
 
 // FormatProvenance is `provider/model · 41s · 12.3k in / 3.1k out` or `provider/model · cached`.
 func FormatProvenance(p Provenance) string {
-	parts := []string{p.Provider + "/" + p.Model}
+	parts := []string{p.Provider}
+	if p.Model != "" {
+		parts[0] += "/" + p.Model
+	}
 	if p.Cached {
 		parts = append(parts, "cached")
 	} else if p.DurationMs != nil {

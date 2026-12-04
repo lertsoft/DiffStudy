@@ -325,6 +325,9 @@ func ServeHTTP(port int, o Options) error {
 	}
 	host := netguard.ResolveBindHost("")
 	cfg := config.LoadConfig()
+	if cfg.Err != nil {
+		return cfg.Err
+	}
 	if err := netguard.AssertHarnessNotExposed(host, string(cfg.Provider), cfg.UseCLI); err != nil {
 		return err
 	}

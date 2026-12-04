@@ -87,11 +87,11 @@ describe('Skill briefs', () => {
             platform: 'darwin',
         });
 
-        expect(brief.skillId).toBe('anatomy');
+        expect(brief.skillId).toBe('visualize-diff');
         expect(brief.format).toBe('html');
         expect(brief.label).toBe('my-repo-staged-changes-cache-keys');
         expect(brief.outputPath).toBe(path.join(tmp, '2026-12-03-diagram-my-repo-staged-changes-cache-keys.html'));
-        expect(brief.text).toContain('# DiffStudy brief: Visual diagram (`anatomy`)');
+        expect(brief.text).toContain('# DiffStudy brief: Visual diagram (`visualize-diff`)');
         expect(brief.text).toContain('Subject: Staged changes: 1 file(s), +2 -1');
         expect(brief.text).toContain('dark theme');
         expect(brief.text).toContain(`open "${brief.outputPath}"`);
@@ -423,7 +423,7 @@ describe('MCP harness tools', () => {
         const brief = await handlers.callTool('get_skill_brief', { skill: 'diagram', commit: 'abc1234' });
         expect(brief.isError).toBeFalsy();
         const saveArgs = (brief.structuredContent as { saveArgs: Record<string, unknown> }).saveArgs;
-        expect(saveArgs).toMatchObject({ skill: 'anatomy', label: 'demo-abc1234' });
+        expect(saveArgs).toMatchObject({ skill: 'visualize-diff', label: 'demo-abc1234' });
 
         const html = '<!DOCTYPE html><html><body>machine</body></html>';
         const saved = await handlers.callTool('save_artifact', { ...saveArgs, content: `Here it is:\n\`\`\`html\n${html}\n\`\`\``, open: true });
@@ -435,6 +435,6 @@ describe('MCP harness tools', () => {
 
         const [entry] = listArtifacts({ limit: 0, dir: tmp, skill: 'diagram' });
         expect(entry.path).toBe(savedPath);
-        expect(readArtifactMetadata(savedPath)).toMatchObject({ skill: 'anatomy', project: 'demo' });
+        expect(readArtifactMetadata(savedPath)).toMatchObject({ skill: 'visualize-diff', project: 'demo' });
     });
 });

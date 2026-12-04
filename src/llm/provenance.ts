@@ -1,4 +1,4 @@
-import type { Config } from '../config';
+import { effectiveModel, type Config } from '../config';
 import type { LLMResponse } from './client';
 
 /** Where a result came from: shown under every answer from DiffStudy's own model. */
@@ -11,13 +11,13 @@ export interface Provenance {
 }
 
 export function provenanceFrom(
-    config: Pick<Config, 'provider' | 'model'>,
+    config: Pick<Config, 'provider' | 'model' | 'apiKey' | 'baseUrl'>,
     result: { cached?: boolean; usage?: LLMResponse['usage'] },
     durationMs?: number,
 ): Provenance {
     return {
         provider: config.provider,
-        model: config.model,
+        model: effectiveModel(config),
         durationMs: result.cached ? undefined : durationMs,
         cached: Boolean(result.cached),
         usage: result.cached ? undefined : result.usage,
@@ -36,7 +36,7 @@ function formatDuration(ms: number): string {
 
 /** `codex/codex · 41s · 12.3k in / 3.1k out` or `anthropic/claude-sonnet · cached`. */
 export function formatProvenance(provenance: Provenance): string {
-    const parts = [`${provenance.provider}/${provenance.model}`];
+    const parts = [provenance.model ? `${provenance.provider}/${provenance.model}` : provenance.provider];
     if (provenance.cached) {
         parts.push('cached');
     } else if (provenance.durationMs !== undefined) {
