@@ -2,7 +2,7 @@
 // its file name on every surface (CLI, MCP, Web): list numbers shift as
 // results are saved and filtered, names do not.
 
-import { $, h, clear, relTime, announce } from './dom.js';
+import { $, h, clear, relTime, announce, emitEvent } from './dom.js';
 import { apiGet, apiText } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { state } from './state.js';
@@ -84,6 +84,7 @@ export async function openLibrary() {
         renderLibrary();
         showDialog(drawer);
         setHash('library');
+        emitEvent('library-open');
     }
     await refreshLibrary();
 }
@@ -134,6 +135,7 @@ export function openArtifact(artifact) {
     if (library.open) library.close();
     if (!dialog.open) showDialog(dialog);
     setHash(`result=${encodeURIComponent(entry.name)}`);
+    emitEvent('viewer-open', { name: entry.name, skillId: entry.skillId || null });
 }
 
 function setHash(value) {

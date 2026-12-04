@@ -1,7 +1,7 @@
 // DiffStudy Web: entry module. Wires the shell, the target bar, the reading
 // route, the current station and the Study panel to the REST API.
 
-import { $, h, fmt, plural, hydrateIcons, isTypingTarget, announce, icon } from './js/dom.js';
+import { $, h, fmt, plural, hydrateIcons, isTypingTarget, announce, icon, emitEvent } from './js/dom.js';
 import { apiGet, setDemoHandler, setRepo, getRepo, targetParams } from './js/api.js';
 import { state, actions, VIEW_LABELS, isNarrow, isPhone, currentStation, hasDiff } from './js/state.js';
 import { buildRoute, ReadStore, targetKey } from './js/route.js';
@@ -35,6 +35,7 @@ function renderSub() {
     renderProgress();
 
     $('#demoTag').hidden = !state.demo;
+    $('#repoBtn').hidden = state.demo;
     $('#menuExitDemo').hidden = !state.demo;
     const repoName = state.demo ? 'acme-worker-service' : state.status?.repoName || getRepo().split('/').filter(Boolean).pop() || '…';
     $('#repoName').textContent = repoName;
@@ -222,6 +223,7 @@ function goToStation(index, { focusRail = false } = {}) {
     study.updatePlaceholder();
     writeUrl();
     if (isPhone() && studyOpen()) closeStudy({ restoreFocus: false });
+    emitEvent('station-change', { index, number: stations[index].number, path: stations[index].path });
 }
 
 function step(delta) {
@@ -238,6 +240,7 @@ function toggleRead(index, force) {
     if (index === state.current) renderStation({ animate: false });
     renderProgress();
     announce(read ? `Station ${station.number ?? ''} marked read.` : 'Marked unread.');
+    emitEvent('station-read', { index, number: station.number, path: station.path, read });
 }
 
 function markReadAndAdvance() {
@@ -253,6 +256,7 @@ function jumpTo(path, line) {
     if (station.index !== state.current) goToStation(station.index);
     if (isPhone()) closeStudy({ restoreFocus: false });
     if (line) requestAnimationFrame(() => revealLine(line));
+    emitEvent('evidence-jump', { path, line: line || null });
 }
 
 // ---------- Demo ----------
@@ -360,13 +364,23 @@ function onKey(event) {
 function wireButtons() {
     $('#exitDemoBtn').addEventListener('click', () => exitDemo());
     $('#libraryBtn').addEventListener('click', () => void openLibrary());
+    $('#guideBtn').addEventListener('click', () => openGuide());
     $('#bandMenu').addEventListener('click', (event) => {
         const item = event.target.closest('[data-menu]');
         if (!item) return;
         $('#bandMenu').hidePopover();
-        const run = { ai: openHarnesses, library: () => void openLibrary(), repo: () => $('#repoBtn').click(), help: openHelp, guide: () => openGuide(), 'exit-demo': () => exitDemo() }[item.dataset.menu];
+        const run = {
+            ai: openHarnesses,
+            library: () => void openLibrary(),
+            repo: () => $('#repoBtn').click(),
+            tutorial: () => startTutorial(),
+            help: openHelp,
+            guide: () => openGuide(),
+            'exit-demo': () => exitDemo(),
+        }[item.dataset.menu];
         run?.();
     });
+    $('#startTutorialBtn').addEventListener('click', () => startTutorial());
     $('#openGuideBtn').addEventListener('click', () => openGuide());
     $('#startTourBtn').addEventListener('click', () => startTour());
     $('#helpDemoBtn').addEventListener('click', () => void startDemo());
@@ -382,6 +396,11 @@ function openGuide(section) {
 function startTour() {
     closeOverlays();
     guide()?.startTour();
+}
+
+function startTutorial(trackId) {
+    closeOverlays();
+    void guide()?.startTutorial(trackId);
 }
 
 // ---------- Boot ----------
@@ -405,6 +424,8 @@ async function runHook(name) {
         ai: () => openHarnesses(),
         guide: () => openGuide(arg || undefined),
         tour: () => startTour(),
+        tutorial: () => startTutorial(arg || undefined),
+        welcome: () => guide()?.openWelcome(),
         sheet: () => openStudy({ focus: false }),
     };
     if (!hooks[verb]) return;
@@ -452,11 +473,19 @@ async function boot() {
     });
     window.DiffStudyApp = {
         startDemo,
+        exitDemo,
         understand: () => { openStudy({ focus: false }); return study.understand(); },
         check: () => { openStudy({ focus: false }); return study.check(); },
         runSkill: (id) => { openStudy({ focus: false }); return study.runSkill(id); },
         ask: (q) => { openStudy({ focus: false }); return study.ask(q); },
+        goToStation,
+        markReadAndAdvance,
+        jumpTo,
+        openStudy: () => openStudy({ focus: false }),
         openLibrary,
+        openGuide,
+        startTutorial,
+        isDemo: () => state.demo,
     };
 
     const url = readUrl();
@@ -480,6 +509,7 @@ async function boot() {
     }
 
     const hash = hashTarget();
+    const hasDeepLink = Boolean(url.demo || url.run || hash || location.pathname === '/guide' || location.hash.startsWith('#guide') || location.search);
     if (hash?.library) await openLibrary();
     else if (hash?.result) {
         await refreshLibrary();
@@ -487,6 +517,8 @@ async function boot() {
         if (entry) openArtifact(entry);
     } else if (location.pathname === '/guide' || location.hash.startsWith('#guide')) {
         openGuide(location.hash.replace(/^#guide\/?/, '') || undefined);
+    } else if (!hasDeepLink) {
+        guide()?.maybeShowWelcome();
     }
     await runHook(url.run);
 }

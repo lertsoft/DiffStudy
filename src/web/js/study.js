@@ -2,7 +2,7 @@
 // the ask box. Every model endpoint can answer `llmAvailable: false`; those
 // answers all go through renderUnavailable and are never shown as a result.
 
-import { $, $$, h, clear, icon, spinner, announce, copyText, confirmOn, download, plural } from './dom.js';
+import { $, $$, h, clear, icon, spinner, announce, copyText, confirmOn, download, plural, emitEvent } from './dom.js';
 import { apiGet, apiPost, apiStream, apiText, targetParams } from './api.js';
 import { renderMarkdown } from './markdown.js';
 import { state, actions, currentStation, hasDiff } from './state.js';
@@ -536,7 +536,10 @@ export async function understand() {
                     kind: 'answer', goal: 'u', title: 'Understand',
                     content: data.content, provenance: data.provenance, followUps: data.followUps || [],
                 });
-                if (isCurrent(loading)) announce('Explanation ready. Go deeper with a study guide, diagram or quiz.');
+                if (isCurrent(loading)) {
+                    announce('Explanation ready. Go deeper with a study guide, diagram or quiz.');
+                    emitEvent('understand-done');
+                }
             },
         });
     });
@@ -642,6 +645,7 @@ export async function check() {
         if (!finishCheck(message, checkMessageFrom(res.data))) return;
         applyFindings(res.data.sections, message);
         announce(`Check finished. ${res.data.verdict || ''}`.trim());
+        emitEvent('check-done', { verdict: res.data.verdict || '' });
     });
 }
 
@@ -670,6 +674,7 @@ export async function runSkill(skillId, label = SKILL_LABEL[skillId] || 'Result'
                 if (data.artifact && data.html) actions.openArtifact(data.artifact);
                 if (CHECK_SKILLS.has(skillId)) applyFindings([{ id: skillId, label: data.label || label, content: data.content }], loading);
                 announce(`${data.label || label} ready.`);
+                emitEvent('skill-run', { skillId });
             },
         });
     });
@@ -693,6 +698,7 @@ function startQuiz(firstQuestion) {
     state.quiz = quizFrom(firstQuestion);
     paintQuiz();
     saveThread();
+    emitEvent('quiz-start');
 }
 
 export function endQuiz() {
@@ -822,10 +828,12 @@ export async function ask(raw) {
                 state.quiz = nextQuiz;
                 paintQuiz();
                 saveThread();
+                if (!quiz) emitEvent('quiz-start');
             }
             if (!isCurrent(loading)) return;
             if (data.artifact && data.html) actions.openArtifact(data.artifact);
             if (routed && CHECK_SKILLS.has(routed.skillId)) applyFindings([{ id: routed.skillId, label: routed.label, content: data.content }], loading);
+            emitEvent('ask-done', { question, route: data.route || null });
         },
     });
 }

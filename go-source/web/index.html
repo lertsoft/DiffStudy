@@ -68,6 +68,7 @@
         <button type="button" class="lib-btn" id="libraryBtn" aria-haspopup="dialog">
           <span>Library</span><span class="lib-count" id="libraryCount"></span>
         </button>
+        <button type="button" class="band-btn" id="guideBtn" aria-haspopup="dialog">Guide</button>
         <button type="button" class="key-btn" id="helpBtn" aria-haspopup="dialog" aria-label="Keyboard shortcuts and guide" aria-keyshortcuts="?">?</button>
       </div>
 
@@ -79,8 +80,9 @@
       <button type="button" role="menuitem" data-menu="ai">AI status</button>
       <button type="button" role="menuitem" data-menu="library">Library</button>
       <button type="button" role="menuitem" data-menu="repo">Repository</button>
+      <button type="button" role="menuitem" data-menu="tutorial">Interactive tutorial</button>
+      <button type="button" role="menuitem" data-menu="guide">Guide &amp; demos</button>
       <button type="button" role="menuitem" data-menu="help">Keyboard shortcuts</button>
-      <button type="button" role="menuitem" data-menu="guide">Guide</button>
     </div>
 
     <div class="sub" id="targetPanel" role="tabpanel" aria-labelledby="tab-local">
@@ -198,8 +200,9 @@
       </dl>
       <p class="dialog-note">Shortcuts pause while you type or while a dialog is open.</p>
       <div class="help-actions">
+        <button type="button" class="pri-btn" id="startTutorialBtn">Interactive tutorials</button>
         <button type="button" class="sec-btn" id="openGuideBtn">Open the Guide</button>
-        <button type="button" class="sec-btn" id="startTourBtn">Take the tour</button>
+        <button type="button" class="sec-btn" id="startTourBtn">Quick tour</button>
         <button type="button" class="sec-btn" id="helpDemoBtn">Try the demo</button>
       </div>
       <fieldset class="theme-pick">
@@ -273,11 +276,12 @@
       <h2 id="guideTitle">Guide</h2>
       <label class="guide-search">
         <span class="visually-hidden">Search the guide</span>
-        <input type="search" id="guideSearch" placeholder="Search: check, branch, quiz, MCP…">
+        <input type="search" id="guideSearch" placeholder="Search: tutorials, check, branch, quiz, MCP…">
       </label>
       <div class="guide-head-actions">
-        <button type="button" class="pri-btn" id="guideDemoBtn">Try the demo</button>
-        <button type="button" class="sec-btn" id="guideTourBtn">Take the tour</button>
+        <button type="button" class="pri-btn" id="guideTutorialBtn">Interactive tutorial</button>
+        <button type="button" class="sec-btn" id="guideDemoBtn">Try the demo</button>
+        <button type="button" class="sec-btn" id="guideTourBtn">Quick tour</button>
         <button type="button" class="icon-btn" data-close aria-label="Close guide" data-icon="close"></button>
       </div>
     </div>
@@ -286,6 +290,60 @@
       <article class="guide-stage" id="guideStage" tabindex="-1"></article>
     </div>
   </dialog>
+
+  <dialog id="welcomeDialog" class="welcome" aria-labelledby="welcomeTitle">
+    <div class="welcome-head">
+      <div class="welcome-mark">
+        <svg class="mark-glyph" viewBox="0 0 28 16" width="28" height="16" aria-hidden="true" focusable="false">
+          <circle cx="8" cy="8" r="7" fill="var(--ds-u)" />
+          <circle cx="19" cy="8" r="6" fill="var(--ds-c)" stroke="var(--ds-band)" stroke-width="2" />
+        </svg>
+        <h2 id="welcomeTitle">Welcome to DiffStudy</h2>
+      </div>
+      <button type="button" class="icon-btn" id="welcomeCloseBtn" aria-label="Skip welcome" data-icon="close"></button>
+    </div>
+    <div class="welcome-body">
+      <p class="welcome-lead">Turn any git diff into a reading route, a plain explanation, and a pre-merge check — on your machine, with your own AI or none set up.</p>
+      <figure class="welcome-visual">
+        <img src="/guide/visuals/02-workspace-anatomy.svg" alt="DiffStudy workspace layout: top band for targets and Library, reading route on the left, current station diff in the center, and Understand, Check and Ask in the Study panel on the right" decoding="async">
+      </figure>
+      <div class="welcome-paths">
+        <button type="button" class="pri-btn" id="welcomeTutorialBtn">Start interactive tutorial (2 min)</button>
+        <button type="button" class="sec-btn" id="welcomeGuideBtn">Watch demos &amp; Guide</button>
+        <button type="button" class="sec-btn" id="welcomeSkipBtn">Explore my repo</button>
+      </div>
+      <p class="welcome-note">The tutorial runs on a prepared Demo PR — no AI setup needed and nothing spent. Open <strong>Guide</strong> in the top bar anytime to replay tutorials, watch demos, or look up shortcuts.</p>
+    </div>
+  </dialog>
+
+  <dialog id="guideLightbox" class="lightbox" aria-labelledby="lightboxTitle">
+    <div class="lightbox-head">
+      <h2 id="lightboxTitle">Diagram</h2>
+      <a class="sec-btn" id="lightboxOpenTab" target="_blank" rel="noopener">Open in tab</a>
+      <button type="button" class="icon-btn" data-close aria-label="Close preview" data-icon="close"></button>
+    </div>
+    <div class="lightbox-body">
+      <div id="lightboxMedia"></div>
+      <p class="lightbox-caption" id="lightboxCaption"></p>
+    </div>
+  </dialog>
+
+  <div id="coachFrame" class="coach-frame" hidden aria-hidden="true"></div>
+  <aside id="coachHud" class="coach" hidden aria-label="Interactive tutorial" aria-live="polite">
+    <div class="coach-head">
+      <span class="coach-track" id="coachTrack"></span>
+      <span class="coach-step-count" id="coachCount"></span>
+      <button type="button" class="icon-btn" id="coachCloseBtn" aria-label="Exit tutorial" data-icon="close"></button>
+    </div>
+    <div class="coach-bar" aria-hidden="true"><span id="coachBarFill"></span></div>
+    <div class="coach-body">
+      <h3 class="coach-title" id="coachTitle"></h3>
+      <p class="coach-text" id="coachText"></p>
+      <p class="coach-hint" id="coachHint" hidden></p>
+      <p class="coach-done" id="coachDone" hidden></p>
+    </div>
+    <div class="coach-actions" id="coachActions"></div>
+  </aside>
 
   <dialog id="tourDialog" class="tour" aria-labelledby="tourTitle">
     <div class="tour-ring" id="tourRing"></div>

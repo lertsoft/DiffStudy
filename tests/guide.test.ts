@@ -18,8 +18,11 @@ interface GuideSection {
     id: string;
     title: string;
     summary: string;
+    kind?: string;
     keywords?: string[];
     visual?: { src: string; alt: string };
+    video?: { src: string; poster?: string };
+    screenshots?: Array<{ src: string; alt: string }>;
     highlights?: Array<{ title: string; body: string }>;
     triggers?: Array<{ surface: string; how: string }>;
     commands?: Array<{ label: string; code: string }>;
@@ -32,11 +35,37 @@ interface TourStep {
     body: string;
 }
 
-function loadGuideData(): { sections: GuideSection[]; tourSteps: TourStep[] } {
+interface TutorialTrack {
+    id: string;
+    title: string;
+    duration: string;
+    steps: TourStep[];
+}
+
+interface DemoEntry {
+    id: string;
+    title: string;
+    video: string;
+    poster: string;
+}
+
+function loadGuideData(): {
+    sections: GuideSection[];
+    tourSteps: TourStep[];
+    tutorials: TutorialTrack[];
+    demos: DemoEntry[];
+    screenshots: Array<{ src: string; alt: string }>;
+} {
     const code = readFileSync(join(srcWeb, 'guide', 'guide-data.js'), 'utf-8');
     const sandbox: { window: Record<string, unknown> } = { window: {} };
     vm.runInNewContext(code, sandbox);
-    return sandbox.window.DIFFSTUDY_GUIDE_DATA as { sections: GuideSection[]; tourSteps: TourStep[] };
+    return sandbox.window.DIFFSTUDY_GUIDE_DATA as {
+        sections: GuideSection[];
+        tourSteps: TourStep[];
+        tutorials: TutorialTrack[];
+        demos: DemoEntry[];
+        screenshots: Array<{ src: string; alt: string }>;
+    };
 }
 
 interface FixtureArtifact {
@@ -95,9 +124,24 @@ describe('In-app Guide data & assets', () => {
         }
     });
 
-    test('every referenced visual exists in src/web', () => {
-        const referenced = guideData.sections.map((s) => s.visual?.src).filter((src): src is string => Boolean(src));
-        expect(referenced.length).toBeGreaterThanOrEqual(4);
+    test('every referenced visual, screenshot and demo video exists in src/web', () => {
+        const referenced = new Set<string>();
+        for (const s of guideData.sections) {
+            if (s.visual?.src) referenced.add(s.visual.src);
+            if (s.video?.src) referenced.add(s.video.src);
+            if (s.video?.poster) referenced.add(s.video.poster);
+            for (const shot of s.screenshots || []) referenced.add(shot.src);
+        }
+        for (const demo of guideData.demos) {
+            referenced.add(demo.video);
+            referenced.add(demo.poster);
+        }
+        for (const shot of guideData.screenshots) referenced.add(shot.src);
+
+        expect(guideData.demos.length).toBeGreaterThanOrEqual(5);
+        expect(guideData.screenshots.length).toBeGreaterThanOrEqual(8);
+        expect(referenced.size).toBeGreaterThanOrEqual(15);
+
         for (const urlPath of referenced) {
             expect(urlPath.startsWith('/guide/')).toBe(true);
             const filePath = join(srcWeb, urlPath.slice(1));
@@ -106,10 +150,12 @@ describe('In-app Guide data & assets', () => {
         }
     });
 
-    test('tour steps target ids that exist in index.html', () => {
+    test('interactive tutorial tracks and tour steps target ids that exist in index.html', () => {
         const html = readFileSync(join(srcWeb, 'index.html'), 'utf-8');
         expect(guideData.tourSteps.length).toBeGreaterThanOrEqual(5);
-        for (const step of guideData.tourSteps) {
+        expect(guideData.tutorials.length).toBeGreaterThanOrEqual(3);
+        const allSteps = [...guideData.tourSteps, ...guideData.tutorials.flatMap((t) => t.steps)];
+        for (const step of allSteps) {
             for (const selector of [step.selector, step.fallback].filter((s): s is string => Boolean(s))) {
                 expect(selector).toMatch(/^#[A-Za-z][\w-]*$/);
                 expect(html).toContain(`id="${selector.slice(1)}"`);
@@ -181,6 +227,11 @@ describe('API server /guide routes', () => {
             ['/guide/guide.css', 'text/css'],
             ['/guide/demo-fixture.json', 'application/json'],
             ['/guide/visuals/01-architecture-isometric.svg', 'image/svg+xml'],
+            ['/guide/visuals/02-workspace-anatomy.svg', 'image/svg+xml'],
+            ['/guide/visuals/07-reading-route-stations.svg', 'image/svg+xml'],
+            ['/guide/visuals/08-library-and-artifacts.svg', 'image/svg+xml'],
+            ['/guide/screenshots/01-workspace-overview.png', 'image/png'],
+            ['/guide/demos/demo-premerge-check.webm', 'video/webm'],
             ['/guide/samples/study-guide-sample.html', 'text/html'],
             ['/app.js', 'application/javascript'],
             ['/js/route.js', 'application/javascript'],

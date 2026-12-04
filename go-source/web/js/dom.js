@@ -183,3 +183,8 @@ export function download(filename, text, type = 'text/markdown;charset=utf-8') {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Notify interactive tutorials and observers of a user action in the workspace. */
+export function emitEvent(type, detail = {}) {
+    window.dispatchEvent(new CustomEvent('diffstudy:event', { detail: { type, ...detail } }));
+}

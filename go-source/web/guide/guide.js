@@ -1,9 +1,13 @@
 /**
- * DiffStudy Guide (Read mode), the tour, and the demo's answers.
+ * DiffStudy Guide (Read mode), first-time welcome, interactive hands-on tutorials,
+ * quick tour, media lightbox, and the demo's answers.
  * Classic script: it runs before the app module and exposes window.DiffStudyGuide.
  * Demo answers use exactly the REST shapes in docs/specs/api.md.
  */
 (function initDiffStudyGuide() {
+  const ONBOARD_KEY = 'diffstudy.onboarded.v1';
+  const TUTORIALS_KEY = 'diffstudy.tutorials.v1';
+
   const state = {
     sectionId: 'overview',
     query: '',
@@ -11,6 +15,9 @@
     tourIndex: -1,
     guideOpener: null,
     tourOpener: null,
+    lightboxOpener: null,
+    // Interactive tutorial state
+    tutorial: null, // { track, index, stepDone, graduated, timer, raf }
   };
 
   const SKILLS = {
@@ -21,7 +28,7 @@
     'audit-state-machines': { label: 'State & workflow check', command: 'state-check' },
   };
 
-  const data = () => window.DIFFSTUDY_GUIDE_DATA || { sections: [], tourSteps: [] };
+  const data = () => window.DIFFSTUDY_GUIDE_DATA || { sections: [], tourSteps: [], tutorials: [], demos: [], screenshots: [] };
   const $ = (selector, root) => (root || document).querySelector(selector);
 
   function el(tag, attrs, ...children) {
@@ -39,22 +46,26 @@
     return node;
   }
 
-  /** Same drawing as the app's `external` icon in js/dom.js. */
-  function externalIcon() {
+  /** Same drawing as the app's inline icons (16x16 stroke 1.6). */
+  function svgIcon(paths, size = 14) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg');
     for (const [key, value] of Object.entries({
-      viewBox: '0 0 16 16', width: '14', height: '14', fill: 'none', stroke: 'currentColor',
+      viewBox: '0 0 16 16', width: String(size), height: String(size), fill: 'none', stroke: 'currentColor',
       'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
       class: 'icon', 'aria-hidden': 'true', focusable: 'false',
     })) svg.setAttribute(key, value);
-    for (const d of ['M9 3h4v4', 'M13 3L7.5 8.5', 'M11 9.5V13H3V5h3.5']) {
+    for (const d of paths) {
       const path = document.createElementNS(ns, 'path');
       path.setAttribute('d', d);
       svg.append(path);
     }
     return svg;
   }
+
+  const checkIcon = () => svgIcon(['M3 8.5l3 3 7-7']);
+  const zoomIcon = () => svgIcon(['M9 3h4v4', 'M13 3L8.5 7.5', 'M7 13H3V9', 'M3 13l4.5-4.5']);
+  const playIcon = () => svgIcon(['M5 3.5l8 4.5-8 4.5z']);
 
   /** `code` and **bold** only; text never becomes HTML. */
   function rich(text) {
@@ -70,6 +81,111 @@
     }
     if (last < source.length) out.push(source.slice(last));
     return out;
+  }
+
+  function storageGet(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+
+  function storageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* storage blocked */ }
+  }
+
+  function storageRemove(key) {
+    try { localStorage.removeItem(key); } catch { /* storage blocked */ }
+  }
+
+  // ---------- First-time welcome ----------
+
+  function isFirstVisit() {
+    return !storageGet(ONBOARD_KEY);
+  }
+
+  function markOnboarded() {
+    storageSet(ONBOARD_KEY, '1');
+  }
+
+  function openWelcome() {
+    const dialog = $('#welcomeDialog');
+    if (!dialog || dialog.open) return;
+    for (const other of document.querySelectorAll('dialog[open]')) other.close();
+    dialog.showModal();
+    $('#welcomeTutorialBtn')?.focus();
+  }
+
+  function maybeShowWelcome() {
+    if (!isFirstVisit()) return;
+    openWelcome();
+  }
+
+  function bindWelcome() {
+    const dialog = $('#welcomeDialog');
+    if (!dialog) return;
+    const finish = () => {
+      markOnboarded();
+      if (dialog.open) dialog.close();
+    };
+    $('#welcomeTutorialBtn')?.addEventListener('click', () => {
+      finish();
+      void startTutorial();
+    });
+    $('#welcomeGuideBtn')?.addEventListener('click', () => {
+      finish();
+      open('demos');
+    });
+    $('#welcomeSkipBtn')?.addEventListener('click', finish);
+    $('#welcomeCloseBtn')?.addEventListener('click', finish);
+    dialog.addEventListener('close', markOnboarded);
+  }
+
+  // ---------- Lightbox ----------
+
+  function openLightbox(src, alt, caption, title = 'Visual') {
+    const dialog = $('#guideLightbox');
+    if (!dialog) return;
+    const active = document.activeElement;
+    state.lightboxOpener = active && active !== document.body ? active : null;
+    $('#lightboxTitle').textContent = title;
+    const media = $('#lightboxMedia');
+    media.replaceChildren(el('img', { src, alt: alt || '' }));
+    const cap = $('#lightboxCaption');
+    cap.replaceChildren(...rich(caption || alt || ''));
+    cap.hidden = !caption && !alt;
+    $('#lightboxOpenTab').href = src;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function bindLightbox() {
+    const dialog = $('#guideLightbox');
+    if (!dialog) return;
+    dialog.addEventListener('close', () => {
+      if (state.lightboxOpener && state.lightboxOpener.isConnected) {
+        state.lightboxOpener.focus({ preventScroll: true });
+      }
+      state.lightboxOpener = null;
+    });
+  }
+
+  // ---------- Completed tutorials persistence ----------
+
+  function completedTracks() {
+    try {
+      const parsed = JSON.parse(storageGet(TUTORIALS_KEY) || '[]');
+      return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function markTrackCompleted(trackId) {
+    const set = completedTracks();
+    set.add(trackId);
+    storageSet(TUTORIALS_KEY, JSON.stringify([...set]));
+  }
+
+  function resetTutorials() {
+    storageRemove(TUTORIALS_KEY);
+    if ($('#guideDialog')?.open) renderStage();
   }
 
   // ---------- Guide ----------
@@ -95,17 +211,24 @@
       return;
     }
     if (!sections.some((s) => s.id === state.sectionId)) state.sectionId = sections[0].id;
-    nav.append(el('ul', {}, sections.map((s) => el('li', {}, el('button', {
-      type: 'button',
-      class: 'guide-nav-item',
-      'aria-current': s.id === state.sectionId ? 'page' : null,
-      onclick: () => {
-        state.sectionId = s.id;
-        renderNav();
-        renderStage();
-        $('#guideStage').focus({ preventScroll: true });
-      },
-    }, s.title)))));
+    const doneCount = completedTracks().size;
+    const totalTracks = (data().tutorials || []).length;
+    nav.append(el('ul', {}, sections.map((s) => {
+      const badge = s.kind === 'tutorials' && totalTracks
+        ? el('span', { class: 'guide-nav-badge' }, `${doneCount}/${totalTracks}`)
+        : null;
+      return el('li', {}, el('button', {
+        type: 'button',
+        class: 'guide-nav-item',
+        'aria-current': s.id === state.sectionId ? 'page' : null,
+        onclick: () => {
+          state.sectionId = s.id;
+          renderNav();
+          renderStage();
+          $('#guideStage').focus({ preventScroll: true });
+        },
+      }, el('span', {}, s.title), badge));
+    })));
   }
 
   function copyRow(cmd) {
@@ -125,6 +248,99 @@
       button);
   }
 
+  function renderVisualFigure(visual, label = 'Diagram') {
+    const open = () => openLightbox(visual.src, visual.alt, visual.caption, label);
+    return el('figure', { class: 'guide-figure' },
+      el('button', {
+        type: 'button',
+        class: 'guide-media-btn',
+        'aria-label': `Inspect ${label.toLowerCase()} full size`,
+        onclick: open,
+      },
+      el('img', { src: visual.src, alt: visual.alt, loading: 'lazy', decoding: 'async' }),
+      el('span', { class: 'guide-zoom-tag', 'aria-hidden': 'true' }, zoomIcon(), 'Inspect')),
+      visual.caption ? el('figcaption', {}, rich(visual.caption)) : null);
+  }
+
+  function renderVideoFigure(video, title) {
+    return el('figure', { class: 'guide-video' },
+      title ? el('div', { class: 'guide-video-head' }, playIcon(), el('strong', {}, title)) : null,
+      el('video', {
+        src: video.src || video.video,
+        poster: video.poster || null,
+        controls: true,
+        muted: true,
+        playsinline: true,
+        preload: 'metadata',
+      }),
+      video.caption ? el('figcaption', {}, rich(video.caption)) : null);
+  }
+
+  function renderScreenshots(shots) {
+    if (!shots || !shots.length) return null;
+    const gridClass = shots.length > 1 ? 'guide-shots is-grid' : 'guide-shots';
+    return el('div', { class: gridClass }, shots.map((shot) => el('figure', { class: 'guide-shot' },
+      el('button', {
+        type: 'button',
+        class: 'guide-media-btn',
+        'aria-label': 'Inspect screenshot full size',
+        onclick: () => openLightbox(shot.src, shot.alt, shot.caption, 'Screenshot'),
+      },
+      el('img', { src: shot.src, alt: shot.alt, loading: 'lazy', decoding: 'async' }),
+      el('span', { class: 'guide-zoom-tag', 'aria-hidden': 'true' }, zoomIcon(), 'Inspect')),
+      shot.caption ? el('figcaption', {}, rich(shot.caption)) : null)));
+  }
+
+  function renderTutorialsStage(stage) {
+    const tracks = data().tutorials || [];
+    const done = completedTracks();
+
+    stage.append(el('div', { class: 'guide-try' },
+      el('button', {
+        type: 'button',
+        class: 'pri-btn',
+        onclick: () => {
+          const next = tracks.find((t) => !done.has(t.id)) || tracks[0];
+          if (next) void startTutorial(next.id);
+        },
+      }, done.size > 0 && done.size < tracks.length ? 'Continue next tutorial' : 'Start from Track 1'),
+      el('button', { type: 'button', class: 'sec-btn', onclick: startTour }, 'Quick 8-step tour'),
+      done.size > 0 ? el('button', { type: 'button', class: 'sec-btn', onclick: resetTutorials }, 'Reset progress') : null));
+
+    stage.append(el('ol', { class: 'tutorial-list' }, tracks.map((track, idx) => {
+      const isDone = done.has(track.id);
+      const bulletClass = track.goal === 'c' ? 'tutorial-bul is-c' : 'tutorial-bul is-u';
+      return el('li', { class: `tutorial-item${isDone ? ' is-done' : ''}` },
+        el('div', { class: 'tutorial-item-head' },
+          el('span', { class: bulletClass, 'aria-hidden': 'true' }, String(idx + 1).padStart(2, '0')),
+          el('div', { class: 'tutorial-item-meta' },
+            el('h4', {}, track.title),
+            el('span', { class: 'tutorial-duration' }, `${track.steps.length} steps · ${track.duration}`)),
+          isDone ? el('span', { class: 'tutorial-done-pill' }, checkIcon(), 'Completed') : null,
+          el('button', {
+            type: 'button',
+            class: isDone ? 'sec-btn' : 'pri-btn',
+            onclick: () => void startTutorial(track.id),
+          }, isDone ? 'Replay' : 'Start')),
+        el('p', { class: 'tutorial-summary' }, rich(track.summary)),
+        el('ol', { class: 'tutorial-steps-preview' }, track.steps.map((step) => el('li', {}, step.title))));
+    })));
+  }
+
+  function renderGalleryStage(stage) {
+    const demos = data().demos || [];
+    const shots = data().screenshots || [];
+
+    if (demos.length) {
+      stage.append(el('h4', { class: 'guide-sub' }, 'Recorded walkthroughs'));
+      stage.append(el('div', { class: 'guide-demos-list' }, demos.map((demo) => renderVideoFigure(demo, demo.title))));
+    }
+    if (shots.length) {
+      stage.append(el('h4', { class: 'guide-sub' }, 'Workspace screenshots'));
+      stage.append(renderScreenshots(shots));
+    }
+  }
+
   function renderStage() {
     const stage = $('#guideStage');
     stage.replaceChildren();
@@ -132,11 +348,22 @@
     if (!sections.length) {
       stage.append(el('div', { class: 'guide-empty' },
         el('p', {}, 'Nothing in the Guide matches \u201c', state.query, '\u201d.'),
-        el('p', {}, 'Try check, branch, quiz, library or MCP.')));
+        el('p', {}, 'Try tutorials, demos, check, branch, quiz, library or MCP.')));
       return;
     }
     const s = sections.find((x) => x.id === state.sectionId) || sections[0];
     stage.append(el('h3', { class: 'guide-title' }, s.title), el('p', { class: 'guide-summary' }, rich(s.summary)));
+
+    if (s.kind === 'tutorials') {
+      renderTutorialsStage(stage);
+      stage.scrollTop = 0;
+      return;
+    }
+    if (s.kind === 'gallery') {
+      renderGalleryStage(stage);
+      stage.scrollTop = 0;
+      return;
+    }
 
     if ((s.tryActions || []).length) {
       stage.append(el('div', { class: 'guide-try' }, s.tryActions.map((a) => el('button', {
@@ -145,12 +372,9 @@
         onclick: () => void runTryAction(a.action),
       }, a.label))));
     }
-    if (s.visual) {
-      stage.append(el('figure', { class: 'guide-figure' },
-        el('img', { src: s.visual.src, alt: s.visual.alt, loading: 'lazy', decoding: 'async' }),
-        s.visual.caption ? el('figcaption', {}, rich(s.visual.caption)) : null,
-        el('a', { class: 'guide-figure-open', href: s.visual.src, target: '_blank', rel: 'noopener' }, 'Open the diagram full size', externalIcon())));
-    }
+    if (s.visual) stage.append(renderVisualFigure(s.visual, 'Diagram'));
+    if (s.video) stage.append(renderVideoFigure(s.video));
+    if ((s.screenshots || []).length) stage.append(renderScreenshots(s.screenshots));
     if ((s.highlights || []).length) {
       stage.append(el('dl', { class: 'guide-points' }, s.highlights.map((x) => el('div', {},
         el('dt', {}, rich(x.title)),
@@ -194,6 +418,14 @@
       startTour();
       return;
     }
+    if (action === 'start-tutorial') {
+      await startTutorial();
+      return;
+    }
+    if (action && action.startsWith('tutorial:')) {
+      await startTutorial(action.slice('tutorial:'.length));
+      return;
+    }
     const app = window.DiffStudyApp;
     if (!app) return;
     await app.startDemo();
@@ -209,7 +441,7 @@
     if (run) await run();
   }
 
-  // ---------- Tour ----------
+  // ---------- Interactive Tutorials (non-blocking hands-on coach) ----------
 
   function visible(node) {
     if (!node) return false;
@@ -220,11 +452,246 @@
   }
 
   function stepTarget(step) {
-    const main = document.querySelector(step.selector);
+    if (!step) return null;
+    const main = step.selector ? document.querySelector(step.selector) : null;
     if (visible(main)) return main;
     const fallback = step.fallback ? document.querySelector(step.fallback) : null;
     return visible(fallback) ? fallback : null;
   }
+
+  function placeCoachFrame() {
+    const t = state.tutorial;
+    const frame = $('#coachFrame');
+    if (!frame) return;
+    if (!t || t.graduated) {
+      frame.hidden = true;
+      return;
+    }
+    const step = t.track.steps[t.index];
+    const target = stepTarget(step);
+    if (!target) {
+      frame.hidden = true;
+      return;
+    }
+    const box = target.getBoundingClientRect();
+    const pad = 4;
+    frame.hidden = false;
+    frame.dataset.goal = t.track.goal || 'u';
+    Object.assign(frame.style, {
+      top: `${Math.max(2, box.top - pad)}px`,
+      left: `${Math.max(2, box.left - pad)}px`,
+      width: `${Math.min(window.innerWidth - 4, box.width + pad * 2)}px`,
+      height: `${Math.min(window.innerHeight - 4, box.height + pad * 2)}px`,
+    });
+  }
+
+  function runTutorialAction(doAction) {
+    const app = window.DiffStudyApp;
+    if (!app || !doAction) return;
+    const map = {
+      'goto-station-1': () => app.goToStation(1),
+      'goto-station-0': () => app.goToStation(0),
+      'mark-read': () => app.markReadAndAdvance(),
+      understand: () => app.understand(),
+      diagram: () => app.runSkill('anatomy'),
+      'jump-signal': () => {
+        app.openStudy?.();
+        const chip = document.querySelector('#suggestions .evidence-link, #suggestions button[data-path]');
+        if (chip) chip.click();
+        else app.jumpTo('src/auth/session.ts', 17);
+      },
+      check: () => app.check(),
+      'open-check-row': () => {
+        const det = document.querySelector('#thread .check-row details:not([open])') || document.querySelector('#thread .check-row details');
+        if (det) {
+          det.open = true;
+          det.scrollIntoView({ block: 'nearest' });
+          window.dispatchEvent(new CustomEvent('diffstudy:event', { detail: { type: 'check-row-open' } }));
+        }
+      },
+      'ask-safe': () => app.ask('Is this safe?'),
+      quiz: () => app.runSkill('socratic-tutor'),
+      library: () => app.openLibrary(),
+    };
+    const fn = map[doAction];
+    if (fn) void fn();
+  }
+
+  function renderCoach() {
+    const t = state.tutorial;
+    const hud = $('#coachHud');
+    if (!hud) return;
+    if (!t) {
+      hud.hidden = true;
+      $('#coachFrame').hidden = true;
+      return;
+    }
+    hud.hidden = false;
+    hud.dataset.goal = t.track.goal || 'u';
+    const total = t.track.steps.length;
+
+    if (t.graduated) {
+      $('#coachTrack').textContent = t.track.title;
+      $('#coachCount').textContent = 'Completed';
+      $('#coachBarFill').style.width = '100%';
+      $('#coachTitle').textContent = 'Track complete';
+      const p = $('#coachText');
+      p.replaceChildren(...rich(`You finished **${t.track.title}**. Reopen **Guide** in the top bar anytime to replay a tutorial or watch demos.`));
+      $('#coachHint').hidden = true;
+      const doneEl = $('#coachDone');
+      doneEl.hidden = false;
+      doneEl.replaceChildren(checkIcon(), ' Progress saved in this browser.');
+
+      const tracks = data().tutorials || [];
+      const done = completedTracks();
+      const next = tracks.find((tr) => !done.has(tr.id));
+      const actions = $('#coachActions');
+      actions.replaceChildren(
+        next
+          ? el('button', { type: 'button', class: 'pri-btn', onclick: () => void startTutorial(next.id) }, `Next: ${next.title}`)
+          : el('button', { type: 'button', class: 'pri-btn', onclick: () => { stopTutorial(); window.DiffStudyApp?.exitDemo(); } }, 'Exit demo to my repo'),
+        el('button', { type: 'button', class: 'sec-btn', onclick: () => { stopTutorial(); open('tutorials'); } }, 'All tutorials'),
+        next ? el('button', { type: 'button', class: 'sec-btn', onclick: () => { stopTutorial(); window.DiffStudyApp?.exitDemo(); } }, 'Exit demo') : null,
+      );
+      placeCoachFrame();
+      return;
+    }
+
+    const step = t.track.steps[t.index];
+    $('#coachTrack').textContent = t.track.title;
+    $('#coachCount').textContent = `Step ${t.index + 1} of ${total}`;
+    $('#coachBarFill').style.width = `${((t.index + (t.stepDone ? 1 : 0.2)) / total) * 100}%`;
+    $('#coachTitle').textContent = step.title;
+    const textEl = $('#coachText');
+    textEl.replaceChildren(...rich(step.body));
+    const hintEl = $('#coachHint');
+    if (step.hint) {
+      hintEl.hidden = false;
+      hintEl.replaceChildren(...rich(step.hint));
+    } else {
+      hintEl.hidden = true;
+    }
+    const doneEl = $('#coachDone');
+    if (t.stepDone) {
+      doneEl.hidden = false;
+      doneEl.replaceChildren(checkIcon(), ' Nice — step completed.');
+    } else {
+      doneEl.hidden = true;
+    }
+
+    const isLast = t.index === total - 1;
+    const actions = $('#coachActions');
+    actions.replaceChildren(
+      !t.stepDone && step.doAction
+        ? el('button', { type: 'button', class: 'pri-btn', onclick: () => runTutorialAction(step.doAction) }, step.actionLabel || 'Do it for me')
+        : null,
+      t.stepDone || !step.completeEvent
+        ? el('button', { type: 'button', class: 'pri-btn', onclick: advanceTutorial }, isLast ? 'Finish track' : 'Next step')
+        : el('button', { type: 'button', class: 'sec-btn', onclick: advanceTutorial }, isLast ? 'Finish' : 'Skip'),
+      el('button', { type: 'button', class: 'sec-btn', onclick: () => { stopTutorial(); open('tutorials'); } }, 'Tracks'),
+    );
+
+    const target = stepTarget(step);
+    if (target) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    placeCoachFrame();
+  }
+
+  function advanceTutorial() {
+    const t = state.tutorial;
+    if (!t) return;
+    clearTimeout(t.timer);
+    t.timer = 0;
+    if (t.index + 1 >= t.track.steps.length) {
+      t.graduated = true;
+      markTrackCompleted(t.track.id);
+      renderCoach();
+      return;
+    }
+    t.index += 1;
+    t.stepDone = false;
+    renderCoach();
+  }
+
+  function handleTutorialEvent(event) {
+    const t = state.tutorial;
+    if (!t || t.graduated || t.stepDone) return;
+    const step = t.track.steps[t.index];
+    if (!step || !step.completeEvent) return;
+    const detail = event.detail || {};
+    if (detail.type !== step.completeEvent) return;
+
+    t.stepDone = true;
+    renderCoach();
+    // Auto-advance calmly if no modal viewer/library dialog is covering the workspace.
+    const modalOpen = Boolean(document.querySelector('dialog[open]'));
+    if (!modalOpen) {
+      clearTimeout(t.timer);
+      t.timer = setTimeout(() => {
+        if (state.tutorial === t && t.stepDone && !t.graduated) advanceTutorial();
+      }, 950);
+    }
+  }
+
+  async function startTutorial(trackId) {
+    close();
+    endTour();
+    markOnboarded();
+    const tracks = data().tutorials || [];
+    const done = completedTracks();
+    const track = (trackId && tracks.find((tr) => tr.id === trackId))
+      || tracks.find((tr) => !done.has(tr.id))
+      || tracks[0];
+    if (!track) return;
+
+    const app = window.DiffStudyApp;
+    if (app && !app.isDemo?.()) {
+      await app.startDemo();
+    } else if (app) {
+      // Reset to station 01 in Demo PR so every track starts from a predictable place.
+      app.goToStation?.(0);
+    }
+    if (state.tutorial) clearTimeout(state.tutorial.timer);
+    state.tutorial = { track, index: 0, stepDone: false, graduated: false, timer: 0 };
+    renderCoach();
+  }
+
+  function stopTutorial() {
+    if (!state.tutorial) return;
+    clearTimeout(state.tutorial.timer);
+    state.tutorial = null;
+    renderCoach();
+  }
+
+  function bindTutorial() {
+    window.addEventListener('diffstudy:event', handleTutorialEvent);
+    $('#coachCloseBtn')?.addEventListener('click', stopTutorial);
+    window.addEventListener('resize', placeCoachFrame);
+    window.addEventListener('scroll', placeCoachFrame, true);
+    // Detect expanding a Check row inside #thread.
+    const thread = $('#thread');
+    if (thread) {
+      thread.addEventListener('toggle', (event) => {
+        const target = event.target;
+        if (target && target.tagName === 'DETAILS' && target.open && target.closest('.check-row')) {
+          window.dispatchEvent(new CustomEvent('diffstudy:event', { detail: { type: 'check-row-open' } }));
+        }
+      }, true);
+    }
+    // When a modal opened during a completed tutorial step closes, advance smoothly.
+    for (const id of ['#viewerDialog', '#libraryDrawer']) {
+      $(id)?.addEventListener('close', () => {
+        const t = state.tutorial;
+        if (t && t.stepDone && !t.graduated) {
+          clearTimeout(t.timer);
+          t.timer = setTimeout(() => {
+            if (state.tutorial === t && t.stepDone && !t.graduated) advanceTutorial();
+          }, 350);
+        }
+      });
+    }
+  }
+
+  // ---------- Quick Tour (modal spotlight) ----------
 
   function placeTour(target) {
     const ring = $('#tourRing');
@@ -290,6 +757,8 @@
 
   function startTour() {
     close();
+    stopTutorial();
+    markOnboarded();
     const dialog = $('#tourDialog');
     if (!dialog.open) {
       const active = document.activeElement;
@@ -312,7 +781,7 @@
     $('#tourClose').addEventListener('click', endTour);
     dialog.addEventListener('close', () => {
       state.tourIndex = -1;
-      try { localStorage.setItem('diffstudy.tour.v2', 'seen'); } catch { /* storage blocked */ }
+      storageSet('diffstudy.tour.v2', 'seen');
       if (state.tourOpener && state.tourOpener.isConnected) state.tourOpener.focus({ preventScroll: true });
       state.tourOpener = null;
     });
@@ -354,7 +823,7 @@
     const base = { llmAvailable: true, skillId, label, cached: false, provenance: fixture.provenance, ...extra };
     if (skillId === 'explain-diff' || skillId === 'anatomy') {
       const artifact = artifactFor(fixture, skillId);
-      return { ...base, content: `${label} saved to the Library.`, artifact };
+      return { ...base, content: `${label} saved to the Library.`, html: Boolean(artifact), artifact };
     }
     if (skillId === 'socratic-tutor') return { ...base, content: r.quiz[0], quiz: true };
     return { ...base, content: r.skills[skillId] };
@@ -480,6 +949,7 @@
       renderNav();
       renderStage();
     });
+    $('#guideTutorialBtn')?.addEventListener('click', () => void startTutorial());
     $('#guideDemoBtn').addEventListener('click', () => void runTryAction('demo-diff'));
     $('#guideTourBtn').addEventListener('click', startTour);
     dialog.addEventListener('close', () => {
@@ -488,10 +958,25 @@
       if (state.guideOpener && state.guideOpener.isConnected) state.guideOpener.focus({ preventScroll: true });
       state.guideOpener = null;
     });
+    bindWelcome();
+    bindLightbox();
+    bindTutorial();
     bindTour();
   }
 
-  window.DiffStudyGuide = { open, close, startTour, endTour, loadFixture, handleDemoRequest };
+  window.DiffStudyGuide = {
+    open,
+    close,
+    openWelcome,
+    maybeShowWelcome,
+    isFirstVisit,
+    startTutorial,
+    stopTutorial,
+    startTour,
+    endTour,
+    loadFixture,
+    handleDemoRequest,
+  };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();

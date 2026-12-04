@@ -1,8 +1,9 @@
-/* Guide (Read mode) and tour. Tokens come from /styles.css. */
+/* Guide (Read mode), first-time welcome, interactive tutorials, lightbox, and tour.
+   Tokens come from /styles.css. */
 
 .guide {
-  width: min(1080px, calc(100vw - 32px));
-  height: min(820px, calc(100dvh - 32px));
+  width: min(1100px, calc(100vw - 32px));
+  height: min(840px, calc(100dvh - 32px));
   max-height: none;
   padding: 0;
   border: 1px solid var(--ds-ink);
@@ -17,7 +18,7 @@
 .guide-head {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   padding: 12px 12px 12px 20px;
   background: var(--ds-band);
   color: var(--ds-band-ink);
@@ -36,7 +37,7 @@
 .guide-search {
   flex: 1 1 auto;
   min-width: 0;
-  max-width: 360px;
+  max-width: 340px;
 }
 
 .guide-search input {
@@ -57,6 +58,7 @@
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  flex: none;
 }
 
 .guide-head .pri-btn {
@@ -91,7 +93,7 @@
 
 .guide-body {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -110,12 +112,15 @@
 }
 
 .guide-nav-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
   text-align: left;
   border: 0;
   background: none;
-  padding: 8px 20px;
+  padding: 8px 16px 8px 20px;
   font-size: 14px;
   color: var(--ds-ink);
   border-radius: 0;
@@ -134,9 +139,18 @@
   outline-offset: -2px;
 }
 
+.guide-nav-badge {
+  font: 700 11px/1 var(--ds-mono);
+  padding: 3px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--ds-rule-strong);
+  color: var(--ds-muted);
+  flex: none;
+}
+
 .guide-stage {
   overflow-y: auto;
-  padding: 28px 36px 40px;
+  padding: 28px 36px 44px;
 }
 
 .guide-stage:focus-visible {
@@ -144,7 +158,7 @@
 }
 
 .guide-stage > * {
-  max-width: 72ch;
+  max-width: 76ch;
 }
 
 .guide-title {
@@ -169,37 +183,221 @@
   margin: 0 0 24px;
 }
 
-.guide-figure {
-  margin: 0 0 28px;
+/* Diagrams, videos, and screenshots inside the Guide */
+
+.guide-figure,
+.guide-video,
+.guide-shot {
+  margin: 0 0 26px;
   max-width: 100%;
 }
 
-.guide-figure img {
+.guide-media-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--ds-rule);
+  border-radius: var(--ds-radius);
+  background: var(--ds-rail);
+  overflow: hidden;
+  cursor: zoom-in;
+  text-align: left;
+}
+
+.guide-media-btn:hover {
+  border-color: var(--ds-ink);
+}
+
+.guide-media-btn img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 8px;
   background: #ffffff;
 }
 
-.guide-figure-open {
-  display: none;
+.guide-shot .guide-media-btn img {
+  background: var(--ds-band);
+}
+
+.guide-zoom-tag {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: var(--ds-radius);
+  background: var(--ds-band);
+  color: var(--ds-band-ink);
+  border: 1px solid var(--ds-band-rule);
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity var(--ds-fast) var(--ds-ease);
+}
+
+.guide-media-btn:hover .guide-zoom-tag,
+.guide-media-btn:focus-visible .guide-zoom-tag {
+  opacity: 1;
+}
+
+.guide-figure figcaption,
+.guide-video figcaption,
+.guide-shot figcaption {
   margin-top: 8px;
   font-size: 13px;
-  font-weight: 700;
+  line-height: 1.45;
+  color: var(--ds-muted);
+}
+
+.guide-video-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 14px;
   color: var(--ds-ink);
 }
 
-@media (max-width: 760px) {
-  .guide-figure-open {
-    display: inline-flex;
+.guide-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ds-rule);
+  border-radius: var(--ds-radius);
+  background: var(--ds-band);
+}
+
+.guide-shots {
+  margin: 0 0 26px;
+  max-width: 100%;
+}
+
+.guide-shots.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.guide-shots .guide-shot {
+  margin: 0;
+}
+
+.guide-demos-list {
+  display: grid;
+  gap: 24px;
+  max-width: 100%;
+  margin-bottom: 28px;
+}
+
+.guide-demos-list .guide-video {
+  margin: 0;
+}
+
+/* Interactive Tutorials hub inside the Guide */
+
+.tutorial-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  max-width: 100%;
+}
+
+.tutorial-item {
+  border: 1px solid var(--ds-rule);
+  border-radius: var(--ds-radius);
+  padding: 16px 18px;
+  background: var(--ds-ground);
+}
+
+.tutorial-item.is-done {
+  background: var(--ds-rail);
+}
+
+.tutorial-item-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tutorial-bul {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font: 700 12px/1 var(--ds-mono);
+  flex: none;
+}
+
+.tutorial-bul.is-u {
+  background: var(--ds-u);
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .tutorial-bul.is-u {
+  color: var(--ds-ground);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .tutorial-bul.is-u {
+    color: var(--ds-ground);
   }
 }
 
-.guide-figure figcaption {
-  margin-top: 8px;
+.tutorial-bul.is-c {
+  background: var(--ds-c);
+  color: var(--ds-on-c);
+  border: 2px solid var(--ds-ink);
+}
+
+.tutorial-item-meta {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.tutorial-item-meta h4 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.tutorial-duration {
+  font-size: 12px;
+  color: var(--ds-muted);
+}
+
+.tutorial-done-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--ds-add-bg);
+  color: var(--ds-add-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tutorial-summary {
+  margin: 12px 0 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ds-ink);
+}
+
+.tutorial-steps-preview {
+  margin: 0;
+  padding: 10px 0 0 18px;
+  border-top: 1px solid var(--ds-rule);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 20px;
   font-size: 13px;
   color: var(--ds-muted);
 }
@@ -230,7 +428,7 @@
 }
 
 .guide-sub {
-  margin: 28px 0 10px;
+  margin: 28px 0 12px;
   font-size: 15px;
 }
 
@@ -313,6 +511,299 @@
   padding: 16px 20px;
   color: var(--ds-muted);
   font-size: 13px;
+}
+
+/* First-time Welcome dialog */
+
+.welcome {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--ds-ink);
+  border-radius: var(--ds-radius);
+  background: var(--ds-ground);
+  color: var(--ds-ink);
+}
+
+.welcome[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.welcome-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 14px 20px;
+  background: var(--ds-band);
+  color: var(--ds-band-ink);
+}
+
+.welcome-mark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.welcome-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.welcome-head .icon-btn {
+  color: var(--ds-band-ink);
+}
+
+.welcome-head .icon-btn:hover {
+  background: rgb(255 255 255 / 0.08);
+  border-color: var(--ds-band-rule);
+}
+
+.welcome-body {
+  padding: 20px 24px 22px;
+  overflow-y: auto;
+}
+
+.welcome-lead {
+  margin: 0 0 16px;
+  font-size: 15px;
+  line-height: 1.5;
+  max-width: 64ch;
+}
+
+.welcome-visual {
+  margin: 0 0 18px;
+}
+
+.welcome-visual img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ds-rule);
+  border-radius: var(--ds-radius);
+  background: #ffffff;
+}
+
+.welcome-paths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.welcome-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ds-muted);
+}
+
+/* Lightbox (full-size visual / screenshot inspector) */
+
+.lightbox {
+  width: min(1200px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--ds-ink);
+  border-radius: var(--ds-radius);
+  background: var(--ds-ground);
+  color: var(--ds-ink);
+}
+
+.lightbox[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.lightbox-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 12px 12px 20px;
+  background: var(--ds-band);
+  color: var(--ds-band-ink);
+}
+
+.lightbox-head h2 {
+  margin: 0 auto 0 0;
+  font-size: 16px;
+}
+
+.lightbox-head .sec-btn {
+  background: none;
+  color: var(--ds-band-ink);
+  border-color: var(--ds-band-rule);
+  text-decoration: none;
+}
+
+.lightbox-head .sec-btn:hover {
+  background: rgb(255 255 255 / 0.08);
+}
+
+.lightbox-head .icon-btn {
+  color: var(--ds-band-ink);
+}
+
+.lightbox-body {
+  padding: 16px 20px 20px;
+  overflow: auto;
+  background: var(--ds-rail);
+}
+
+.lightbox-body img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border: 1px solid var(--ds-rule);
+  border-radius: var(--ds-radius);
+  background: #ffffff;
+}
+
+.lightbox-caption {
+  margin: 12px auto 0;
+  max-width: 72ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ds-muted);
+  text-align: center;
+}
+
+/* Interactive Tutorial Coach (non-blocking floating dock + target frame) */
+
+.coach-frame {
+  position: fixed;
+  z-index: 40;
+  border: 3px solid var(--ds-u);
+  border-radius: var(--ds-radius);
+  pointer-events: none;
+  transition: top var(--ds-med) var(--ds-ease), left var(--ds-med) var(--ds-ease), width var(--ds-med) var(--ds-ease), height var(--ds-med) var(--ds-ease);
+}
+
+.coach-frame[data-goal="c"] {
+  border-color: var(--ds-c);
+  outline: 2px solid var(--ds-ink);
+}
+
+.coach {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 41;
+  width: min(380px, calc(100vw - 32px));
+  background: var(--ds-ground);
+  color: var(--ds-ink);
+  border: 2px solid var(--ds-ink);
+  border-radius: var(--ds-radius);
+  overflow: hidden;
+}
+
+.coach-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  background: var(--ds-band);
+  color: var(--ds-band-ink);
+}
+
+.coach-track {
+  font-size: 13px;
+  font-weight: 700;
+  margin-right: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coach-step-count {
+  font: 700 12px/1 var(--ds-mono);
+  color: var(--ds-band-muted);
+  flex: none;
+}
+
+.coach-head .icon-btn {
+  color: var(--ds-band-ink);
+  width: 28px;
+  height: 28px;
+}
+
+.coach-head .icon-btn:hover {
+  background: rgb(255 255 255 / 0.08);
+  border-color: var(--ds-band-rule);
+}
+
+.coach-bar {
+  height: 4px;
+  background: var(--ds-rule);
+}
+
+.coach-bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ds-u);
+  transition: width var(--ds-med) var(--ds-ease);
+}
+
+.coach[data-goal="c"] .coach-bar span {
+  background: var(--ds-c);
+}
+
+.coach-body {
+  padding: 14px 16px 10px;
+}
+
+.coach-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.coach-text {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.coach-text code,
+.coach-hint code {
+  font-size: 0.92em;
+  background: var(--ds-rail);
+  border: 1px solid var(--ds-rule);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.coach-hint {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ds-muted);
+}
+
+.coach-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 4px;
+  padding: 5px 10px;
+  border-radius: var(--ds-radius);
+  background: var(--ds-add-bg);
+  color: var(--ds-add-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.coach-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--ds-rule);
+  background: var(--ds-rail);
 }
 
 /* Tour: a modal sequence. The dialog fills the viewport; the ring marks the
@@ -415,26 +906,16 @@
   }
 
   .guide-head-actions {
-    display: contents;
+    grid-area: actions;
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: 0;
   }
 
   .guide-head-actions .icon-btn {
-    grid-area: close;
-  }
-
-  .guide-head-actions .pri-btn,
-  .guide-head-actions .sec-btn {
-    grid-row: 3;
-  }
-
-  .guide-head-actions .pri-btn {
-    grid-column: 1;
-    justify-self: start;
-  }
-
-  .guide-head-actions .sec-btn {
-    grid-column: 1 / -1;
-    justify-self: end;
+    position: absolute;
+    top: 10px;
+    right: 10px;
   }
 
   .guide-body {
@@ -480,10 +961,33 @@
   .guide-table th {
     width: 96px;
   }
+
+  .guide-shots.is-grid,
+  .tutorial-steps-preview {
+    grid-template-columns: 1fr;
+  }
+
+  .coach {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coach-frame,
+  .coach-bar span,
+  .guide-zoom-tag,
+  .tour-ring,
+  .tour-card {
+    transition: none;
+  }
 }
 
 @media (forced-colors: active) {
-  .tour-ring {
+  .tour-ring,
+  .coach-frame {
     border-color: Highlight;
   }
 }

@@ -1,22 +1,267 @@
 /**
- * DiffStudy Guide content. Names and commands follow docs/specs/surface-cohesion.md.
+ * DiffStudy Guide content, interactive tutorials, demo clips, screenshots, and quick tour.
+ * Names and commands follow docs/specs/surface-cohesion.md.
  * Inline `code` and **bold** are the only markup; everything else is plain text.
  */
 window.DIFFSTUDY_GUIDE_DATA = {
+  tutorials: [
+    {
+      id: 'route-basics',
+      title: 'Walk a reading route',
+      duration: '2 min',
+      goal: 'u',
+      summary: 'Move through a pull request station by station, mark files read, get an explanation, and open an interactive Visual diagram — all in the Demo PR.',
+      steps: [
+        {
+          id: 'next-station',
+          selector: '#routeRail',
+          title: 'Move to the next station',
+          body: 'Files are ordered as stations: source, then tests, then docs and config. Press `j` or click station **02** (`retryWorker.ts`) in the Reading route.',
+          hint: 'Keys: `j` / `k` or `↓` / `↑` step through stations.',
+          completeEvent: 'station-change',
+          doAction: 'goto-station-1',
+          actionLabel: 'Move to station 02 for me',
+        },
+        {
+          id: 'mark-read',
+          selector: '#stationPane',
+          title: 'Mark the station read',
+          body: 'Press `Space` or click **Mark read** at the top of the diff. The station bullet fills in and the route progress bar advances.',
+          hint: 'Read marks stay in this browser until that file changes.',
+          completeEvent: 'station-read',
+          doAction: 'mark-read',
+          actionLabel: 'Mark read for me',
+        },
+        {
+          id: 'understand',
+          selector: '#btnUnderstand',
+          fallback: '#studyToggle',
+          title: 'Ask Understand',
+          body: 'Click **Understand** in the Study panel for a plain explanation of the change, followed by Go deeper chips.',
+          hint: 'Cobalt ink marks Understand and your reading progress.',
+          completeEvent: 'understand-done',
+          doAction: 'understand',
+          actionLabel: 'Run Understand for me',
+        },
+        {
+          id: 'open-visual',
+          selector: '#studyScroll',
+          fallback: '#studyToggle',
+          title: 'Go deeper with a Visual diagram',
+          body: 'Under **Go deeper**, click **Visual diagram** or **Study guide** to open an interactive HTML artifact in the sandboxed viewer.',
+          hint: 'Artifacts save automatically to the Library.',
+          completeEvent: 'viewer-open',
+          doAction: 'diagram',
+          actionLabel: 'Open sample Visual diagram',
+        },
+      ],
+    },
+    {
+      id: 'check-live',
+      title: 'Run a live Check & trace findings',
+      duration: '2 min',
+      goal: 'c',
+      summary: 'Inspect local signals before spending tokens, stream a multi-part Check with a verdict, and trace findings back to the exact lines.',
+      steps: [
+        {
+          id: 'inspect-signal',
+          selector: '#suggestions',
+          fallback: '#studyToggle',
+          title: 'Jump from a local signal',
+          body: 'DiffStudy scans changed lines locally with no model call. Click any `path:line` evidence chip under **Suggested for this diff** to jump straight to that line.',
+          hint: 'Suggestions show why a check fits before you run anything.',
+          completeEvent: 'evidence-jump',
+          doAction: 'jump-signal',
+          actionLabel: 'Jump to evidence line',
+        },
+        {
+          id: 'run-check',
+          selector: '#btnCheck',
+          fallback: '#studyToggle',
+          title: 'Run Check and watch parts stream in',
+          body: 'Click **Check**. Code review, Security check, and State & workflow check run in parallel; each row turns Done as soon as it finishes.',
+          hint: 'Signal yellow marks Check actions and finding dots.',
+          completeEvent: 'check-done',
+          doAction: 'check',
+          actionLabel: 'Run Check for me',
+        },
+        {
+          id: 'open-finding',
+          selector: '#thread',
+          fallback: '#studyToggle',
+          title: 'Open a finding section',
+          body: 'The most severe part sets the verdict on top. Click **Security check** or **State & workflow check** in the report to read its findings and `path:line` evidence.',
+          hint: 'Every part ends with its own verdict line.',
+          completeEvent: 'check-row-open',
+          doAction: 'open-check-row',
+          actionLabel: 'Expand Security check',
+        },
+        {
+          id: 'trace-dot',
+          selector: '#routeRail',
+          title: 'Follow yellow finding dots on the route',
+          body: 'Stations mentioned by a Check carry a small yellow transfer dot. Click another station with a yellow dot in the Reading route to inspect it.',
+          hint: 'Findings stay linked to the route as you walk the diff.',
+          completeEvent: 'station-change',
+          doAction: 'goto-station-0',
+          actionLabel: 'Open station 01',
+        },
+      ],
+    },
+    {
+      id: 'ask-quiz-library',
+      title: 'Ask in plain English, Quiz & Library',
+      duration: '2 min',
+      goal: 'u',
+      summary: 'Route plain-English questions to the right skill, drill yourself one question at a time with Quiz me, and find every saved result in the Library.',
+      steps: [
+        {
+          id: 'ask-routed',
+          selector: '#askInput',
+          fallback: '#studyToggle',
+          title: 'Ask a skill-shaped question',
+          body: 'Press `/` to focus the ask box, then ask `Is this safe?`. DiffStudy routes it locally to **Security check** and labels the answer with the matched skill.',
+          hint: 'Also try "can this race?", "walk me through it", or "can we merge this?".',
+          completeEvent: 'ask-done',
+          doAction: 'ask-safe',
+          actionLabel: 'Ask “Is this safe?” for me',
+        },
+        {
+          id: 'start-quiz',
+          selector: '#askInput',
+          fallback: '#studyToggle',
+          title: 'Start Quiz me',
+          body: 'Type `/quiz` in the ask box (or click below) to start an interactive quiz that asks one question at a time until you know the change.',
+          hint: 'While a quiz is active, your next message is your answer; `/end` stops it.',
+          completeEvent: 'quiz-start',
+          doAction: 'quiz',
+          actionLabel: 'Start Quiz me',
+        },
+        {
+          id: 'open-library',
+          selector: '#libraryBtn',
+          fallback: '#bandMenuBtn',
+          title: 'Open the Library',
+          body: 'Press `l` or click **Library** in the top band to see every saved Study guide, Visual diagram, and Check report — shared with the CLI and MCP.',
+          hint: 'Press `o` anytime to open the newest saved result immediately.',
+          completeEvent: 'library-open',
+          doAction: 'library',
+          actionLabel: 'Open Library',
+        },
+        {
+          id: 'targets-bar',
+          selector: '#targetBar',
+          fallback: '#targetSelect',
+          title: 'Ready for your own repository',
+          body: 'Exit the demo anytime from the top band to read your **Local**, **Staged**, **Commit**, **Compare**, **Branch**, or **Project** target. `[` and `]` step between views.',
+          hint: 'Open Guide in the top bar whenever you want to replay a tutorial or watch a demo.',
+          completeEvent: null,
+          doAction: null,
+        },
+      ],
+    },
+  ],
+  demos: [
+    {
+      id: 'browse-compare',
+      title: 'Browse targets, commits & branches',
+      video: '/guide/demos/demo-browse-compare.webm',
+      poster: '/guide/screenshots/02-branch-compare.png',
+      caption: 'Switch between Local changes, one Commit, two Commits (Compare), and a PR-style Branch diff without touching your working tree.',
+    },
+    {
+      id: 'ask-and-routing',
+      title: 'Walk the route & ask in plain English',
+      video: '/guide/demos/demo-ask-and-routing.webm',
+      poster: '/guide/screenshots/03-understand-and-ask.png',
+      caption: 'Move through stations with `j`, ask about the current file, and watch "Is this safe?" route straight to Security check.',
+    },
+    {
+      id: 'premerge-check',
+      title: 'Live Check streaming, findings & Quiz me',
+      video: '/guide/demos/demo-premerge-check.webm',
+      poster: '/guide/screenshots/05-check-verdict.png',
+      caption: 'Inspect local suggestions, stream Code review + Security check + State & workflow check as each finishes, review the verdict, and start Quiz me.',
+    },
+    {
+      id: 'skills-artifacts',
+      title: 'Understand, Study guide, Visual diagram & Library',
+      video: '/guide/demos/demo-skills-artifacts.webm',
+      poster: '/guide/screenshots/06-study-guide-viewer.png',
+      caption: 'Start with Understand, go deeper into an HTML Study guide and an isometric Visual diagram, and find both saved in the Library.',
+    },
+    {
+      id: 'cli-tui',
+      title: 'Terminal CLI, shared Library & AI app setup',
+      video: '/guide/demos/demo-cli-tui.webm',
+      poster: '/guide/screenshots/09-cli-tui.png',
+      caption: 'Run `diffstudy suggest`, `check --save`, `study`, `diagram`, `library`, and `harness install --mcp` from the terminal.',
+    },
+  ],
+  screenshots: [
+    {
+      src: '/guide/screenshots/01-workspace-overview.png',
+      alt: 'DiffStudy three-column desktop workspace showing the reading route on the left, station 01 diff in the center, and Understand, Check and local suggestions on the right',
+      caption: 'Three-column reading workspace: route on the left, current station in the center, Study panel on the right.',
+    },
+    {
+      src: '/guide/screenshots/02-branch-compare.png',
+      alt: 'Branch comparison picker showing Since they split and Direct modes above the workspace',
+      caption: 'Branch picker: compare a branch like a pull request (`base...head`) or tip to tip (`base..head`).',
+    },
+    {
+      src: '/guide/screenshots/03-understand-and-ask.png',
+      alt: 'Study panel showing an Understand explanation, Go deeper follow-ups, and a plain-English question routed to Security check',
+      caption: 'Understand explanation with Go deeper chips and a routed plain-English question.',
+    },
+    {
+      src: '/guide/screenshots/04-check-streaming.png',
+      alt: 'Check mid-run showing 1 of 3 parts done while Security check and State and workflow check are still running, with a yellow finding dot on the route',
+      caption: 'Live Check progress: each part settles as soon as it finishes and marks affected stations right away.',
+    },
+    {
+      src: '/guide/screenshots/05-check-verdict.png',
+      alt: 'Completed Check report with the Needs changes verdict on top, expanded Security check findings with file and line evidence, and yellow dots on the route',
+      caption: 'Completed Check: one verdict on top, expandable rows per part, and yellow finding dots on the route.',
+    },
+    {
+      src: '/guide/screenshots/06-study-guide-viewer.png',
+      alt: 'Sandboxed Study guide HTML artifact open inside the DiffStudy viewer with Open in tab and Download buttons',
+      caption: 'Study guide open in the sandboxed in-app viewer.',
+    },
+    {
+      src: '/guide/screenshots/07-visual-diagram-viewer.png',
+      alt: 'Interactive isometric Visual diagram HTML artifact open inside the DiffStudy viewer',
+      caption: 'Interactive Visual diagram drawn for a mechanism in the diff.',
+    },
+    {
+      src: '/guide/screenshots/08-library-drawer.png',
+      alt: 'Library drawer listing saved Study guide and Visual diagram artifacts with kind and project filters',
+      caption: 'Shared Library: every saved result with filters and stable file names.',
+    },
+  ],
   sections: [
     {
       id: 'overview',
       title: 'Start here',
       summary: 'DiffStudy turns a git diff, or a whole project, into understanding: plain explanations, study guides, visual diagrams, quizzes, and a pre-merge check that ends with a verdict. It runs on your machine with the AI you already use, and it stays useful with none set up.',
-      keywords: ['start', 'overview', 'demo', 'tour', 'what is diffstudy', 'quick start', 'web'],
+      keywords: ['start', 'overview', 'demo', 'tour', 'tutorial', 'welcome', 'what is diffstudy', 'quick start', 'web'],
       visual: {
         src: '/guide/visuals/01-architecture-isometric.svg',
         alt: 'What you pick (local, staged, one or two commits, a branch, the whole project) goes through DiffStudy on your machine to two goals, Understand and Check, through four doors that share one Library',
         caption: 'One engine on your machine, four doors: Web UI, terminal, MCP and the agent skill.',
       },
+      screenshots: [
+        {
+          src: '/guide/screenshots/01-workspace-overview.png',
+          alt: 'DiffStudy three-column desktop workspace with the reading route, current station diff, and Study panel',
+          caption: 'The workspace on a pull request: reading route, current station, and Study panel side by side.',
+        },
+      ],
       tryActions: [
-        { label: 'Try the demo', action: 'demo-diff', primary: true },
-        { label: 'Take the tour', action: 'start-tour' },
+        { label: 'Start interactive tutorial', action: 'start-tutorial', primary: true },
+        { label: 'Try the demo', action: 'demo-diff' },
+        { label: 'Quick tour', action: 'start-tour' },
       ],
       highlights: [
         { title: 'Read in route order', body: 'Files appear as stations on a reading route: source first, then tests, then docs and config. Lockfiles, generated and binary files are listed under **Left out**.' },
@@ -32,10 +277,34 @@ window.DIFFSTUDY_GUIDE_DATA = {
       ],
     },
     {
+      id: 'tutorials',
+      title: 'Interactive tutorials',
+      kind: 'tutorials',
+      summary: 'Learn by doing inside the real workspace. Each 2-minute tutorial loads the prepared Demo PR (no AI setup needed, nothing spent), guides you step by step, and checks off each action as you perform it. Replay any track whenever you want a refresher.',
+      keywords: ['tutorial', 'tutorials', 'interactive', 'learn', 'relearn', 'onboarding', 'walkthrough', 'practice', 'hands-on', 'tour'],
+    },
+    {
+      id: 'demos',
+      title: 'Demos & screenshots',
+      kind: 'gallery',
+      summary: 'Watch short recorded walkthroughs of every workflow in the Web UI and terminal, or inspect crisp screenshots of each screen full size.',
+      keywords: ['demos', 'videos', 'screenshots', 'recordings', 'gallery', 'visuals', 'watch', 'walkthrough'],
+    },
+    {
       id: 'targets',
       title: 'Choosing what to read',
       summary: 'Pick one target: local changes (including untracked files), staged changes, one commit, two commits, a branch against a base, or the whole project. The same six targets work in the Web UI, the CLI, MCP and the REST API.',
       keywords: ['local', 'staged', 'commit', 'compare', 'project', 'target', 'history', 'repo', 'export', 'untracked'],
+      visual: {
+        src: '/guide/visuals/02-workspace-anatomy.svg',
+        alt: 'DiffStudy workspace anatomy: top signage band with targets and Library, sub-band with route progress, reading route rail, station diff pane, and Study panel',
+        caption: 'Where everything sits: target switcher across the top, reading route on the left, diff in the middle, Study on the right.',
+      },
+      video: {
+        src: '/guide/demos/demo-browse-compare.webm',
+        poster: '/guide/screenshots/02-branch-compare.png',
+        caption: 'Recorded walkthrough: Local changes, Commit picker, Compare two commits, and Branch view.',
+      },
       tryActions: [
         { label: 'Try the demo', action: 'demo-diff', primary: true },
       ],
@@ -67,6 +336,13 @@ window.DIFFSTUDY_GUIDE_DATA = {
         alt: 'Commit graph contrasting base...head from the merge base with base..head between the two tips',
         caption: '`base...head` reads what head added since the split. `base..head` reads every difference between the tips.',
       },
+      screenshots: [
+        {
+          src: '/guide/screenshots/02-branch-compare.png',
+          alt: 'Branch comparison picker showing Base and Head selects and Since they split vs Direct options',
+          caption: 'The Branch picker in the Web UI: pick Base and Head, then Compare.',
+        },
+      ],
       highlights: [
         { title: 'Since they split (default)', body: 'Shows only the commits on head since it left base, like GitHub and GitLab pull requests.' },
         { title: 'Direct', body: 'Compares the two tips. Changes made on base after the split show up too, in reverse.' },
@@ -88,6 +364,14 @@ window.DIFFSTUDY_GUIDE_DATA = {
       title: 'The reading route',
       summary: 'A big diff is read station by station. The route orders files the way DiffStudy\u2019s budget ranks them, keeps your place, and shows what is left.',
       keywords: ['route', 'station', 'read', 'unread', 'progress', 'left out', 'lockfile', 'generated', 'keys', 'j', 'k', 'space'],
+      visual: {
+        src: '/guide/visuals/07-reading-route-stations.svg',
+        alt: 'Reading route grouping files into Source, Tests, Docs and config, and Left out, with unread hollow bullets, ringed current mark, filled read mark, and yellow Check finding dots',
+        caption: 'Source, Tests, Docs & config, then Left out. Each bullet shows read state and Check findings at a glance.',
+      },
+      tryActions: [
+        { label: 'Practice walking a route (2 min)', action: 'tutorial:route-basics', primary: true },
+      ],
       highlights: [
         { title: 'Stations', body: 'Each changed file is a numbered station. Numbers stay the same for a given diff, so "station 07" means the same file to everyone reading it.' },
         { title: 'Read marks', body: 'A hollow, bold station is unread and stays lit until you open it. Mark a station read with **Mark read** or `Space`; read stations fill in. Marks are kept in this browser and reset when a file\u2019s changes change.' },
@@ -109,8 +393,14 @@ window.DIFFSTUDY_GUIDE_DATA = {
         alt: 'Plain questions routed to Security check, State and workflow check, Study guide, Visual diagram and Quiz me; local signals suggest skills without a model',
         caption: 'What you type picks the skill. Routing runs locally, before any model is called.',
       },
+      video: {
+        src: '/guide/demos/demo-ask-and-routing.webm',
+        poster: '/guide/screenshots/03-understand-and-ask.png',
+        caption: 'Recorded walkthrough: asking about the current station and routing "Is this safe?" to Security check.',
+      },
       tryActions: [
-        { label: 'Try Understand in the demo', action: 'demo-explain', primary: true },
+        { label: 'Practice Ask & Quiz (2 min)', action: 'tutorial:ask-quiz-library', primary: true },
+        { label: 'Try Understand in the demo', action: 'demo-explain' },
         { label: 'Ask \u201cis this safe?\u201d in the demo', action: 'demo-security' },
       ],
       highlights: [
@@ -130,6 +420,13 @@ window.DIFFSTUDY_GUIDE_DATA = {
       title: 'Suggestions for a diff',
       summary: 'When a diff loads, DiffStudy scans the changed lines locally, without a model, and suggests the checks it calls for. Each suggestion lists its evidence as `path:line` so you can see why.',
       keywords: ['signals', 'suggest', 'suggestions', 'evidence', 'background', 'auto', 'cache', 'diffstudy_skills_background'],
+      screenshots: [
+        {
+          src: '/guide/screenshots/04-check-streaming.png',
+          alt: 'Study panel showing live Check progress alongside local suggestions with path:line evidence chips',
+          caption: 'Local suggestions list exact `path:line` evidence before any model runs; clicking a chip jumps to that line.',
+        },
+      ],
       highlights: [
         { title: 'Security and state signals', body: 'Changes to authentication, secrets, shell, SQL, CORS or paths suggest a Security check. Status fields, transitions, retries and locks suggest a State & workflow check.' },
         { title: 'Background modes', body: '`DIFFSTUDY_SKILLS_BACKGROUND` is `suggest` (the default: show suggestions only), `auto` (also pre-run the skills marked for background use on diffs up to 400 changed lines, when a provider is set up), or `off`.' },
@@ -153,11 +450,29 @@ window.DIFFSTUDY_GUIDE_DATA = {
       keywords: ['check', 'pre-merge', 'review', 'verdict', 'security', 'security-check', 'security-audit', 'state', 'state-check', 'audit-state-machines', 'race'],
       visual: {
         src: '/guide/visuals/05-premerge-check.svg',
-        alt: 'Check fans out to Code review, Security check and State and workflow check, then merges them into one report with a verdict',
-        caption: 'One report: the verdict first, then one row per part of the check.',
+        alt: 'Check fans out to Code review, Security check and State and workflow check, streaming each part as it finishes and returning one verdict where the most severe part wins',
+        caption: 'One live report: each part appears as soon as it finishes, and the most severe part sets the verdict.',
       },
+      video: {
+        src: '/guide/demos/demo-premerge-check.webm',
+        poster: '/guide/screenshots/05-check-verdict.png',
+        caption: 'Recorded walkthrough: Check streaming each part live, opening findings, and following up with Quiz me.',
+      },
+      screenshots: [
+        {
+          src: '/guide/screenshots/04-check-streaming.png',
+          alt: 'Check mid-stream with 1 of 3 parts done',
+          caption: 'Mid-run: Code review is Done and marks the route while Security check and State & workflow check continue.',
+        },
+        {
+          src: '/guide/screenshots/05-check-verdict.png',
+          alt: 'Finished Check with verdict and expanded findings',
+          caption: 'Finished: one verdict on top and expandable findings with `path:line` links.',
+        },
+      ],
       tryActions: [
-        { label: 'Run Check in the demo', action: 'demo-check', primary: true },
+        { label: 'Practice Check tutorial (2 min)', action: 'tutorial:check-live', primary: true },
+        { label: 'Run Check in the demo', action: 'demo-check' },
         { label: 'Try State & workflow check', action: 'demo-state' },
       ],
       highlights: [
@@ -182,6 +497,23 @@ window.DIFFSTUDY_GUIDE_DATA = {
       title: 'Study guide and Visual diagram',
       summary: 'Two HTML results you open in DiffStudy\u2019s viewer: a Study guide walks through the change with diagrams and a short quiz, and a Visual diagram draws the mechanism as an interactive isometric figure.',
       keywords: ['study', 'study guide', 'explain-diff', 'diagram', 'visual', 'anatomy', 'isometric', 'html', 'viewer', 'library'],
+      video: {
+        src: '/guide/demos/demo-skills-artifacts.webm',
+        poster: '/guide/screenshots/06-study-guide-viewer.png',
+        caption: 'Recorded walkthrough: Understand → Study guide → Visual diagram → Library.',
+      },
+      screenshots: [
+        {
+          src: '/guide/screenshots/06-study-guide-viewer.png',
+          alt: 'Study guide artifact open in the sandboxed viewer',
+          caption: 'Study guide: walkthrough, before/after comparison, and quick self-check questions.',
+        },
+        {
+          src: '/guide/screenshots/07-visual-diagram-viewer.png',
+          alt: 'Interactive isometric Visual diagram open in the sandboxed viewer',
+          caption: 'Visual diagram: one mechanism drawn as an interactive figure.',
+        },
+      ],
       tryActions: [
         { label: 'Open a sample Study guide', action: 'demo-study', primary: true },
         { label: 'Open a sample Visual diagram', action: 'demo-diagram' },
@@ -210,6 +542,7 @@ window.DIFFSTUDY_GUIDE_DATA = {
       keywords: ['quiz', 'quiz me', 'socratic-tutor', 'learn', 'practice', 'mastery', 'end'],
       tryActions: [
         { label: 'Try a quiz in the demo', action: 'demo-quiz', primary: true },
+        { label: 'Practice Ask & Quiz tutorial', action: 'tutorial:ask-quiz-library' },
       ],
       highlights: [
         { title: 'One question at a time', body: 'Predict what the code does, spot the flaw, reason about an edge case. Say "harder", "easier" or "just tell me" at any point.' },
@@ -230,6 +563,18 @@ window.DIFFSTUDY_GUIDE_DATA = {
       title: 'Library',
       summary: 'Every saved result in one place, newest first, with a stable number. Results built by your AI app through MCP land here too.',
       keywords: ['library', 'saved', 'result', 'artifact', 'open', 'latest', 'ds-'],
+      visual: {
+        src: '/guide/visuals/08-library-and-artifacts.svg',
+        alt: 'Results from the Web UI, terminal CLI, and MCP land in ~/.diffstudy/artifacts with stable file names and JSON sidecars, and open in the sandboxed viewer',
+        caption: 'Every surface writes to the same `~/.diffstudy/artifacts` folder and reads from it.',
+      },
+      screenshots: [
+        {
+          src: '/guide/screenshots/08-library-drawer.png',
+          alt: 'Library drawer listing saved artifacts with filters',
+          caption: 'The Library drawer in the Web UI, filterable by kind and project.',
+        },
+      ],
       highlights: [
         { title: 'Names', body: 'Refer to a saved result by its file name. It is the same in the Web UI, `diffstudy library --open <name>` and MCP `open_artifact`; list positions move as new results arrive.' },
         { title: 'Filters', body: 'Filter by kind (Study guide, Visual diagram, Security check, State & workflow check, Check) and by project.' },
@@ -276,6 +621,11 @@ window.DIFFSTUDY_GUIDE_DATA = {
       title: 'Terminal and keys',
       summary: 'The same targets, goals and Library from a terminal: `diffstudy` opens the terminal view, and every action is also a command you can script.',
       keywords: ['cli', 'tui', 'terminal', 'commands', 'keys', 'shortcuts', 'view'],
+      video: {
+        src: '/guide/demos/demo-cli-tui.webm',
+        poster: '/guide/screenshots/09-cli-tui.png',
+        caption: 'Recorded terminal walkthrough: `suggest`, `check --save`, `study`, `diagram`, `library`, and `harness install --mcp`.',
+      },
       highlights: [
         { title: 'Shared keys', body: '`/` ask · `o` open the latest result · `l` Library · `Esc` back or close · `j` / `k` and arrows move · `[` / `]` previous and next view · `?` keyboard help. The terminal adds `q` to quit and `Tab`.' },
         { title: 'Shortcuts pause', body: 'Keys never fire while you type, inside a form control, or behind an open dialog.' },

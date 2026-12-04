@@ -1,7 +1,7 @@
 // Choosing what to read: the target tabs, the commit / compare / branch
 // pickers, the separate branch check-out, and the URL that records it all.
 
-import { $, $$, h, append, clear, icon, spinner, relTime, plural, announce } from './dom.js';
+import { $, $$, h, append, clear, icon, spinner, relTime, plural, announce, emitEvent } from './dom.js';
 import { apiGet, apiPost, getRepo } from './api.js';
 import { state, actions, VIEWS, VIEW_LABELS, isNarrow } from './state.js';
 import { showDialog } from './shell.js';
@@ -80,6 +80,7 @@ export function selectView(view, { openPicker: forcePicker = false } = {}) {
     if (state.demo) actions.exitDemo({ silent: true });
     state.view = view;
     paintTabs();
+    emitEvent('view-change', { view });
     if (view === 'local') return actions.setTarget({ kind: 'local' });
     if (view === 'staged') return actions.setTarget({ kind: 'staged' });
     if (view === 'project') return actions.setTarget({ kind: 'project' });
