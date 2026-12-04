@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"time"
 
 	"diffstudy-go/internal/config"
 	"diffstudy-go/internal/harness"
@@ -31,7 +30,7 @@ type Client struct {
 }
 
 func NewClient(cfg config.Config) *Client {
-	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: 120 * time.Second}}
+	return &Client{cfg: cfg, httpClient: &http.Client{Timeout: requestTimeout}}
 }
 
 func (c *Client) Chat(messages []ChatMessage) (LLMResponse, error) {
@@ -231,20 +230,17 @@ func (c *Client) chatOpenAICompat(messages []ChatMessage) (LLMResponse, error) {
 		"max_tokens":  c.cfg.MaxTokens,
 	}
 	body, _ := json.Marshal(payload)
-	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
+	headers := map[string]string{"Content-Type": "application/json"}
 	if c.cfg.Provider == config.ProviderOpenAI {
-		req.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+		headers["Authorization"] = "Bearer " + c.cfg.APIKey
 	}
 
-	resp, err := c.httpClient.Do(req)
+	status, respBody, err := c.postWithRetries(url, body, headers)
 	if err != nil {
 		return LLMResponse{}, err
 	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return LLMResponse{}, apiError(resp.StatusCode, respBody)
+	if status >= 300 {
+		return LLMResponse{}, apiError(status, respBody)
 	}
 	var parsed struct {
 		Choices []struct {
@@ -278,19 +274,18 @@ func (c *Client) chatAnthropic(messages []ChatMessage) (LLMResponse, error) {
 	}
 	payload := map[string]any{"model": c.cfg.Model, "system": system, "max_tokens": c.cfg.MaxTokens, "messages": msgs}
 	body, _ := json.Marshal(payload)
-	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-api-key", c.cfg.APIKey)
-	req.Header.Set("anthropic-version", "2023-06-01")
+	headers := map[string]string{
+		"Content-Type":      "application/json",
+		"x-api-key":         c.cfg.APIKey,
+		"anthropic-version": "2023-06-01",
+	}
 
-	resp, err := c.httpClient.Do(req)
+	status, respBody, err := c.postWithRetries(url, body, headers)
 	if err != nil {
 		return LLMResponse{}, err
 	}
-	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		return LLMResponse{}, apiError(resp.StatusCode, respBody)
+	if status >= 300 {
+		return LLMResponse{}, apiError(status, respBody)
 	}
 	var parsed struct {
 		Content []struct {

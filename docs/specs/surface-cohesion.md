@@ -243,7 +243,16 @@ the TypeScript code. Copies stay identical through `npm run sync:go`, and
   errors. The Go test `TestHelpMatchesTheTypeScriptCLI` checks Go's against it.
 
 The Go client calls the provider APIs directly instead of through the SDKs, so
-it reads the SDK variables itself: `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`.
+it copies what the SDKs do: it reads `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`,
+gives each request ten minutes, and retries OpenAI-compatible and Anthropic
+requests twice on connection errors, 408, 409, 429 and 5xx (Google's SDK does
+not retry).
+
+Both CLIs honor `NO_COLOR`. In the terminal quiz, `exit` or Ctrl-D ends the
+quiz, Ctrl-C ends it with exit code 130, and a failed turn keeps the quiz going
+so the answer can be sent again. Saving a setting the shell also sets (with
+`diffstudy config`) warns that the shell value wins and prints the `unset`
+command.
 
 Known differences: Go's `config` has no interactive setup (it shows the status,
 or saves a provider with `--use <provider>`), and `skills <name>` shows the path
