@@ -62,6 +62,10 @@ import {
     type TargetFlags,
 } from './harnessCommands';
 
+// chalk does not read NO_COLOR (https://no-color.org); the Go build's color
+// library does, and both builds should print plain text when it is set.
+if (process.env.NO_COLOR) chalk.level = 0;
+
 const program = new Command();
 
 // ---------------------------------------------------------------------------

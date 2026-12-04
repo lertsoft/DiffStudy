@@ -121,6 +121,13 @@ describe('help and command names', () => {
         expect(question.stderr).not.toContain('too many arguments');
     });
 
+    test('NO_COLOR turns color off, even with FORCE_COLOR (as in the Go build)', async () => {
+        const colored = await runCLI(['history', 'extra'], { env: { FORCE_COLOR: '1', NO_COLOR: '' } });
+        expect(colored.stderr).toContain('\x1b[');
+        const plain = await runCLI(['history', 'extra'], { env: { FORCE_COLOR: '1', NO_COLOR: '1' } });
+        expect(plain.stderr).not.toContain('\x1b[');
+    });
+
     test('--version prints the version', async () => {
         const { stdout, exitCode } = await runCLI(['--version']);
         expect(exitCode).toBe(0);
