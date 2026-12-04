@@ -2493,24 +2493,126 @@ kbd {
   accent-color: var(--ds-ink);
 }
 
-.harness-list {
-  list-style: none;
-  margin: 0 0 12px;
-  padding: 0;
+/* AI status: the harness list is the picker */
+
+.dialog-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--ds-rule);
+}
+
+.dialog-foot-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ds-muted);
+  text-align: right;
+}
+
+.ai-intro {
+  color: var(--ds-muted);
+  font-size: 13px;
+}
+
+.dialog-body > .ai-notice {
+  padding: 10px 12px;
   border: 1px solid var(--ds-rule);
   border-radius: var(--ds-radius);
+  font-size: 13px;
+}
+
+.ai-form {
+  display: grid;
+  gap: 8px;
+}
+
+.ai-form .sec-title {
+  margin: 4px 0 0;
+}
+
+.harness-list {
+  border: 1px solid var(--ds-rule);
+  border-radius: var(--ds-radius);
+  overflow: hidden;
 }
 
 .harness {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
-  gap: 4px 10px;
-  align-items: baseline;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
   padding: 10px 12px;
+  cursor: pointer;
+  transition: background-color var(--ds-fast) var(--ds-ease);
 }
 
 .harness + .harness {
   border-top: 1px solid var(--ds-rule);
+}
+
+.harness:hover {
+  background: var(--ds-rail);
+}
+
+.harness.is-selected {
+  background: var(--ds-hover);
+}
+
+.harness:has(input:focus-visible) {
+  outline: 2px solid var(--ds-u);
+  outline-offset: -2px;
+}
+
+.harness input[type="radio"] {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ds-ink);
+}
+
+.harness.is-unavailable {
+  cursor: default;
+}
+
+.harness.is-unavailable:hover {
+  background: none;
+}
+
+.harness.is-unavailable .harness-name b {
+  color: var(--ds-muted);
+}
+
+.harness-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.harness-name b {
+  font-size: 14px;
+}
+
+.harness-tag {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  padding: 0 7px;
+  border: 1px solid var(--ds-rule-strong);
+  border-radius: 999px;
+  color: var(--ds-muted);
+}
+
+.harness .harness-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ds-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .harness-dot {
@@ -2518,7 +2620,7 @@ kbd {
   height: 10px;
   border-radius: 50%;
   border: 2px solid var(--ds-muted);
-  align-self: center;
+  flex: none;
 }
 
 .harness-dot.is-ready {
@@ -2531,41 +2633,96 @@ kbd {
   border-color: var(--ds-ink);
 }
 
-.harness b {
-  font-size: 14px;
-}
-
-.harness .harness-state {
-  font-size: 12px;
-  color: var(--ds-muted);
-  text-align: right;
-}
-
 .harness .harness-msg {
   grid-column: 2 / -1;
   font-size: 12px;
   color: var(--ds-muted);
+  overflow-wrap: anywhere;
 }
 
-.harness.is-in-use b::after {
-  content: " · in use";
-  font-weight: 500;
+.harness-note {
+  margin: 0;
+}
+
+.harness-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.harness-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.harness-more > summary .icon {
+  transition: transform var(--ds-fast) var(--ds-ease);
+}
+
+.harness-more[open] > summary .icon {
+  transform: rotate(90deg);
+}
+
+.harness-more > .harness-list {
+  margin-top: 8px;
+}
+
+.ai-model {
+  margin: 12px 0 0;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--ds-rule);
+  min-width: 0;
+}
+
+.ai-model legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.ai-model-grid {
+  clear: both;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.ai-model :is(input, select) {
+  height: 36px;
+}
+
+.ai-model .field-note {
+  font-size: 12px;
+  font-weight: 400;
   color: var(--ds-muted);
 }
 
-.status-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 14px;
-  padding: 10px 12px;
-  border: 1px solid var(--ds-rule);
-  border-radius: var(--ds-radius);
-  font-size: 13px;
+.ai-model .field-note .link-btn {
+  font-size: 12px;
 }
 
-.status-line code {
-  font-size: 12px;
+.ai-model .field-note code {
+  white-space: nowrap;
+}
+
+.ai-form :is(input[type="text"], select):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 520px) {
+  .ai-model-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Library drawer */
