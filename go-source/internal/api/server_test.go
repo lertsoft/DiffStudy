@@ -335,8 +335,11 @@ func TestBranchSwitchNeedsPreviewToken(t *testing.T) {
 		t.Fatalf("confirm without token: %d %s", noToken.Code, noToken.Body)
 	}
 
-	// The working tree changes after the preview: the old token is void.
-	write(t, filepath.Join(repo, "other.txt"), "x\n")
+	status := run(t, repo, "status", "--porcelain")
+	write(t, filepath.Join(repo, "notes.md"), "# Edited since preview\n")
+	if run(t, repo, "status", "--porcelain") != status {
+		t.Fatal("a content-only edit changed git status")
+	}
 	stale := call(t, handler, "POST", "/branches/switch", map[string]any{"branch": "feature", "confirm": true, "expect": p.Token})
 	if stale.Code != 409 || stale.ErrCode != "preview-changed" || !strings.Contains(stale.Error, "changed since the preview") {
 		t.Fatalf("stale token: %d %s", stale.Code, stale.Body)
@@ -357,6 +360,18 @@ func TestBranchSwitchNeedsPreviewToken(t *testing.T) {
 	unknown := call(t, handler, "POST", "/branches/switch", map[string]any{"branch": "nope"})
 	if unknown.Code != 404 || unknown.ErrCode != "ref-not-found" {
 		t.Errorf("unknown branch: %d %s", unknown.Code, unknown.Body)
+	}
+}
+
+func TestSameBranchSwitchKeepsDirtyFiles(t *testing.T) {
+	repo := fixtureRepo(t)
+	handler := newTestHandler(t, repo, noProvider, nil)
+	status := run(t, repo, "status", "--porcelain")
+	preview := call(t, handler, "POST", "/branches/switch", map[string]any{"branch": "main"})
+	p := decode[switchPreview](t, preview.Preview)
+	got := call(t, handler, "POST", "/branches/switch", map[string]any{"branch": "main", "confirm": true, "expect": p.Token})
+	if p.WouldStash || got.Code != 200 || !strings.Contains(string(got.Data), `"stashCreated":false`) || run(t, repo, "status", "--porcelain") != status {
+		t.Fatalf("same branch confirmation: %s", got.Body)
 	}
 }
 

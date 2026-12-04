@@ -117,14 +117,14 @@ Without `confirm: true`, nothing changes and the response is `409`:
 ```
 
 `token` covers the branch and its commit, the current branch, `autoStash`, and
-the working tree (`git status --porcelain`). Confirm with
+the working tree, including staged, unstaged, and untracked file contents. Confirm with
 `{ confirm: true, expect: preview.token }`. If anything changed since the
 preview (a new edit, another checkout, the branch moved), nothing is switched
 or stashed and the response is `409` `preview-changed` with the new `preview`;
 show it and ask again.
 
 With a matching token: `{ previousBranch, currentBranch, stashCreated, stashMessage, localizedBranch, messages }`.
-Uncommitted work is stashed unless `autoStash: false`; remote branches are fetched first.
+Switching to a different branch stashes uncommitted work unless `autoStash: false`; remote branches are fetched first. Selecting the current branch leaves the working tree alone.
 
 ### `GET /skills`
 

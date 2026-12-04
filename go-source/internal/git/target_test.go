@@ -209,6 +209,37 @@ func TestUntrackedFilesStayInsideTheRepository(t *testing.T) {
 	}
 }
 
+func TestHashPartsKeepsInvalidUTF8Apart(t *testing.T) {
+	if hashParts([]string{"?? name-\xff\x00"}) == hashParts([]string{"?? name-\xfe\x00"}) {
+		t.Error("distinct invalid UTF-8 bytes must hash differently")
+	}
+	if hashParts([]string{"ab", "c"}) == hashParts([]string{"a", "bc"}) {
+		t.Error("part boundaries must count")
+	}
+}
+
+func TestFingerprintKeepsNonUTF8PathsApart(t *testing.T) {
+	repo := newRepo(t)
+	first := filepath.Join(repo, "name-\xff")
+	if err := os.WriteFile(first, []byte("same\n"), 0o644); err != nil {
+		t.Skipf("this file system rejects names that are not UTF-8: %v", err)
+	}
+	before, err := NewGitExtractor(repo).ReadWorkingTree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(first, filepath.Join(repo, "name-\xfe")); err != nil {
+		t.Fatal(err)
+	}
+	after, err := NewGitExtractor(repo).ReadWorkingTree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Fingerprint == after.Fingerprint {
+		t.Error("renaming an untracked file to another invalid UTF-8 name should change the fingerprint")
+	}
+}
+
 func TestFitDiffsToBudget(t *testing.T) {
 	lines := func(n int) []ParsedHunk {
 		hunk := ParsedHunk{}

@@ -77,7 +77,7 @@ import { assertHarnessNotExposed, defaultAllowedOrigins, isOriginAllowed, parseP
 import { join, dirname, resolve, extname, sep, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { createHash } from 'crypto';
-import { existsSync, realpathSync, statSync } from 'fs';
+import { constants as fsConstants, existsSync, promises as fs, realpathSync, statSync } from 'fs';
 
 const formatter = new DiffFormatter();
 
@@ -781,7 +781,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
             const { changedFiles } = tree;
             const destination = entry.kind === 'remote' ? entry.localName : entry.name;
             const alreadyThere = destination === currentBranch;
-            const willFetch = entry.kind === 'remote';
+            const willFetch = entry.kind === 'remote' && !alreadyThere;
             const wouldStash = changedFiles > 0 && autoStash && !alreadyThere;
             const steps = [
                 willFetch ? `fetch ${entry.name}` : null,
@@ -820,6 +820,12 @@ export function createAPIApp(options: APIServerOptions = {}) {
                 }, 409);
             }
 
+            if (alreadyThere) {
+                return c.json({ success: true, data: {
+                    previousBranch: currentBranch, currentBranch, stashCreated: false, stashMessage: null,
+                    localizedBranch: null, messages: [message],
+                } });
+            }
             const result = await git.switchBranch(branch, { autoStash });
             return c.json({ success: true, data: result });
         } catch (error) {
@@ -1261,26 +1267,73 @@ export function createAPIApp(options: APIServerOptions = {}) {
     return app;
 }
 
-/** Changed, staged and untracked files, as `git status` counts them. */
-/** Changed paths in the working tree, plus a fingerprint of exactly which ones and how. */
+/** Hash the staged patch, unstaged patch and untracked contents independently. */
 async function readWorkingTree(repoDir: string): Promise<{ changedFiles: number; fingerprint: string }> {
-    const proc = Bun.spawn(['git', '--no-optional-locks', 'status', '--porcelain', '-z'], {
-        cwd: repoDir,
-        stdout: 'pipe',
-        stderr: 'pipe',
+    const run = async (cwd: string, args: string[], consume: (stream: ReadableStream<Uint8Array>) => Promise<void>) => {
+        const proc = Bun.spawn(['git', '--no-optional-locks', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+        const [, stderr, exitCode] = await Promise.all([consume(proc.stdout), new Response(proc.stderr).text(), proc.exited]);
+        if (exitCode !== 0) throw new Error(firstLine(stderr) || 'Could not inspect the working tree');
+    };
+    const read = async (cwd: string, args: string[]) => {
+        let output = '';
+        await run(cwd, args, async (stream) => { output = await new Response(stream).text(); });
+        return output;
+    };
+    const root = await fs.realpath((await read(repoDir, ['rev-parse', '--show-toplevel'])).replace(/\r?\n$/, ''));
+    // Paths stay raw bytes: Git can report names that are not valid UTF-8, and decoding them would
+    // open the wrong file or make distinct names hash the same.
+    let status = Buffer.alloc(0);
+    await run(root, ['status', '--porcelain', '-z', '--untracked-files=all'], async (stream) => {
+        status = Buffer.from(await new Response(stream).arrayBuffer());
     });
-    const [output, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    if (exitCode !== 0) {
-        throw new Error(firstLine(await new Response(proc.stderr).text()) || 'git status failed');
+    const records: Buffer[] = [];
+    for (let start = 0, end = status.indexOf(0); end !== -1; start = end + 1, end = status.indexOf(0, start)) {
+        records.push(status.subarray(start, end));
     }
-    const records = output.split('\0').filter(Boolean);
-    let count = 0;
-    for (let index = 0; index < records.length; index++) {
-        count += 1;
-        // Renames and copies are followed by their original path.
-        if (/^[RC]/.test(records[index])) index += 1;
+    const fingerprints = [createHash('sha256').update(status).digest('hex')];
+    let changedFiles = 0;
+
+    if (status.length) {
+        const diff = ['diff', '--binary', '--no-ext-diff', '--no-textconv'];
+        for (const args of [[...diff, '--cached'], diff]) {
+            const digest = createHash('sha256');
+            await run(root, args, async (stream) => { for await (const chunk of stream) digest.update(chunk); });
+            fingerprints.push(digest.digest('hex'));
+        }
     }
-    return { changedFiles: count, fingerprint: createHash('sha256').update(output).digest('hex') };
+
+    const rootBytes = Buffer.from(root);
+    const rootPrefix = Buffer.from(root.endsWith(sep) ? root : root + sep);
+    for (let i = 0; i < records.length; i += 1) {
+        const record = records[i];
+        changedFiles += 1;
+        const mode = record.subarray(0, 2).toString('latin1');
+        if (/[RC]/.test(mode)) i += 1;
+        if (mode !== '??') continue;
+
+        const relative = record.subarray(3);
+        const file = Buffer.concat([rootPrefix, relative]);
+        const slash = relative.lastIndexOf(0x2f);
+        const parent = await fs.realpath(slash < 0 ? rootBytes : Buffer.concat([rootPrefix, relative.subarray(0, slash)]), { encoding: 'buffer' });
+        if (!parent.equals(rootBytes) && !(parent.length > rootPrefix.length && parent.subarray(0, rootPrefix.length).equals(rootPrefix))) {
+            throw new Error('An untracked path moved outside the working tree while reading it.');
+        }
+        const stat = await fs.lstat(file);
+        if (stat.isSymbolicLink()) {
+            fingerprints.push(`link\0${(await fs.readlink(file, { encoding: 'buffer' })).toString('hex')}`);
+        } else if (stat.isFile()) {
+            const handle = await fs.open(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0));
+            try {
+                if (!(await handle.stat()).isFile()) throw new Error('An untracked file changed while reading the working tree.');
+                const digest = createHash('sha256');
+                for await (const chunk of handle.createReadStream({ autoClose: false })) digest.update(chunk);
+                fingerprints.push(digest.digest('hex'));
+            } finally {
+                await handle.close();
+            }
+        }
+    }
+    return { changedFiles, fingerprint: createHash('sha256').update(JSON.stringify(fingerprints)).digest('hex') };
 }
 
 export async function startAPIServer(port: number = 3000, options: APIServerOptions = {}) {

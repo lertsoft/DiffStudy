@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -159,31 +160,107 @@ func (g *GitExtractor) GetUntrackedDiffs() ([]ParsedDiff, error) {
 	return diffs, nil
 }
 
-// WorkingTree is what `git status` reports: how many paths changed, and a
-// fingerprint of exactly which ones and how.
+// WorkingTree carries the change count and the snapshot used to confirm a switch.
 type WorkingTree struct {
 	ChangedFiles int
 	Fingerprint  string
 }
 
-// ReadWorkingTree counts changed, staged and untracked paths as `git status` does.
 func (g *GitExtractor) ReadWorkingTree() (WorkingTree, error) {
-	out, err := g.runGit("--no-optional-locks", "status", "--porcelain", "-z")
+	root, err := g.runGit("rev-parse", "--show-toplevel")
 	if err != nil {
 		return WorkingTree{}, err
 	}
-	records := strings.Split(out, "\x00")
-	count := 0
-	for i := 0; i < len(records); i++ {
-		if records[i] == "" {
-			continue
-		}
-		count++
-		// Renames and copies are followed by their original path.
-		if strings.HasPrefix(records[i], "R") || strings.HasPrefix(records[i], "C") {
-			i++
+	root, err = filepath.EvalSymlinks(strings.TrimSuffix(strings.TrimSuffix(root, "\n"), "\r"))
+	if err != nil {
+		return WorkingTree{}, err
+	}
+	out, err := NewGitExtractor(root).runGit("--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all")
+	if err != nil {
+		return WorkingTree{}, err
+	}
+	fingerprints := []string{out}
+	if out != "" {
+		for _, scope := range [][]string{{"--cached"}, nil} {
+			digest := sha256.New()
+			args := append([]string{"--no-optional-locks", "diff", "--binary", "--no-ext-diff", "--no-textconv"}, scope...)
+			cmd := exec.Command("git", args...)
+			cmd.Dir, cmd.Stdout = root, digest
+			if err := cmd.Run(); err != nil {
+				return WorkingTree{}, fmt.Errorf("hash working tree diff: %w", err)
+			}
+			fingerprints = append(fingerprints, hex.EncodeToString(digest.Sum(nil)))
 		}
 	}
-	sum := sha256.Sum256([]byte(out))
-	return WorkingTree{ChangedFiles: count, Fingerprint: hex.EncodeToString(sum[:])}, nil
+
+	records := strings.Split(out, "\x00")
+	count := 0
+	for i := 0; i < len(records)-1; i++ {
+		record := records[i]
+		count++
+		mode := record[:2]
+		if strings.ContainsAny(mode, "RC") {
+			i++
+		}
+		if mode != "??" {
+			continue
+		}
+		file := filepath.Join(root, filepath.FromSlash(record[3:]))
+		parent, err := filepath.EvalSymlinks(filepath.Dir(file))
+		if err != nil {
+			return WorkingTree{}, err
+		}
+		if !isInside(root, parent) {
+			return WorkingTree{}, fmt.Errorf("an untracked path moved outside the working tree: %s", file)
+		}
+		fingerprint, err := hashUntracked(file)
+		if err != nil {
+			return WorkingTree{}, err
+		}
+		fingerprints = append(fingerprints, fingerprint)
+	}
+	return WorkingTree{ChangedFiles: count, Fingerprint: hashParts(fingerprints)}, nil
+}
+
+// hashParts hashes the raw bytes of each part: Git can report paths that are
+// not valid UTF-8, and JSON would turn distinct invalid sequences into the
+// same U+FFFD.
+func hashParts(parts []string) string {
+	digest := sha256.New()
+	for _, part := range parts {
+		fmt.Fprintf(digest, "%d:", len(part))
+		io.WriteString(digest, part)
+	}
+	return hex.EncodeToString(digest.Sum(nil))
+}
+
+func hashUntracked(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(path)
+		return "link\x00" + target, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", nil
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	openInfo, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !openInfo.Mode().IsRegular() {
+		return "", fmt.Errorf("an untracked file changed while reading the working tree: %s", path)
+	}
+	digest := sha256.New()
+	if _, err := io.Copy(digest, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }

@@ -308,6 +308,32 @@ describe('POST /branches/switch', () => {
         }
     });
 
+    test('a content-only change invalidates a preview without changing Git status', async () => {
+        const target = 'src/format.ts';
+        const original = fs.readFileSync(path.join(repo, target), 'utf-8');
+        const status = git(repo, 'status', '--porcelain');
+        const preview = await post(offline, '/branches/switch', { repo, branch: 'feature' });
+        write(repo, target, original + '// edited after preview\n');
+        try {
+            expect(git(repo, 'status', '--porcelain')).toBe(status);
+            const { res, json } = await post(offline, '/branches/switch', { repo, branch: 'feature', confirm: true, expect: preview.json.preview.token });
+            expect(res.status).toBe(409);
+            expect(json.code).toBe('preview-changed');
+        } finally {
+            write(repo, target, original);
+        }
+    });
+
+    test('confirming the current branch preserves dirty files', async () => {
+        const status = git(repo, 'status', '--porcelain');
+        const preview = await post(offline, '/branches/switch', { repo, branch: 'main' });
+        expect(preview.json.preview.wouldStash).toBe(false);
+        const { res, json } = await post(offline, '/branches/switch', { repo, branch: 'main', confirm: true, expect: preview.json.preview.token });
+        expect(res.status).toBe(200);
+        expect(json.data.stashCreated).toBe(false);
+        expect(git(repo, 'status', '--porcelain')).toBe(status);
+    });
+
     test('with confirm and the preview token it switches', async () => {
         const preview = await post(offline, '/branches/switch', { repo: cleanRepo, branch: 'feature' });
         const { res, json } = await post(offline, '/branches/switch', { repo: cleanRepo, branch: 'feature', confirm: true, expect: preview.json.preview.token });

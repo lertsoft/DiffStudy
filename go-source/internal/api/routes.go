@@ -196,7 +196,7 @@ func (s *server) switchBranch(w http.ResponseWriter, r *http.Request) {
 		destination = entry.LocalName
 	}
 	alreadyThere := destination == current
-	willFetch := entry.Kind == git.BranchKindRemote
+	willFetch := entry.Kind == git.BranchKindRemote && !alreadyThere
 	wouldStash := tree.ChangedFiles > 0 && autoStash && !alreadyThere
 	steps := []string{}
 	if willFetch {
@@ -249,6 +249,10 @@ func (s *server) switchBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if alreadyThere {
+		ok(w, git.SwitchBranchResult{PreviousBranch: current, CurrentBranch: current, Messages: []string{message}})
+		return
+	}
 	result, err := g.SwitchBranch(branch, git.SwitchBranchOptions{AutoStash: autoStash})
 	if err != nil {
 		s.failure(w, err, nil, repo)
