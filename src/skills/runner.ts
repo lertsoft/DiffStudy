@@ -308,6 +308,23 @@ async function runReview(
     return result;
 }
 
+export interface CheckPart {
+    id: string;
+    label: string;
+    icon: string;
+}
+
+/** The parts a Check runs, in order: the code review, then the planned audits. */
+export function checkParts(plan: CheckPlan): CheckPart[] {
+    return [
+        { id: REVIEW_ID, label: 'Code review', icon: '📋' },
+        ...plan.run.map((id) => {
+            const entry = getSkillEntry(id);
+            return { id, label: entry?.label ?? id, icon: entry?.icon ?? '🧩' };
+        }),
+    ];
+}
+
 /** Run a code review plus the relevant audits in parallel and combine them. */
 export async function runCheck(
     llm: ChatCapable,
@@ -318,26 +335,20 @@ export async function runCheck(
     const diffHash = hashDiffs(diffs);
     const plan = planCheck(diffs, options.include);
 
-    const jobs: Array<{ id: string; label: string; icon: string; run: () => Promise<SkillRunResult> }> = [
-        { id: REVIEW_ID, label: 'Code review', icon: '📋', run: () => runReview(llm, diffs, diffHash, cache, options.refresh, options.maxDiffLines) },
-        ...plan.run.map((id) => {
-            const entry = getSkillEntry(id);
-            return {
-                id,
-                label: entry?.label ?? id,
-                icon: entry?.icon ?? '🧩',
-                run: () => runSkillOnDiffs(llm, id, diffs, {
-                    format: 'markdown',
-                    scope: options.scope,
-                    cache,
-                    refresh: options.refresh,
-                    maxDiffLines: options.maxDiffLines,
-                    suffix: CHECK_AUDIT_VERDICT_INSTRUCTION,
-                    variant: 'check',
-                }),
-            };
-        }),
-    ];
+    const jobs: Array<CheckPart & { run: () => Promise<SkillRunResult> }> = checkParts(plan).map((part) => ({
+        ...part,
+        run: part.id === REVIEW_ID
+            ? () => runReview(llm, diffs, diffHash, cache, options.refresh, options.maxDiffLines)
+            : () => runSkillOnDiffs(llm, part.id, diffs, {
+                format: 'markdown',
+                scope: options.scope,
+                cache,
+                refresh: options.refresh,
+                maxDiffLines: options.maxDiffLines,
+                suffix: CHECK_AUDIT_VERDICT_INSTRUCTION,
+                variant: 'check',
+            }),
+    }));
 
     let done = 0;
     const toSection = (job: (typeof jobs)[number], outcome: PromiseSettledResult<SkillRunResult>): CheckSection => {

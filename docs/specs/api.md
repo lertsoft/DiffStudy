@@ -239,6 +239,23 @@ Every part ends with its own verdict line, and the most severe one wins. A
 part that failed or gave no verdict makes the check `incomplete`: it never
 says "Ready to merge" then (`needs-changes` still wins over `incomplete`).
 
+**Each part as it finishes.** Send `Accept: application/x-ndjson` to get the
+check as a stream of events, one JSON object per line
+(`Content-Type: application/x-ndjson`), instead of waiting for every part:
+
+```ts
+{ event: 'start'; plan; parts: Array<{ id; label; icon }> }         // "review" first
+{ event: 'section'; section: { id; label; icon; content; cached; verdict?; error? }; done: number; total: number }
+{ event: 'done'; success: true; data: /* the reply above */ }      // always last
+{ event: 'done'; success: false; error; hint?; code? }              // the run itself failed
+```
+
+Parts finish in any order; `done` counts them. Errors found before the check
+starts (a bad target, no provider) are plain JSON with their usual status, so
+check `Content-Type` before reading lines. A client that leaves stops getting
+events, but the check still finishes and is saved to the Library. The Web UI
+uses this to show each part, and its findings, as soon as it is ready.
+
 ### `POST /review { target… }`
 
 Code review only. Shares its cache entry with the review inside Check.
@@ -269,6 +286,9 @@ Code review only. Shares its cache entry with the review inside Check.
 ```
 
 A routed skill result also carries `skillId`, `label` and `cached`.
+
+A question routed to Check streams like `POST /check` when asked to; its
+`start` event also carries `route`.
 
 ## No AI provider
 

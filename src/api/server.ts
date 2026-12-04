@@ -61,11 +61,13 @@ import {
     formatCheckResult,
     listCachedResults,
     planCheck,
+    checkParts,
     runCheck,
     runPromptOnDiffs,
     runSkillOnDiffs,
     type ChatCapable,
     type CheckResult,
+    type CheckSection,
     type SkillRunResult,
 } from '../skills/runner';
 import { buildSkillBrief, CHECK_BRIEF_ID, formatBriefCommand } from '../harness/brief';
@@ -118,25 +120,74 @@ function firstLine(message: string): string {
     return message.split('\n').map((line) => line.trim()).find(Boolean) ?? 'Unknown error';
 }
 
-function failure(c: Context, error: unknown, context: { target?: DiffTarget; repo?: string } = {}) {
+type FailureBody = { success: false; error: string; hint?: string; code?: string };
+
+/** The error envelope and status for a failed request. */
+function failureBody(error: unknown, context: { target?: DiffTarget; repo?: string } = {}): { status: ContentfulStatusCode; body: FailureBody } {
     if (error instanceof HttpError) {
-        return c.json({ success: false, error: error.message, ...(error.hint ? { hint: error.hint } : {}), ...(error.code ? { code: error.code } : {}) }, error.status);
+        return { status: error.status, body: { success: false, error: error.message, ...(error.hint ? { hint: error.hint } : {}), ...(error.code ? { code: error.code } : {}) } };
     }
 
     const message = error instanceof Error ? error.message : String(error);
     if (message.startsWith('Repository path is not allowed')) {
-        return c.json({ success: false, error: firstLine(message), code: 'repo-not-allowed' }, 403);
+        return { status: 403, body: { success: false, error: firstLine(message), code: 'repo-not-allowed' } };
     }
     if (message.startsWith('Unknown skill')) {
-        return c.json({ success: false, error: firstLine(message), code: 'unknown-skill' }, 400);
+        return { status: 400, body: { success: false, error: firstLine(message), code: 'unknown-skill' } };
     }
 
     const userError = toUserError(error, { ...context, surface: 'web' });
     if (userError instanceof DiffStudyError) {
         const status = userError.code === 'ref-not-found' ? 404 : 400;
-        return c.json({ success: false, error: userError.message, ...(userError.hint ? { hint: userError.hint } : {}), code: userError.code }, status);
+        return { status, body: { success: false, error: userError.message, ...(userError.hint ? { hint: userError.hint } : {}), code: userError.code } };
     }
-    return c.json({ success: false, error: firstLine(userError.message) }, 500);
+    return { status: 500, body: { success: false, error: firstLine(userError.message) } };
+}
+
+function failure(c: Context, error: unknown, context: { target?: DiffTarget; repo?: string } = {}) {
+    const { status, body } = failureBody(error, context);
+    return c.json(body, status);
+}
+
+const NDJSON = 'application/x-ndjson';
+
+/** The client asked for a Check as a stream of events (docs/specs/api.md). */
+function wantsStream(c: Context): boolean {
+    return (c.req.header('Accept') ?? '').includes(NDJSON);
+}
+
+/**
+ * One JSON event per line. `run` sends progress events; the last line is always
+ * `{ event: 'done', ...envelope }`, failures included. A client that leaves
+ * stops getting events, but the run finishes (and is saved) anyway.
+ */
+function eventStream(run: (send: (event: object) => void) => Promise<object>): Response {
+    const encoder = new TextEncoder();
+    let open = true;
+    const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+            const send = (event: object) => {
+                if (!open) return;
+                try {
+                    controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+                } catch {
+                    open = false;
+                }
+            };
+            try {
+                send({ event: 'done', ...await run(send) });
+            } catch (error) {
+                send({ event: 'done', ...failureBody(error).body });
+            }
+            if (open) controller.close();
+        },
+        cancel() {
+            open = false;
+        },
+    });
+    return new Response(stream, {
+        headers: { 'Content-Type': `${NDJSON}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+    });
 }
 
 function sanitizeHistory(raw: unknown): ChatMessage[] {
@@ -519,12 +570,13 @@ export function createAPIApp(options: APIServerOptions = {}) {
         };
     };
 
-    const runCheckFor = async (request: ModelRequest, include: string[], refresh: boolean) => {
+    const runCheckFor = async (request: ModelRequest, include: string[], refresh: boolean, onSectionDone?: (section: CheckSection, done: number, total: number) => void) => {
         const started = Date.now();
         const result = await runCheck(createLLM(request.config), request.diffs, {
             scope: describeTarget(request.context.target).scope,
             include,
             refresh,
+            onSectionDone,
         });
         const durationMs = Date.now() - started;
         // A check where every part failed has nothing worth keeping.
@@ -532,6 +584,33 @@ export function createAPIApp(options: APIServerOptions = {}) {
             ? undefined
             : await saveToLibrary(request, CHECK_BRIEF_ID, { content: formatCheckResult(result) }, { diffHash: result.diffHash });
         return { result, payload: checkPayload(request, include, result, durationMs, artifact) };
+    };
+
+    /**
+     * Answer with a Check: one JSON reply, or, when the client asks for a
+     * stream, the parts first, then each part as it finishes, then the reply.
+     */
+    const checkResponse = async (
+        c: Context,
+        request: ModelRequest,
+        include: string[],
+        refresh: boolean,
+        shape: (result: CheckResult, payload: ReturnType<typeof checkPayload>) => object,
+        start: object = {},
+    ) => {
+        if (!wantsStream(c)) {
+            const { result, payload } = await runCheckFor(request, include, refresh);
+            return c.json({ success: true, data: shape(result, payload) });
+        }
+        // Parts can take minutes, and Bun drops a response that sends nothing
+        // for ten seconds. Lift that limit for this request only.
+        (c.env as { timeout?: (request: Request, seconds: number) => void } | undefined)?.timeout?.(c.req.raw, 0);
+        return eventStream(async (send) => {
+            const plan = planCheck(request.diffs, include);
+            send({ event: 'start', ...start, plan, parts: checkParts(plan) });
+            const { result, payload } = await runCheckFor(request, include, refresh, (section, done, total) => send({ event: 'section', section, done, total }));
+            return { success: true, data: shape(result, payload) };
+        });
     };
 
     // This server reads local repositories and can switch branches, so a page
@@ -973,8 +1052,7 @@ export function createAPIApp(options: APIServerOptions = {}) {
                 });
             }
 
-            const { payload } = await runCheckFor(request, include, body.refresh === true);
-            return c.json({ success: true, data: payload });
+            return await checkResponse(c, request, include, body.refresh === true, (_result, payload) => payload);
         } catch (error) {
             return failure(c, error);
         }
@@ -1079,18 +1157,14 @@ export function createAPIApp(options: APIServerOptions = {}) {
             assertRunnable(request);
 
             if (routed?.kind === 'check') {
-                const { result, payload } = await runCheckFor(request, [], body.refresh === true);
-                return c.json({
-                    success: true,
-                    data: {
-                        llmAvailable: true,
-                        route,
-                        content: formatCheckResult(result),
-                        provenance: payload.provenance,
-                        ...(payload.artifact ? { artifact: payload.artifact } : {}),
-                        check: { plan: payload.plan, verdict: payload.verdict, verdictLevel: payload.verdictLevel, sections: payload.sections },
-                    },
-                });
+                return await checkResponse(c, request, [], body.refresh === true, (result, payload) => ({
+                    llmAvailable: true,
+                    route,
+                    content: formatCheckResult(result),
+                    provenance: payload.provenance,
+                    ...(payload.artifact ? { artifact: payload.artifact } : {}),
+                    check: { plan: payload.plan, verdict: payload.verdict, verdictLevel: payload.verdictLevel, sections: payload.sections },
+                }), { route });
             }
 
             if (routed?.kind === 'skill') {

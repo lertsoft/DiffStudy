@@ -601,6 +601,71 @@ describe('model endpoints with a provider', () => {
         expect(json.data.content).toContain('**Verdict:** Ready to merge — ok');
     });
 
+    describe('Check as a stream of events', () => {
+        type Event = { event: string; [key: string]: unknown };
+
+        async function stream(app: App, url: string, body: unknown) {
+            const res = await app.request(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson, application/json' },
+                body: JSON.stringify(body),
+            });
+            const text = await res.text();
+            const events = res.headers.get('Content-Type')?.includes('application/x-ndjson')
+                ? text.trim().split('\n').map((line) => JSON.parse(line) as Event)
+                : null;
+            return { res, text, events };
+        }
+
+        test('check sends its parts, then each part as it finishes, then the usual answer', async () => {
+            const { app } = online((messages) => messages[1].content.includes('Please review')
+                ? 'Fine.\n\nVerdict: Ready to merge — small change'
+                : 'No findings.\n\nVerdict: Ready to merge — nothing risky');
+            const { res, events } = await stream(app, '/check', { repo, commit: securityCommit, refresh: true });
+            expect(res.headers.get('Cache-Control')).toBe('no-store');
+            expect(events!.map((e) => e.event)).toEqual(['start', 'section', 'section', 'done']);
+
+            const [start, first, second, done] = events!;
+            expect(start.parts).toEqual([
+                { id: 'review', label: 'Code review', icon: '📋' },
+                { id: 'security-audit', label: 'Security check', icon: '🛡️' },
+            ]);
+            expect((start.plan as { run: string[] }).run).toEqual(['security-audit']);
+            expect([first.done, second.done, second.total]).toEqual([1, 2, 2]);
+            const streamed = [first.section, second.section].map((s) => (s as { id: string }).id).sort();
+            expect(streamed).toEqual(['review', 'security-audit']);
+
+            // The last line is the same envelope a plain request gets.
+            const data = done.data as { verdict: string; sections: Array<{ id: string }>; artifact: { name: string } };
+            expect(done.success).toBe(true);
+            expect(data.verdict).toBe('Ready to merge — small change');
+            expect(data.sections.map((s) => s.id)).toEqual(['review', 'security-audit']);
+            expect(data.artifact.name).toMatch(/\.md$/);
+        });
+
+        test('a merge question streams the check, with its route', async () => {
+            const { app } = online(() => 'Fine.\nVerdict: Ready to merge — ok');
+            const { events } = await stream(app, '/ask', { repo, commit: firstCommit, question: 'Can we merge this?', refresh: true });
+            expect(events![0]).toMatchObject({ event: 'start', route: { kind: 'check' } });
+            const done = events![events!.length - 1];
+            expect(done).toMatchObject({ event: 'done', success: true, data: { route: { kind: 'check' }, check: { verdict: 'Ready to merge — ok' } } });
+        });
+
+        test('errors, missing providers and other answers stay plain JSON', async () => {
+            const bad = await stream(online().app, '/check', { repo, commit: 'deadbeef' });
+            expect(bad.events).toBeNull();
+            expect(bad.res.status).toBe(404);
+
+            const unavailable = await stream(offline, '/check', { repo, commit: securityCommit });
+            expect(unavailable.events).toBeNull();
+            expect(JSON.parse(unavailable.text).data.llmAvailable).toBe(false);
+
+            const question = await stream(online(() => 'It adds a helper.').app, '/ask', { repo, commit: firstCommit, question: 'What changed?', refresh: true });
+            expect(question.events).toBeNull();
+            expect(JSON.parse(question.text).data.content).toBe('It adds a helper.');
+        });
+    });
+
     test('an empty diff is a 400 with a hint', async () => {
         const { res, json } = await post(online().app, '/explain', { repo: cleanRepo, staged: true });
         expect(res.status).toBe(400);
