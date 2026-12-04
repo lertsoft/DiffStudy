@@ -8,11 +8,12 @@ import { buildRoute, ReadStore, targetKey } from './js/route.js';
 import { renderRail, paintStation, paintAll, revealStation, railHasFocus } from './js/rail.js';
 import { renderStation, renderStationState, revealLine } from './js/station.js';
 import * as study from './js/study.js';
-import { initShell, overlayOpen, openStudy, closeStudy, studyOpen, renderAiPill, openHarnesses, openHelp } from './js/shell.js';
+import { initShell, overlayOpen, closeDialogs, openStudy, closeStudy, studyOpen, renderAiPill, openHarnesses, openHelp } from './js/shell.js';
 import { initTargets, readUrl, writeUrl, paintTabs, selectView, stepView, scopeParts, openPicker, invalidateHistory } from './js/targets.js';
 import { initLibrary, refreshLibrary, openLibrary, openLatest, openArtifact, hashTarget } from './js/library.js';
 
 const guide = () => window.DiffStudyGuide;
+let demoSession = null;
 let loadSeq = 0;
 
 // ---------- Sub band ----------
@@ -185,7 +186,7 @@ async function loadTarget({ station: urlStation = null } = {}) {
         } else {
             state.diff = res.data;
             state.route = buildRoute(res.data.files || []);
-            state.readStore = new ReadStore(targetKey(state.repo, state.target, state.demo));
+            state.readStore = new ReadStore(targetKey(state.repo, state.target, state.demo), { persistent: !state.demoTutorial });
             if (state.route.stations.length) {
                 state.current = pickStart(urlStation);
                 state.seen.add(state.route.stations[state.current].path);
@@ -199,13 +200,14 @@ async function loadTarget({ station: urlStation = null } = {}) {
     renderSub();
     renderRail();
     renderPane();
-    study.resetStudy();
+    const suggestions = study.resetStudy();
     if (state.current >= 0) {
         paintAll();
         revealStation(state.current);
     }
     if (state.diffError) announce(state.diffError.error);
     else if (hasDiff()) announce(`${plural(state.route.numbered, 'station')} on the route.`);
+    if (state.demoTutorial) await suggestions;
 }
 
 // ---------- Moving along the route ----------
@@ -256,7 +258,7 @@ function toggleRead(index, force) {
 function markReadAndAdvance() {
     const station = currentStation();
     if (!station) return;
-    if (!state.readStore.has(station)) toggleRead(station.index, true);
+    if (state.demoTutorial || !state.readStore.has(station)) toggleRead(station.index, true);
     if (station.index < state.route.stations.length - 1) goToStation(station.index + 1);
 }
 
@@ -271,34 +273,41 @@ function jumpTo(path, line) {
 
 // ---------- Demo ----------
 
-async function startDemo() {
+async function startDemo({ signal, tutorial = false } = {}) {
     const g = guide();
-    if (!g) return;
+    if (!g) return false;
     const fixture = await g.loadFixture().catch(() => null);
+    if (signal?.aborted) return false;
     if (!fixture) {
         announce('The demo could not be loaded.');
-        return;
+        return false;
     }
+    demoSession?.abort();
+    const session = new AbortController();
+    demoSession = session;
     state.fixture = fixture;
     state.demo = true;
-    setDemoHandler((path, params, onEvent) => g.handleDemoRequest(path, params, onEvent));
-    closeOverlays();
+    state.demoTutorial = tutorial;
+    setDemoHandler((path, params, onEvent) => g.handleDemoRequest(path, params, onEvent, session.signal));
+    closeDialogs();
     await setTarget(fixture.diff.target);
+    if (demoSession !== session || signal?.aborted || !hasDiff()) return false;
     void refreshLibrary();
     announce('Demo PR loaded. Answers are prepared; no model runs.');
+    return true;
 }
 
 function exitDemo({ silent = false } = {}) {
+    guide()?.stopTutorial();
     if (!state.demo) return;
+    demoSession?.abort();
+    demoSession = null;
     state.demo = false;
+    state.demoTutorial = false;
     state.fixture = null;
     setDemoHandler(null);
     void refreshLibrary();
     if (!silent) void selectView('local');
-}
-
-function closeOverlays() {
-    for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
 }
 
 // ---------- Keys (spec section 9) ----------
@@ -404,13 +413,11 @@ function openGuide(section) {
 }
 
 function startTour() {
-    closeOverlays();
     guide()?.startTour();
 }
 
 function startTutorial(trackId) {
-    closeOverlays();
-    void guide()?.startTutorial(trackId);
+    return guide()?.startTutorial(trackId);
 }
 
 // ---------- Boot ----------
@@ -496,6 +503,7 @@ async function boot() {
         openGuide,
         startTutorial,
         isDemo: () => state.demo,
+        quizActive: () => Boolean(state.quiz),
     };
 
     const url = readUrl();
@@ -519,7 +527,7 @@ async function boot() {
     }
 
     const hash = hashTarget();
-    const hasDeepLink = Boolean(url.demo || url.run || hash || location.pathname === '/guide' || location.hash.startsWith('#guide') || location.search);
+    const hasDeepLink = Boolean(url.workspaceLink || hash || location.pathname === '/guide' || location.hash.startsWith('#guide'));
     if (hash?.library) await openLibrary();
     else if (hash?.result) {
         await refreshLibrary();

@@ -1,9 +1,12 @@
 /**
  * DiffStudy Guide (Read mode), first-time welcome, interactive hands-on tutorials,
  * quick tour, media lightbox, and the demo's answers.
- * Classic script: it runs before the app module and exposes window.DiffStudyGuide.
+ * Exposes the Guide to the app after loading the shared shell helpers.
  * Demo answers use exactly the REST shapes in docs/specs/api.md.
  */
+import { closeDialogs, showDialog } from '../js/shell.js';
+import { emitEvent } from '../js/dom.js';
+
 (function initDiffStudyGuide() {
   const ONBOARD_KEY = 'diffstudy.onboarded.v1';
   const TUTORIALS_KEY = 'diffstudy.tutorials.v1';
@@ -13,11 +16,8 @@
     query: '',
     fixture: null,
     tourIndex: -1,
-    guideOpener: null,
-    tourOpener: null,
-    lightboxOpener: null,
-    // Interactive tutorial state
-    tutorial: null, // { track, index, stepDone, graduated, timer, raf }
+    pendingStart: null,
+    tutorial: null, // { track, index, stepDone, graduated, timer }
   };
 
   const SKILLS = {
@@ -108,9 +108,9 @@
   function openWelcome() {
     const dialog = $('#welcomeDialog');
     if (!dialog || dialog.open) return;
-    for (const other of document.querySelectorAll('dialog[open]')) other.close();
-    dialog.showModal();
-    $('#welcomeTutorialBtn')?.focus();
+    stopTutorial();
+    closeDialogs();
+    showDialog(dialog, { focus: '#welcomeTutorialBtn' });
   }
 
   function maybeShowWelcome() {
@@ -143,8 +143,6 @@
   function openLightbox(src, alt, caption, title = 'Visual') {
     const dialog = $('#guideLightbox');
     if (!dialog) return;
-    const active = document.activeElement;
-    state.lightboxOpener = active && active !== document.body ? active : null;
     $('#lightboxTitle').textContent = title;
     const media = $('#lightboxMedia');
     media.replaceChildren(el('img', { src, alt: alt || '' }));
@@ -152,18 +150,7 @@
     cap.replaceChildren(...rich(caption || alt || ''));
     cap.hidden = !caption && !alt;
     $('#lightboxOpenTab').href = src;
-    if (!dialog.open) dialog.showModal();
-  }
-
-  function bindLightbox() {
-    const dialog = $('#guideLightbox');
-    if (!dialog) return;
-    dialog.addEventListener('close', () => {
-      if (state.lightboxOpener && state.lightboxOpener.isConnected) {
-        state.lightboxOpener.focus({ preventScroll: true });
-      }
-      state.lightboxOpener = null;
-    });
+    showDialog(dialog, { focus: '[data-close]' });
   }
 
   // ---------- Completed tutorials persistence ----------
@@ -185,7 +172,10 @@
 
   function resetTutorials() {
     storageRemove(TUTORIALS_KEY);
-    if ($('#guideDialog')?.open) renderStage();
+    if ($('#guideDialog')?.open) {
+      renderNav();
+      renderStage();
+    }
   }
 
   // ---------- Guide ----------
@@ -394,16 +384,19 @@
   }
 
   function open(sectionId) {
+    stopTutorial();
     const dialog = $('#guideDialog');
-    if (sectionId && (data().sections || []).some((s) => s.id === sectionId)) state.sectionId = sectionId;
+    if (sectionId && (data().sections || []).some((s) => s.id === sectionId)) {
+      state.sectionId = sectionId;
+      if (!filtered().some((s) => s.id === sectionId)) {
+        state.query = '';
+        $('#guideSearch').value = '';
+      }
+    }
     renderNav();
     renderStage();
-    if (!dialog.open) {
-      const active = document.activeElement;
-      state.guideOpener = active && active !== document.body ? active : null;
-      for (const other of document.querySelectorAll('dialog[open]')) other.close();
-      dialog.showModal();
-    }
+    if (!dialog.open) closeDialogs();
+    showDialog(dialog, { focus: '.guide-nav-item[aria-current="page"]' });
     const current = $('.guide-nav-item[aria-current="page"]', dialog);
     (current || $('#guideSearch')).focus();
   }
@@ -429,7 +422,6 @@
     }
     const app = window.DiffStudyApp;
     if (!app) return;
-    await app.startDemo();
     const run = {
       'demo-explain': () => app.understand(),
       'demo-check': () => app.check(),
@@ -439,7 +431,7 @@
       'demo-state': () => app.runSkill('audit-state-machines'),
       'demo-security': () => app.ask('Is this safe?'),
     }[action];
-    if (run) await run();
+    await prepareDemo(app, false, () => run?.());
   }
 
   // ---------- Interactive Tutorials (non-blocking hands-on coach) ----------
@@ -488,7 +480,10 @@
 
   function runTutorialAction(doAction) {
     const app = window.DiffStudyApp;
-    if (!app || !doAction) return;
+    if (!app?.isDemo()) {
+      stopTutorial();
+      return;
+    }
     const map = {
       'goto-station-1': () => app.goToStation(1),
       'goto-station-0': () => app.goToStation(0),
@@ -496,26 +491,29 @@
       understand: () => app.understand(),
       diagram: () => app.runSkill('visualize-diff'),
       'jump-signal': () => {
-        app.openStudy?.();
-        const chip = document.querySelector('#suggestions .evidence-link, #suggestions button[data-path]');
-        if (chip) chip.click();
-        else app.jumpTo('src/auth/session.ts', 17);
+        app.openStudy();
+        const details = $('#suggestions details');
+        if (details) details.open = true;
+        $('button.ev', details || $('#suggestions'))?.click();
       },
       check: () => app.check(),
-      'open-check-row': () => {
-        const det = document.querySelector('#thread .check-row details:not([open])') || document.querySelector('#thread .check-row details');
-        if (det) {
-          det.open = true;
-          det.scrollIntoView({ block: 'nearest' });
-          window.dispatchEvent(new CustomEvent('diffstudy:event', { detail: { type: 'check-row-open' } }));
-        }
+      'open-check-row': async () => {
+        const tutorial = state.tutorial;
+        const index = tutorial.index;
+        const securityRow = () => $('#thread [data-row="security-audit"] details');
+        if (!securityRow()) await app.check();
+        if (state.tutorial !== tutorial || tutorial.index !== index || !app.isDemo()) return;
+        const details = securityRow();
+        if (!details) return;
+        if (details.open) emitEvent('check-row-open', { row: 'security-audit' });
+        else details.open = true;
+        details.scrollIntoView({ block: 'nearest' });
       },
       'ask-safe': () => app.ask('Is this safe?'),
       quiz: () => app.runSkill('socratic-tutor'),
       library: () => app.openLibrary(),
     };
-    const fn = map[doAction];
-    if (fn) void fn();
+    void map[doAction]?.();
   }
 
   function renderCoach() {
@@ -610,53 +608,71 @@
     }
     t.index += 1;
     t.stepDone = false;
+    if (t.track.steps[t.index].id === 'start-quiz' && window.DiffStudyApp?.quizActive()) {
+      completeStep(t);
+    } else renderCoach();
+  }
+
+  function scheduleAdvance(t, delay) {
+    if (!t || !t.stepDone || t.graduated || t.timer || $('dialog[open]')) return;
+    t.timer = setTimeout(() => {
+      t.timer = 0;
+      if (state.tutorial === t && window.DiffStudyApp?.isDemo() && !$('dialog[open]')) advanceTutorial();
+    }, delay);
+  }
+
+  function completeStep(t) {
+    t.stepDone = true;
     renderCoach();
+    scheduleAdvance(t, 950);
   }
 
   function handleTutorialEvent(event) {
+    if (!window.DiffStudyApp?.isDemo()) {
+      if (state.tutorial || event.detail?.type === 'view-change') stopTutorial();
+      return;
+    }
     const t = state.tutorial;
     if (!t || t.graduated || t.stepDone) return;
     const step = t.track.steps[t.index];
-    if (!step || !step.completeEvent) return;
     const detail = event.detail || {};
     if (detail.type !== step.completeEvent) return;
+    if (detail.type === 'station-read' && detail.read !== true) return;
+    if (detail.type === 'check-row-open' && !['security-audit', 'audit-state-machines'].includes(detail.row)) return;
+    completeStep(t);
+  }
 
-    t.stepDone = true;
-    renderCoach();
-    // Auto-advance calmly if no modal viewer/library dialog is covering the workspace.
-    const modalOpen = Boolean(document.querySelector('dialog[open]'));
-    if (!modalOpen) {
-      clearTimeout(t.timer);
-      t.timer = setTimeout(() => {
-        if (state.tutorial === t && t.stepDone && !t.graduated) advanceTutorial();
-      }, 950);
+  async function prepareDemo(app, tutorial, onReady) {
+    stopTutorial();
+    closeDialogs();
+    const start = new AbortController();
+    state.pendingStart = start;
+    try {
+      const ready = await app.startDemo({ signal: start.signal, tutorial });
+      if (ready && !start.signal.aborted && app.isDemo()) return await onReady();
+    } finally {
+      if (state.pendingStart === start) state.pendingStart = null;
     }
   }
 
   async function startTutorial(trackId) {
-    close();
-    endTour();
     markOnboarded();
     const tracks = data().tutorials || [];
     const done = completedTracks();
     const track = (trackId && tracks.find((tr) => tr.id === trackId))
       || tracks.find((tr) => !done.has(tr.id))
       || tracks[0];
-    if (!track) return;
-
     const app = window.DiffStudyApp;
-    if (app && !app.isDemo?.()) {
-      await app.startDemo();
-    } else if (app) {
-      // Reset to station 01 in Demo PR so every track starts from a predictable place.
-      app.goToStation?.(0);
-    }
-    if (state.tutorial) clearTimeout(state.tutorial.timer);
-    state.tutorial = { track, index: 0, stepDone: false, graduated: false, timer: 0 };
-    renderCoach();
+    if (!track || !app) return;
+    await prepareDemo(app, true, () => {
+      state.tutorial = { track, index: 0, stepDone: false, graduated: false, timer: 0 };
+      renderCoach();
+    });
   }
 
   function stopTutorial() {
+    state.pendingStart?.abort();
+    state.pendingStart = null;
     if (!state.tutorial) return;
     clearTimeout(state.tutorial.timer);
     state.tutorial = null;
@@ -668,28 +684,14 @@
     $('#coachCloseBtn')?.addEventListener('click', stopTutorial);
     window.addEventListener('resize', placeCoachFrame);
     window.addEventListener('scroll', placeCoachFrame, true);
-    // Detect expanding a Check row inside #thread.
-    const thread = $('#thread');
-    if (thread) {
-      thread.addEventListener('toggle', (event) => {
-        const target = event.target;
-        if (target && target.tagName === 'DETAILS' && target.open && target.closest('.check-row')) {
-          window.dispatchEvent(new CustomEvent('diffstudy:event', { detail: { type: 'check-row-open' } }));
-        }
-      }, true);
-    }
-    // When a modal opened during a completed tutorial step closes, advance smoothly.
-    for (const id of ['#viewerDialog', '#libraryDrawer']) {
-      $(id)?.addEventListener('close', () => {
-        const t = state.tutorial;
-        if (t && t.stepDone && !t.graduated) {
-          clearTimeout(t.timer);
-          t.timer = setTimeout(() => {
-            if (state.tutorial === t && t.stepDone && !t.graduated) advanceTutorial();
-          }, 350);
-        }
-      });
-    }
+    $('#thread')?.addEventListener('toggle', (event) => {
+      const target = event.target;
+      const row = target.tagName === 'DETAILS' && target.open && target.closest('.check-row');
+      if (row) emitEvent('check-row-open', { row: row.dataset.row });
+    }, true);
+    document.addEventListener('close', (event) => {
+      if (event.target.tagName === 'DIALOG') scheduleAdvance(state.tutorial, 350);
+    }, true);
   }
 
   // ---------- Quick Tour (modal spotlight) ----------
@@ -761,12 +763,8 @@
     stopTutorial();
     markOnboarded();
     const dialog = $('#tourDialog');
-    if (!dialog.open) {
-      const active = document.activeElement;
-      state.tourOpener = active && active !== document.body ? active : null;
-      for (const other of document.querySelectorAll('dialog[open]')) other.close();
-      dialog.showModal();
-    }
+    if (!dialog.open) closeDialogs();
+    showDialog(dialog, { focus: '#tourNext' });
     showStep(0);
   }
 
@@ -783,8 +781,6 @@
     dialog.addEventListener('close', () => {
       state.tourIndex = -1;
       storageSet('diffstudy.tour.v2', 'seen');
-      if (state.tourOpener && state.tourOpener.isConnected) state.tourOpener.focus({ preventScroll: true });
-      state.tourOpener = null;
     });
     window.addEventListener('resize', () => {
       if (dialog.open && state.tourIndex >= 0) placeTour(stepTarget(data().tourSteps[state.tourIndex]));
@@ -797,8 +793,12 @@
     if (state.fixture) return state.fixture;
     const res = await fetch('/guide/demo-fixture.json', { headers: { Accept: 'application/json' } });
     if (!res.ok) throw new Error('The demo could not be loaded.');
-    state.fixture = await res.json();
-    return state.fixture;
+    const fixture = await res.json();
+    if (!fixture?.diff?.target || !Array.isArray(fixture.diff.files) || !fixture.responses) {
+      throw new Error('The demo fixture is missing its workspace data.');
+    }
+    state.fixture = fixture;
+    return fixture;
   }
 
   function resolveSkill(input) {
@@ -811,7 +811,23 @@
 
   const ok = (payload) => ({ success: true, data: payload });
   const fail = (error, hint, code) => ({ success: false, error, ...(hint ? { hint } : {}), ...(code ? { code } : {}) });
-  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function wait(ms, signal) {
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const finish = (ready) => {
+        signal?.removeEventListener('abort', cancel);
+        resolve(ready);
+      };
+      const timer = setTimeout(() => finish(true), ms);
+      const cancel = () => {
+        clearTimeout(timer);
+        finish(false);
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+    });
+  }
+
+  const demoEnded = () => fail('The demo session ended.', undefined, 'demo-ended');
 
   function artifactFor(fixture, skillId) {
     const entry = (fixture.artifacts || []).find((a) => a.skillId === skillId);
@@ -854,24 +870,26 @@
 
   // Plays a Check the way the server streams one: the parts, then each part
   // as it finishes (review first, the security check last), then the reply.
-  async function streamCheck(check, onEvent, start = {}) {
+  async function streamCheck(check, onEvent, signal, start = {}) {
     const emit = typeof onEvent === 'function' ? onEvent : () => {};
     const sections = check.sections;
     const plan = { run: check.plan.run.filter((id) => id !== 'review'), skipped: check.plan.skipped || [] };
-    await wait(250);
+    if (!await wait(250, signal) || signal?.aborted) return false;
     emit({ event: 'start', ...start, plan, parts: sections.map(({ id, label, icon }) => ({ id, label, icon })) });
     const order = ['review', 'audit-state-machines', 'security-audit']
       .map((id) => sections.find((section) => section.id === id))
       .filter(Boolean);
     for (const section of sections) if (!order.includes(section)) order.push(section);
     for (const [index, section] of order.entries()) {
-      await wait(index === 0 ? 700 : 650);
+      if (!await wait(index === 0 ? 700 : 650, signal) || signal?.aborted) return false;
       emit({ event: 'section', section, done: index + 1, total: order.length });
     }
+    return !signal?.aborted;
   }
 
-  async function handleDemoRequest(path, params, onEvent) {
+  async function handleDemoRequest(path, params, onEvent, signal) {
     const fixture = await loadFixture();
+    if (signal?.aborted) return demoEnded();
     const r = fixture.responses;
     const p = params || {};
     switch (path) {
@@ -886,25 +904,25 @@
       case '/brief':
         return ok(briefFor(fixture, p.skill));
       case '/explain':
-        await wait(500);
+        if (!await wait(500, signal) || signal?.aborted) return demoEnded();
         return ok({ llmAvailable: true, content: r.explain.content, cached: false, provenance: fixture.provenance, followUps: r.explain.followUps });
       case '/summary':
-        await wait(300);
+        if (!await wait(300, signal) || signal?.aborted) return demoEnded();
         return ok({ llmAvailable: true, skillId: 'summary', label: 'Summary', content: r.summary, cached: false, provenance: fixture.provenance });
       case '/review':
-        await wait(500);
+        if (!await wait(500, signal) || signal?.aborted) return demoEnded();
         return ok({ llmAvailable: true, skillId: 'review', label: 'Code review', content: r.review.content, verdict: r.review.verdict, cached: false, provenance: fixture.provenance });
       case '/check':
-        await streamCheck(r.check, onEvent);
+        if (!await streamCheck(r.check, onEvent, signal)) return demoEnded();
         return ok({ llmAvailable: true, ...r.check, provenance: fixture.provenance });
       case '/run': {
         const id = resolveSkill(p.skill);
         if (!id) return fail(`Unknown skill '${p.skill}'.`, 'Use study, diagram, quiz, security-check or state-check.', 'unknown-skill');
-        await wait(id === 'socratic-tutor' ? 400 : 700);
+        if (!await wait(id === 'socratic-tutor' ? 400 : 700, signal) || signal?.aborted) return demoEnded();
         return ok(skillResult(fixture, id));
       }
       case '/ask': {
-        await wait(500);
+        if (!await wait(500, signal) || signal?.aborted) return demoEnded();
         const explicit = p.skill ? resolveSkill(p.skill) : null;
         if (explicit === 'socratic-tutor') {
           const turn = Math.min(Math.ceil((p.history || []).length / 2), r.quiz.length - 1);
@@ -918,7 +936,7 @@
         const hit = p.route === false ? null : route(fixture, String(p.question || '').split('\n\n(I am reading')[0]);
         if (hit && hit.kind === 'check') {
           const routeInfo = { kind: 'check', label: 'Check', matched: hit.matched };
-          await streamCheck(r.check, onEvent, { route: routeInfo });
+          if (!await streamCheck(r.check, onEvent, signal, { route: routeInfo })) return demoEnded();
           return ok({
             llmAvailable: true,
             route: { kind: 'check', label: 'Check', matched: hit.matched },
@@ -956,11 +974,8 @@
     dialog.addEventListener('close', () => {
       if (location.hash.startsWith('#guide')) history.replaceState(history.state, '', location.pathname === '/guide' ? `/${location.search}` : location.pathname + location.search);
       else if (location.pathname === '/guide') history.replaceState(history.state, '', `/${location.search}`);
-      if (state.guideOpener && state.guideOpener.isConnected) state.guideOpener.focus({ preventScroll: true });
-      state.guideOpener = null;
     });
     bindWelcome();
-    bindLightbox();
     bindTutorial();
     bindTour();
   }

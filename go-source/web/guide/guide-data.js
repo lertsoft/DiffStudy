@@ -27,7 +27,7 @@ window.DIFFSTUDY_GUIDE_DATA = {
           selector: '#stationPane',
           title: 'Mark the station read',
           body: 'Press `Space` or click **Mark read** at the top of the diff. The station bullet fills in and the route progress bar advances.',
-          hint: 'Read marks stay in this browser until that file changes.',
+          hint: 'In your repository, read marks stay in this browser until the file changes.',
           completeEvent: 'station-read',
           doAction: 'mark-read',
           actionLabel: 'Mark read for me',

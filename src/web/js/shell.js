@@ -21,6 +21,11 @@ export function showDialog(dialog, { focus } = {}) {
     if (target) target.focus();
 }
 
+export function closeDialogs() {
+    for (const dialog of $$('dialog[open]')) dialog.close();
+    for (const popover of $$(':popover-open')) popover.hidePopover();
+}
+
 export function overlayOpen() {
     return Boolean($('dialog[open]') || $(':popover-open'));
 }
@@ -52,7 +57,7 @@ function wireDialog(dialog) {
     dialog.addEventListener('close', () => {
         const opener = openers.get(dialog);
         openers.delete(dialog);
-        if (opener && opener.isConnected && !overlayOpen()) opener.focus({ preventScroll: true });
+        if (opener?.isConnected && (!overlayOpen() || opener.closest('dialog[open]'))) opener.focus({ preventScroll: true });
     });
 }
 

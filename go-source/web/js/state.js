@@ -21,6 +21,7 @@ export const state = {
     /** Last choices per view, so switching tabs comes back to them. */
     chosen: { commit: null, compare: null, branch: null },
     demo: false,
+    demoTutorial: false,
     fixture: null,
     loading: false,
     diff: null,

@@ -137,9 +137,10 @@ function loadRead() {
 
 /** Read marks survive reloads and reset when a file's changes change. */
 export class ReadStore {
-    constructor(scopeKey) {
+    constructor(scopeKey, { persistent = true } = {}) {
         this.scopeKey = scopeKey;
-        this.all = loadRead();
+        this.persistent = persistent;
+        this.all = persistent ? loadRead() : {};
     }
 
     key(station) {
@@ -163,6 +164,7 @@ export class ReadStore {
             keys.sort((a, b) => this.all[a] - this.all[b]);
             for (const old of keys.slice(0, keys.length - MAX_READ)) delete this.all[old];
         }
+        if (!this.persistent) return;
         try {
             localStorage.setItem(READ_KEY, JSON.stringify(this.all));
         } catch {

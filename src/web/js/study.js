@@ -69,9 +69,13 @@ function currentDiffId() {
     return state.target?.kind === 'project' ? 'project' : routeIdentity(state.route);
 }
 
+export function isSavedMessage(message) {
+    return Boolean(message?.kind && message.kind !== 'loading' && !(message.kind === 'check' && message.pending));
+}
+
 function writeThread(key, list, quiz) {
     try {
-        const keep = list.filter((m) => m.kind !== 'loading').slice(-MAX_SAVED_MESSAGES);
+        const keep = list.filter(isSavedMessage).slice(-MAX_SAVED_MESSAGES);
         sessionStorage.setItem(key, JSON.stringify({ messages: keep, quiz }));
     } catch {
         // Session storage is optional.
@@ -79,14 +83,14 @@ function writeThread(key, list, quiz) {
 }
 
 function saveThread() {
-    writeThread(threadKey(), messages, state.quiz);
+    if (!state.demoTutorial) writeThread(threadKey(), messages, state.quiz);
 }
 
 function loadThread(key = threadKey()) {
     try {
         const raw = JSON.parse(sessionStorage.getItem(key) || 'null');
         if (raw && Array.isArray(raw.messages)) {
-            return { messages: raw.messages.filter((m) => m && m.kind && m.kind !== 'loading'), quiz: raw.quiz || null };
+            return { messages: raw.messages.filter(isSavedMessage), quiz: raw.quiz || null };
         }
     } catch {
         // Ignore unreadable state.
@@ -97,7 +101,7 @@ function loadThread(key = threadKey()) {
 /** True while the thread a message was posted to is still the one on screen. */
 function isCurrent(message) {
     const origin = origins.get(message);
-    return !origin || origin.generation === generation;
+    return !origin || (origin.generation === generation && origin.key === threadKey());
 }
 
 /** A message answered an earlier version of the diff on screen. */
@@ -111,6 +115,7 @@ function isOutdated(message) {
  * its saved copy for when the user returns. It never touches this thread.
  */
 function keepLate(origin, next, quiz) {
+    if (origin.key === THREAD_KEY + 'demo') return;
     if (origin.key === threadKey() && next.diffId === currentDiffId()) {
         messages = messages.filter((m) => m.id !== next.id);
         messages.push(next);
@@ -513,6 +518,7 @@ function scrollToMessage(li) {
 }
 
 function settle(loading, res, { title, goal, onAnswer }) {
+    if (res.code === 'demo-ended') return null;
     const current = isCurrent(loading);
     if (!res.success) {
         replace(loading, { kind: 'error', title, goal, error: res.error, hint: res.hint });
@@ -534,6 +540,7 @@ function runKey(key) {
 
 /** Goal buttons show busy only for runs on the thread on screen. */
 function paintBusy() {
+    $('#askBtn').disabled = running.has(runKey('ask'));
     for (const button of goalButtons()) {
         const label = running.get(runKey(button.id));
         const text = button.querySelector('.btn-label');
@@ -677,11 +684,12 @@ function finishCheck(message, done) {
 export async function check() {
     if (!hasDiff()) return;
     const startedOn = generation;
+    const demo = state.demo;
     await withBusy('btnCheck', 'Checking…', async () => {
         if (!state.suggestions && suggestionsPending) {
             await Promise.race([suggestionsPending, new Promise((resolve) => setTimeout(resolve, 1500))]);
         }
-        if (startedOn !== generation) return;
+        if (startedOn !== generation || state.demo !== demo || !hasDiff()) return;
         const message = push({ kind: 'check', title: 'Check', pending: true, rows: expectedCheckRows(), skipped: [] });
         const res = await apiStream('/check', params(), (event) => progressCheck(message, event));
         if (!res.success || res.data.llmAvailable === false) {
@@ -805,13 +813,14 @@ export async function ask(raw) {
     if (!question) return;
     if (question.startsWith('/')) {
         const command = SLASH[question.split(/\s+/)[0].toLowerCase()];
-        if (command) {
-            command();
-            return;
-        }
+        if (command) return command();
         push({ kind: 'error', title: question, error: `Unknown command ${question.split(/\s+/)[0]}.`, hint: `Try ${Object.keys(SLASH).slice(0, 8).join(' ')} …` });
         return;
     }
+    return withBusy('ask', null, () => askOnThread(question));
+}
+
+async function askOnThread(question) {
     if (state.target?.kind === 'project') {
         push({ kind: 'user', text: question });
         // The question becomes the brief's focus, so the agent answers it.
@@ -829,8 +838,6 @@ export async function ask(raw) {
         ? { question, skill: 'quiz', history: quiz.history }
         : { question: station && !question.includes(station.base) ? `${question}\n\n(I am reading ${station.path}.)` : question, theme: theme() };
     let loading = push({ kind: 'loading', title: quiz ? 'Quiz me' : 'Answer', goal: quiz ? 'u' : null, text: quiz ? 'Checking your answer…' : 'Thinking…' });
-    const askBtn = $('#askBtn');
-    askBtn.disabled = true;
     // A question that routes to Check streams its parts; the "Thinking…" line
     // becomes the running Check when the first event arrives.
     let liveCheck = null;
@@ -841,9 +848,8 @@ export async function ask(raw) {
         }
         if (liveCheck) progressCheck(liveCheck, event);
     });
-    askBtn.disabled = false;
 
-    settle(loading, res, {
+    return settle(loading, res, {
         title: quiz ? 'Quiz me' : 'Answer',
         goal: quiz ? 'u' : null,
         onAnswer: async (data) => {
@@ -853,7 +859,10 @@ export async function ask(raw) {
                 if (data.artifact) void actions.refreshLibrary();
                 if (liveCheck) finishCheck(liveCheck, next);
                 else replace(loading, next);
+                if (!isCurrent(loading) || isOutdated(loading)) return;
                 applyFindings(data.check.sections, loading);
+                emitEvent('check-done', { verdict: data.check.verdict || '' });
+                emitEvent('ask-done', { question, route: data.route || null });
                 return;
             }
             if (data.artifact) await actions.refreshLibrary();
@@ -944,6 +953,7 @@ function demoMarkdown() {
 export async function copyBrief(skill, label) {
     if (!state.target) return;
     const res = await apiPost('/brief', params({ skill, theme: theme() }));
+    if (res.code === 'demo-ended') return;
     if (!res.success) {
         push({ kind: 'error', title: `Brief: ${label}`, error: res.error, hint: res.hint });
         return;
@@ -996,12 +1006,17 @@ export async function refreshSuggestions() {
     state.suggestions = null;
     clear(host);
     host.hidden = true;
-    if (!hasDiff()) return;
-    const key = targetKey(state.repo, state.target, state.demo);
-    suggestionsPending = apiGet('/skills/suggest', params());
-    const res = await suggestionsPending;
+    if (!hasDiff()) {
+        suggestionsPending = null;
+        return;
+    }
+    const key = threadKey();
+    const pending = apiGet('/skills/suggest', params());
+    suggestionsPending = pending;
+    const res = await pending;
+    if (suggestionsPending !== pending) return;
     suggestionsPending = null;
-    if (key !== targetKey(state.repo, state.target, state.demo)) return;
+    if (key !== threadKey()) return;
     if (!res.success) return;
     state.suggestions = res.data;
     paintSuggestions();
@@ -1067,7 +1082,7 @@ export function updateGoals() {
 /** A new target: restore its thread, reset quiz, fetch suggestions. */
 export function resetStudy() {
     generation++;
-    const saved = loadThread();
+    const saved = state.demoTutorial ? { messages: [], quiz: null } : loadThread();
     messages = saved.messages;
     seq = messages.reduce((max, m) => Math.max(max, m.id || 0), seq);
     const key = threadKey();
@@ -1083,7 +1098,7 @@ export function resetStudy() {
     updatePlaceholder();
     const checks = messages.filter((m) => m.kind === 'check' && !m.pending && !isOutdated(m));
     if (checks.length) state.findings = findingsByFile(checks[checks.length - 1].rows, state.route.stations);
-    void refreshSuggestions();
+    return refreshSuggestions();
 }
 
 export function isBusy() {

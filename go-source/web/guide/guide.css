@@ -975,6 +975,15 @@
   }
 }
 
+@media (max-width: 1179px) {
+  body:has(#studyPanel.is-open) .coach {
+    top: 12px;
+    bottom: auto;
+    max-height: min(44dvh, 360px);
+    overflow-y: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .coach-frame,
   .coach-bar span,
