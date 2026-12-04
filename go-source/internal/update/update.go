@@ -13,7 +13,7 @@ import (
 const githubRepo = "lertsoft/DiffStudy"
 
 // Version is the DiffStudy version this port tracks.
-const Version = "0.4.0"
+const Version = "0.5.0"
 
 // ReleasesURL is where every release is listed.
 const ReleasesURL = "https://github.com/" + githubRepo + "/releases"

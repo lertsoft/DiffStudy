@@ -127,7 +127,7 @@ func expect(t *testing.T, r run, code int, stream string, wants ...string) {
 func TestVersionAndHelp(t *testing.T) {
 	repo := fixtureRepo(t)
 	for _, flag := range []string{"-V", "--version"} {
-		if r := cli(t, repo, flag); r.code != 0 || r.stdout != "0.4.0\n" {
+		if r := cli(t, repo, flag); r.code != 0 || r.stdout != "0.5.0\n" {
 			t.Fatalf("%s: %+v", flag, r)
 		}
 	}

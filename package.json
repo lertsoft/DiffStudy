@@ -1,7 +1,7 @@
 {
   "name": "diffstudy",
   "author": "lertsoft",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Interactive git diff learning tool with LLM-powered explanations",
   "type": "module",
   "bin": {
