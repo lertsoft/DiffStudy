@@ -39,7 +39,7 @@ function buildRow(station) {
         type: 'button',
         class: 'st-btn',
         tabindex: '-1',
-        onclick: () => actions.goToStation(station.index, { focusRail: true }),
+        onclick: () => actions.goToStation(station.index, { focusRail: true, markLeft: true }),
     },
     h('span', { class: 'st-n', 'aria-hidden': 'true' }, stationLabel(station)),
     h('span', { class: 'bul', 'aria-hidden': 'true' }),

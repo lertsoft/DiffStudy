@@ -210,10 +210,13 @@ async function loadTarget({ station: urlStation = null } = {}) {
 
 // ---------- Moving along the route ----------
 
-function goToStation(index, { focusRail = false } = {}) {
+// Moving on from a station by choice (a rail click, Next, j) counts as having read it;
+// going back with Previous or k does not.
+function goToStation(index, { focusRail = false, markLeft = false } = {}) {
     const stations = state.route.stations;
     if (index < 0 || index >= stations.length || !hasDiff()) return;
     const previous = state.current;
+    if (markLeft && previous >= 0 && previous !== index) markLeftRead(stations[previous]);
     state.current = index;
     state.seen.add(stations[index].path);
     if (previous >= 0) paintStation(previous);
@@ -228,7 +231,14 @@ function goToStation(index, { focusRail = false } = {}) {
 
 function step(delta) {
     if (!hasDiff()) return;
-    goToStation(Math.max(0, Math.min(state.route.stations.length - 1, state.current + delta)));
+    goToStation(Math.max(0, Math.min(state.route.stations.length - 1, state.current + delta)), { markLeft: delta > 0 });
+}
+
+function markLeftRead(station) {
+    if (!state.readStore || state.readStore.has(station)) return;
+    state.readStore.set(station, true);
+    renderProgress();
+    emitEvent('station-read', { index: station.index, number: station.number, path: station.path, read: true });
 }
 
 function toggleRead(index, force) {

@@ -379,7 +379,7 @@ window.DIFFSTUDY_GUIDE_DATA = {
       ],
       highlights: [
         { title: 'Stations', body: 'Each changed file is a numbered station. Numbers stay the same for a given diff, so "station 07" means the same file to everyone reading it.' },
-        { title: 'Read marks', body: 'A hollow, bold station is unread and stays lit until you open it. Mark a station read with **Mark read** or `Space`; read stations fill in. Marks are kept in this browser and reset when a file\u2019s changes change.' },
+        { title: 'Read marks', body: 'A hollow, bold station is unread and stays lit until you open it. Moving on from a station with **Next station**, `j` or a click in the rail marks it read, as do **Mark read** and `Space`; going back with `k` does not. Read stations fill in. Marks are kept in this browser and reset when a file\u2019s changes change.' },
         { title: 'Check findings', body: 'After a Check, stations that a finding mentions carry a small yellow dot.' },
         { title: 'Left out', body: 'Lockfiles, generated, minified, vendored and binary files are listed last without a number. They are also left out of briefs and model runs.' },
       ],

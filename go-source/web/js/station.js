@@ -192,7 +192,7 @@ function stationNav(station) {
             h('kbd', { 'aria-hidden': 'true' }, 'k')));
     }
     if (next) {
-        nav.append(h('button', { type: 'button', class: 'next', onclick: () => actions.goToStation(next.index) },
+        nav.append(h('button', { type: 'button', class: 'next', onclick: () => actions.goToStation(next.index, { markLeft: true }) },
             h('span', {}, 'Next station '),
             h('b', {}, `${stationLabel(next)} ${next.path}`),
             h('kbd', { 'aria-hidden': 'true' }, 'j'),
