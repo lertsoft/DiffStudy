@@ -3,7 +3,8 @@
 
 import { $, $$, h, clear, icon, announce } from './dom.js';
 import { apiGet, apiPost, getRepo } from './api.js';
-import { state, isNarrow } from './state.js';
+import { state, isNarrow, isPhone } from './state.js';
+import { initResize, syncResizers } from './resize.js';
 
 // ---------- Dialogs ----------
 
@@ -107,8 +108,10 @@ export function openStudy({ focus = true } = {}) {
     const panel = $('#studyPanel');
     if (panel.classList.contains('is-open')) return;
     panel.classList.add('is-open');
+    $('#main')?.classList.add('is-study-open');
     setSheetBodyInert(false);
     $('#studyToggle').setAttribute('aria-expanded', 'true');
+    syncResizers();
     if (focus) requestAnimationFrame(() => (panel.querySelector('.goal:not(:disabled)') || $('#askInput')).focus({ preventScroll: true }));
 }
 
@@ -117,8 +120,10 @@ export function closeStudy({ restoreFocus = true } = {}) {
     if (!panel.classList.contains('is-open')) return false;
     const hadFocus = panel.contains(document.activeElement);
     panel.classList.remove('is-open');
+    $('#main')?.classList.remove('is-study-open');
     setSheetBodyInert(true);
     $('#studyToggle').setAttribute('aria-expanded', 'false');
+    syncResizers();
     if (restoreFocus && hadFocus) $('#studyToggle').focus({ preventScroll: true });
     return true;
 }
@@ -133,17 +138,21 @@ function measurePeek() {
     const goals = $('.goals', panel);
     const peek = goals.offsetTop + goals.offsetHeight;
     document.documentElement.style.setProperty('--ds-peek', `${peek}px`);
+    syncResizers();
 }
 
 function syncSheetMode() {
     const panel = $('#studyPanel');
     if (isNarrow()) {
         if (!studyOpen()) setSheetBodyInert(true);
+        $('#main')?.classList.toggle('is-study-open', studyOpen());
         measurePeek();
     } else {
         panel.classList.remove('is-open');
+        $('#main')?.classList.remove('is-study-open');
         setSheetBodyInert(false);
         $('#studyToggle').setAttribute('aria-expanded', 'false');
+        syncResizers();
     }
 }
 
@@ -155,10 +164,10 @@ function wireSheet() {
     });
     new ResizeObserver(() => { if (isNarrow() && !studyOpen()) measurePeek(); }).observe($('.goals'));
     document.addEventListener('pointerdown', (event) => {
-        if (!studyOpen() || overlayOpen()) return;
+        if (!studyOpen() || !isPhone() || overlayOpen()) return;
         const path = event.composedPath();
         if (path.includes($('#studyPanel')) || path.includes($('#studyToggle'))) return;
-        if (path.some((node) => node instanceof Element && (node.matches('[popover], dialog')))) return;
+        if (path.some((node) => node instanceof Element && (node.matches('[popover], dialog, #coachHud')))) return;
         closeStudy({ restoreFocus: false });
     });
     window.matchMedia('(max-width: 1179px)').addEventListener('change', syncSheetMode);
@@ -610,6 +619,7 @@ export function initShell() {
     for (const dialog of $$('dialog')) wireDialog(dialog);
     for (const menu of $$('.menu[popover]')) wireMenu(menu);
     wireSheet();
+    initResize({ openStudy, closeStudy, studyOpen });
     wireTheme();
     wireRepo();
     $('#aiStatus').addEventListener('click', openHarnesses);

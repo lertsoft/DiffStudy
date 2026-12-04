@@ -307,7 +307,7 @@ function onKey(event) {
         return;
     }
     if (overlayOpen() || isTypingTarget(target)) return;
-    if (target.closest?.('[role="tablist"], [role="menu"]')) return;
+    if (target.closest?.('[role="tablist"], [role="menu"], [role="separator"]')) return;
 
     const inStudy = Boolean(target.closest?.('#studyPanel'));
     const onControl = target instanceof HTMLElement && target.matches('button, a[href], summary, [role="tab"]');

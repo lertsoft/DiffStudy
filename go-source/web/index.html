@@ -114,6 +114,16 @@
           <span><i class="bul bul-here" aria-hidden="true"></i>Here</span>
           <span><i class="xfer" aria-hidden="true"></i>Check finding</span>
         </p>
+        <div
+          id="railResizer"
+          class="pane-resizer rail-resizer"
+          role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          aria-controls="routeRail stationPane"
+          aria-label="Resize reading route and code panels"
+          title="Drag to resize · Double-click to reset"
+        ></div>
       </nav>
 
       <main class="station" id="stationPane" tabindex="-1" aria-label="Station">
@@ -121,6 +131,16 @@
       </main>
 
       <aside class="study" id="studyPanel" aria-labelledby="studyTitle">
+        <div
+          id="studyResizer"
+          class="pane-resizer study-resizer"
+          role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          aria-controls="stationPane studyPanel"
+          aria-label="Resize code and study panels"
+          title="Drag to resize · Double-click to reset"
+        ></div>
         <div class="study-head">
           <h2 id="studyTitle">Study</h2>
           <button type="button" class="ghost-btn" id="moreBtn" popovertarget="moreMenu" aria-haspopup="menu">

@@ -100,12 +100,18 @@
   box-sizing: border-box;
 }
 
+/* The app is a fixed-height shell whose panes scroll on their own. The page
+   itself must never scroll: absolutely positioned helpers inside long lists
+   would otherwise stretch it, and wheel events over a modal backdrop reach it. */
 html,
 body {
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
+  position: relative;
   margin: 0;
   background: var(--ds-ground);
   color: var(--ds-ink);
@@ -652,18 +658,20 @@ button:disabled:hover {
 
 .main {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 380px;
+  grid-template-columns: var(--ds-rail-w, 300px) minmax(0, 1fr) var(--ds-study-w, 380px);
   min-height: 0;
 }
 
 /* Route rail */
 
 .rail {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--ds-rail);
   border-right: 1px solid var(--ds-rule);
   min-height: 0;
+  min-width: 0;
 }
 
 .rail-head {
@@ -1315,13 +1323,133 @@ button:disabled:hover {
   background: var(--ds-rail);
 }
 
+/* ---------- Pane resizers ---------- */
+
+.pane-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.pane-resizer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--ds-fast) var(--ds-ease);
+}
+
+.pane-resizer::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 36px;
+  border-radius: 3px;
+  transform: translateY(-50%);
+  background: var(--ds-rule-strong);
+  transition: background-color var(--ds-fast) var(--ds-ease), height var(--ds-fast) var(--ds-ease), width var(--ds-fast) var(--ds-ease), opacity var(--ds-fast) var(--ds-ease);
+}
+
+.study-resizer {
+  left: -3px;
+}
+
+.study-resizer::before {
+  left: 2px;
+}
+
+.study-resizer::after {
+  left: 1px;
+}
+
+.rail-resizer {
+  right: -8px;
+}
+
+.rail-resizer::before {
+  left: 2px;
+}
+
+.rail-resizer::after {
+  left: 1px;
+  height: 28px;
+  opacity: 0.65;
+}
+
+.pane-resizer:hover::before {
+  background: var(--ds-rule-strong);
+}
+
+.pane-resizer:hover::after {
+  background: var(--ds-ink);
+  height: 44px;
+  opacity: 1;
+}
+
+.pane-resizer:focus-visible {
+  outline: none;
+}
+
+.pane-resizer:focus-visible::before,
+.pane-resizer.is-dragging::before {
+  background: var(--ds-ink);
+}
+
+.pane-resizer:focus-visible::after,
+.pane-resizer.is-dragging::after {
+  background: var(--ds-ink);
+  height: 48px;
+  opacity: 1;
+}
+
+.pane-resizer:focus-visible::after {
+  outline: 2px solid var(--ds-ink);
+  outline-offset: 2px;
+}
+
+:root.is-resizing {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+:root.is-resizing[data-resize-axis="x"],
+:root.is-resizing[data-resize-axis="x"] * {
+  cursor: col-resize !important;
+}
+
+:root.is-resizing[data-resize-axis="y"],
+:root.is-resizing[data-resize-axis="y"] * {
+  cursor: row-resize !important;
+}
+
+:root.is-resizing .study {
+  transition: none !important;
+}
+
+:root.is-resizing iframe {
+  pointer-events: none;
+}
+
 /* ---------- Study panel ---------- */
 
 .study {
+  position: relative;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--ds-rule);
   min-height: 0;
+  min-width: 0;
   background: var(--ds-ground);
 }
 
@@ -3026,7 +3154,7 @@ kbd {
 
 @media (max-width: 1179px) {
   .main {
-    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-columns: var(--ds-rail-w, 280px) minmax(0, 1fr);
   }
 
   .targets {
@@ -3043,12 +3171,54 @@ kbd {
     right: 0;
     bottom: 0;
     z-index: 40;
-    height: min(84dvh, 760px);
+    height: var(--ds-sheet-h, min(84dvh, 760px));
     border-left: 0;
     border-top: 1px solid var(--ds-ink);
     border-radius: var(--ds-radius) var(--ds-radius) 0 0;
     transform: translateY(calc(100% - var(--ds-peek, 132px)));
     transition: transform var(--ds-med) var(--ds-ease);
+  }
+
+  .study-head {
+    padding-top: 18px;
+  }
+
+  .study-resizer {
+    top: -6px;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    width: auto;
+    height: 20px;
+    cursor: row-resize;
+  }
+
+  .study-resizer::before {
+    top: 5px;
+    bottom: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 2px;
+  }
+
+  .study-resizer::after {
+    top: 11px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    transform: translateX(-50%);
+  }
+
+  .study-resizer:hover::after {
+    width: 52px;
+    height: 4px;
+  }
+
+  .study-resizer:focus-visible::after,
+  .study-resizer.is-dragging::after {
+    width: 56px;
+    height: 4px;
   }
 
   .study.is-open {
@@ -3100,6 +3270,14 @@ kbd {
 
   .station-body {
     padding-bottom: calc(var(--ds-peek, 132px) + 24px);
+  }
+
+  .main.is-study-open .station {
+    scroll-padding-bottom: calc(var(--ds-sheet-h, min(84dvh, 760px)) + 24px);
+  }
+
+  .main.is-study-open .station-body {
+    padding-bottom: calc(var(--ds-sheet-h, min(84dvh, 760px)) + 24px);
   }
 }
 
@@ -3332,8 +3510,20 @@ kbd {
     padding-right: 4px;
   }
 
+  .rail-resizer {
+    display: none;
+  }
+
   .study {
-    height: 88dvh;
+    height: var(--ds-sheet-h, 88dvh);
+  }
+
+  .main.is-study-open .station {
+    scroll-padding-bottom: calc(var(--ds-sheet-h, 88dvh) + 24px);
+  }
+
+  .main.is-study-open .station-body {
+    padding-bottom: calc(var(--ds-sheet-h, 88dvh) + 24px);
   }
 
   .goals {
@@ -3349,7 +3539,7 @@ kbd {
   }
 
   .study-head {
-    padding: 12px 12px 0 16px;
+    padding: 18px 12px 0 16px;
   }
 
   .keys > div {
@@ -3410,5 +3600,14 @@ kbd {
   .xfer,
   .row-dot {
     forced-color-adjust: none;
+  }
+
+  .pane-resizer::after {
+    background: CanvasText;
+  }
+
+  .pane-resizer:focus-visible::before,
+  .pane-resizer.is-dragging::before {
+    background: Highlight;
   }
 }

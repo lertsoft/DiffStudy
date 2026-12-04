@@ -217,6 +217,7 @@ func TestServesEmbeddedWebUI(t *testing.T) {
 		"/app.js":                  "application/javascript",
 		"/js/api.js":               "application/javascript",
 		"/js/station.js":           "application/javascript",
+		"/js/resize.js":            "application/javascript",
 		"/styles.css":              "text/css",
 		"/guide/guide-data.js":     "application/javascript",
 		"/guide/demo-fixture.json": "application/json",
