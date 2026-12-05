@@ -3,7 +3,9 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#141414">
   <title>{{TITLE}}</title>
   <meta name="description" content="{{DESCRIPTION}}">
   <link rel="canonical" href="{{CANONICAL}}">
@@ -16,73 +18,214 @@
   <meta name="twitter:title" content="{{TITLE}}">
   <meta name="twitter:description" content="{{DESCRIPTION}}">
 
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23141414'/%3E%3Ccircle cx='12' cy='16' r='6' fill='%230b4fa8'/%3E%3Ccircle cx='21' cy='16' r='6' fill='%23f2b600' stroke='%23141414' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/assets/styles.css">
   <link rel="stylesheet" href="/assets/landing.css">
 </head>
 
-<body data-bootstrap="{{BOOTSTRAP}}">
+<body class="landing-page" data-bootstrap="{{BOOTSTRAP}}">
+  <a class="skip-link" href="#landingMain">Skip to content</a>
+
   <header class="landing-header">
-    <a class="brand" href="/">
-      <span class="brand-mark" aria-hidden="true">◧</span>
-      <span class="brand-name">DiffStudy</span>
-    </a>
-    <nav class="landing-nav" aria-label="Account">
-      <a class="button button-ghost" href="/auth/login">Sign in</a>
-      <a class="button" href="/auth/login?screen=sign-up">Get started</a>
-    </nav>
+    <div class="landing-header-inner">
+      <a class="brand" href="/">
+        <svg class="mark-glyph" viewBox="0 0 28 16" width="28" height="16" aria-hidden="true" focusable="false">
+          <circle cx="8" cy="8" r="7" fill="var(--ds-u)" />
+          <circle cx="19" cy="8" r="6" fill="var(--ds-c)" stroke="var(--ds-band)" stroke-width="2" />
+        </svg>
+        <span class="brand-name">DiffStudy</span>
+      </a>
+      <nav class="landing-nav" aria-label="Account">
+        <a class="band-link-btn" href="/auth/login">Sign in</a>
+        <a class="band-plate-btn" href="/auth/login?screen=sign-up">Get started</a>
+      </nav>
+    </div>
   </header>
 
-  <main class="landing-main">
+  <main id="landingMain" class="landing-main">
     <section class="landing-hero">
-      <p class="landing-eyebrow">Hosted diff browser</p>
-      <h1>Understand any GitHub change</h1>
-      <p class="landing-lead">
-        Take any GitHub URL and replace <code>github.com</code> with this host.
-        Pull requests, commits, and comparisons all work — with optional AI explanations.
-      </p>
+      <div class="landing-hero-copy">
+        <h1>Understand any GitHub change</h1>
+        <p class="landing-lead">
+          Replace <code>github.com</code> with this host in any pull request, commit, or comparison URL.
+          Read large diffs along a clear station route, with optional AI explanations.
+        </p>
 
-      <form class="landing-switcher" id="landingSwitcher" role="search">
-        <label class="visually-hidden" for="landingInput">GitHub URL or owner/repo</label>
-        <input id="landingInput" name="url" type="text" autocomplete="off" spellcheck="false"
-          placeholder="Paste a GitHub URL or owner/repo">
-        <button type="submit" class="button">Open</button>
-      </form>
-      <p class="landing-hint" id="landingHint" hidden></p>
+        <form class="landing-switcher" id="landingSwitcher" role="search">
+          <label class="visually-hidden" for="landingInput">GitHub URL or owner/repo</label>
+          <input id="landingInput" name="url" type="text" autocomplete="off" spellcheck="false"
+            placeholder="Paste a GitHub URL or owner/repo">
+          <button type="submit" class="button button-primary">Open</button>
+        </form>
+        <p class="landing-hint" id="landingHint" role="alert" hidden></p>
 
-      <div class="landing-examples">
-        <p>Try a public repository:</p>
-        <ul>
-          <li><a href="/facebook/react">facebook/react</a></li>
-          <li><a href="/vercel/next.js">vercel/next.js</a></li>
-          <li><a href="/oven-sh/bun">oven-sh/bun</a></li>
-        </ul>
+        <div class="landing-examples">
+          <p class="landing-examples-label">Try a public repository</p>
+          <ul>
+            <li><a href="/facebook/react">facebook/react</a></li>
+            <li><a href="/vercel/next.js">vercel/next.js</a></li>
+            <li><a href="/oven-sh/bun">oven-sh/bun</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="landing-specimen" aria-hidden="true">
+        <div class="spec-band">
+          <span class="spec-brand">
+            <svg viewBox="0 0 28 16" width="20" height="12" focusable="false">
+              <circle cx="8" cy="8" r="7" fill="var(--ds-u)" />
+              <circle cx="19" cy="8" r="6" fill="var(--ds-c)" stroke="var(--ds-band)" stroke-width="2" />
+            </svg>
+            <span>DiffStudy</span>
+          </span>
+          <span class="spec-crumb">acme/api / #418</span>
+        </div>
+
+        <div class="spec-sub">
+          <span>4 files</span>
+          <span class="stat-add">+84</span>
+          <span class="stat-del">−19</span>
+          <span class="spec-sub-gap"></span>
+          <span class="spec-progress-label">Route: <b>1 of 4 read</b></span>
+          <span class="spec-progress-track"><span class="spec-progress-fill"></span></span>
+        </div>
+
+        <div class="spec-body">
+          <div class="spec-rail">
+            <div class="spec-rail-head">Reading route</div>
+            <ol class="spec-stations">
+              <li class="spec-station is-read">
+                <span class="spec-num">1</span>
+                <span class="spec-dot spec-dot-read"></span>
+                <span class="spec-file">session.ts</span>
+              </li>
+              <li class="spec-station is-here">
+                <span class="spec-num">2</span>
+                <span class="spec-dot spec-dot-here"></span>
+                <span class="spec-file">oauth.ts</span>
+              </li>
+              <li class="spec-station">
+                <span class="spec-num">3</span>
+                <span class="spec-dot spec-dot-unread"></span>
+                <span class="spec-file">csrf.ts</span>
+                <span class="xfer"></span>
+              </li>
+              <li class="spec-station">
+                <span class="spec-num">4</span>
+                <span class="spec-dot spec-dot-unread"></span>
+                <span class="spec-file">oauth.test.ts</span>
+              </li>
+            </ol>
+          </div>
+
+          <div class="spec-diff">
+            <div class="spec-diff-head">
+              <span class="spec-station-pill">2</span>
+              <span class="spec-path"><span class="file-dir">src/routes/</span>oauth.ts</span>
+            </div>
+            <div class="spec-hunk">@@ -42,4 +42,5 @@ export async function callback</div>
+            <div class="spec-line">
+              <span class="spec-ln">42</span>
+              <span class="spec-code">  const state = readStateCookie(req);</span>
+            </div>
+            <div class="spec-line spec-line-del">
+              <span class="spec-ln">43</span>
+              <span class="spec-code"><span class="spec-sign">−</span> <span class="spec-del-text">if (!state) return redirect('/');</span></span>
+            </div>
+            <div class="spec-line spec-line-add">
+              <span class="spec-ln">43</span>
+              <span class="spec-code"><span class="spec-sign">+</span> if (!verifyState(state, nonce)) {</span>
+            </div>
+            <div class="spec-line spec-line-add">
+              <span class="spec-ln">44</span>
+              <span class="spec-code"><span class="spec-sign">+</span>   return error(400, 'invalid_state');</span>
+            </div>
+            <div class="spec-study-strip">
+              <span class="spec-goal"><span class="goal-bullet goal-bullet-u">U</span> Explain</span>
+              <span class="spec-goal"><span class="goal-bullet goal-bullet-c">C</span> Review</span>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section class="landing-features">
-      <article>
-        <h2>Swap the host</h2>
-        <p>Paste a pull request, commit, or compare URL. DiffStudy keeps the same path grammar as GitHub.</p>
-      </article>
-      <article>
-        <h2>AI explanations</h2>
-        <p>Summarise a change, ask questions, and get highlights on the files that matter most.</p>
-      </article>
-      <article>
-        <h2>Private repositories</h2>
-        <p>Sign in and connect GitHub to browse repositories only you can access. Tokens stay with WorkOS — not on this server.</p>
-      </article>
+    <section class="landing-swap" aria-label="URL grammar">
+      <div class="swap-row">
+        <span class="swap-url swap-url-from">
+          <span class="swap-host-old">github.com</span><span class="swap-path">/facebook/react/pull/31415</span>
+        </span>
+        <span class="swap-arrow" aria-hidden="true">
+          <svg viewBox="0 0 20 12" width="20" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 6h17" />
+            <path d="M13 1.5 18 6l-5 4.5" />
+          </svg>
+        </span>
+        <span class="swap-url swap-url-to">
+          <span class="swap-host-new" id="landingHost">diffstudy.dev</span><span class="swap-path">/facebook/react/pull/31415</span>
+        </span>
+      </div>
     </section>
 
-    <section class="landing-cli">
-      <h2>Prefer local?</h2>
-      <p>Install the CLI for terminal diffs, MCP, and your own machine's git repositories.</p>
-      <pre><code>curl -fsSL https://raw.githubusercontent.com/lertsoft/DiffLearn/main/install.sh | bash</code></pre>
+    <section class="landing-route" aria-label="How DiffStudy works">
+      <ol class="route-steps">
+        <li class="route-step">
+          <div class="route-step-track" aria-hidden="true">
+            <span class="route-step-dot">1</span>
+          </div>
+          <h2>Swap the host</h2>
+          <p>Paste a pull request, commit, or compare URL. DiffStudy keeps the exact path grammar you already copy from GitHub.</p>
+        </li>
+        <li class="route-step">
+          <div class="route-step-track" aria-hidden="true">
+            <span class="route-step-dot">2</span>
+          </div>
+          <h2>Follow the route</h2>
+          <p>Every changed file becomes a numbered station. Track what you have read, spot highlighted key files, and step between commits with <code>[</code> and <code>]</code>.</p>
+        </li>
+        <li class="route-step">
+          <div class="route-step-track" aria-hidden="true">
+            <span class="route-step-dot route-step-dot-c">3</span>
+          </div>
+          <h2>Explain and review</h2>
+          <p>Summarise a change, review risk, or ask targeted questions directly beside the diff — with clear provenance and zero hidden token spend.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="landing-split">
+      <div class="landing-private">
+        <h2>Private repositories</h2>
+        <p>
+          Sign in and connect GitHub to browse repositories only you can access.
+          OAuth tokens stay with WorkOS — never stored on this server.
+        </p>
+        <div class="landing-private-actions">
+          <a class="button" href="/auth/login">Sign in with GitHub</a>
+        </div>
+      </div>
+
+      <div class="landing-cli">
+        <div class="landing-cli-head">
+          <h2>Prefer local?</h2>
+          <button type="button" class="band-copy-btn" id="copyInstallBtn" aria-label="Copy install command">Copy</button>
+        </div>
+        <p>Install the CLI for local working-tree diffs, the standalone Web UI, and MCP inside your coding agent.</p>
+        <pre><code id="installCommand">curl -fsSL https://raw.githubusercontent.com/lertsoft/DiffLearn/main/install.sh | bash</code></pre>
+      </div>
     </section>
   </main>
 
   <footer class="landing-footer">
-    <p>DiffStudy helps developers understand code changes through interactive diffs and AI-powered explanations.</p>
+    <div class="landing-footer-inner">
+      <span class="landing-footer-mark">
+        <svg viewBox="0 0 28 16" width="20" height="12" aria-hidden="true" focusable="false">
+          <circle cx="8" cy="8" r="7" fill="var(--ds-u)" />
+          <circle cx="19" cy="8" r="6" fill="var(--ds-c)" stroke="var(--ds-ground)" stroke-width="2" />
+        </svg>
+        <strong>DiffStudy</strong>
+      </span>
+      <p>Understand code changes through structured reading routes and optional AI explanations.</p>
+    </div>
   </footer>
 
   <script type="module" src="/assets/landing.js"></script>

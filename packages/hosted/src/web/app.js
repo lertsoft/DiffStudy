@@ -3,9 +3,10 @@
  *
  * Three rules hold throughout this file:
  *
- * 1. No `innerHTML`. Everything is built with `createElement` and `textContent`,
- *    so repository names, commit messages, branch names, and model output cannot
- *    become markup. All of those are attacker-controllable on a public service.
+ * 1. No `innerHTML`. Everything is built with `createElement` / `createElementNS`
+ *    and `textContent`, so repository names, commit messages, branch names, and
+ *    model output cannot become markup. All of those are attacker-controllable
+ *    on a public service.
  * 2. Navigation goes through the History API against real, shareable URLs that
  *    mirror GitHub's, because pasting a URL is the product.
  * 3. Large diffs render incrementally and collapse by default. A 300-file diff
@@ -36,12 +37,16 @@ const AUTO_COLLAPSE_LINES = 300;
 /** Files rendered eagerly before the rest are deferred to idle time. */
 const EAGER_FILE_COUNT = 5;
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 let meta = null;
 let session = null;
 let sessionEpoch = 0;
 let currentRequest = null;
 /** Latest neighbor payload for keyboard stepper shortcuts. */
 let currentNeighbors = null;
+/** Active Wayfinding route controller for the currently displayed diff. */
+let currentRouteState = null;
 /** A highlight clicked before its deferred file card has rendered. */
 let pendingFileScroll = null;
 
@@ -69,8 +74,39 @@ function el(tag, props = {}, children = []) {
     return node;
 }
 
+function chevronSvg() {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'icon');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.8');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', 'M4.5 6.25 8 9.75l3.5-3.5');
+    svg.appendChild(path);
+    return svg;
+}
+
 function clear(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+/**
+ * Split a repository-relative path into directory prefix and file name so the
+ * station title can quiet the directory and weight the file name.
+ */
+function splitFilePath(path) {
+    const value = String(path ?? '');
+    const slash = value.lastIndexOf('/');
+    if (slash === -1) return { dir: '', base: value };
+    return { dir: value.slice(0, slash + 1), base: value.slice(slash + 1) };
 }
 
 /**
@@ -256,9 +292,9 @@ document.addEventListener('click', (event) => {
 
 window.addEventListener('popstate', () => render());
 
-repoSwitcher.addEventListener('submit', async (event) => {
+repoSwitcher?.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const value = repoInput.value.trim();
+    const value = repoInput?.value.trim();
     if (!value) return;
 
     try {
@@ -271,6 +307,7 @@ repoSwitcher.addEventListener('submit', async (event) => {
 });
 
 function showSwitcherError(message) {
+    if (!repoInput || !repoSwitcher) return;
     repoInput.setAttribute('aria-invalid', 'true');
     repoInput.classList.add('invalid');
     let hint = document.getElementById('switcherError');
@@ -288,6 +325,15 @@ function showSwitcherError(message) {
 
 // --------------------------------------------------------------------- theme
 
+function effectiveTheme() {
+    const explicit = document.documentElement.dataset.theme;
+    if (explicit === 'light' || explicit === 'dark') return explicit;
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        return 'dark';
+    }
+    return 'light';
+}
+
 function applyTheme(theme) {
     document.documentElement.dataset.theme = theme;
     try {
@@ -297,8 +343,8 @@ function applyTheme(theme) {
     }
 }
 
-themeToggle.addEventListener('click', () => {
-    applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+themeToggle?.addEventListener('click', () => {
+    applyTheme(effectiveTheme() === 'light' ? 'dark' : 'light');
 });
 
 async function loadSession() {
@@ -347,7 +393,7 @@ function renderAuthChrome() {
 
     if (!session.github?.connected || session.github?.needsReauthorization) {
         panel.appendChild(el('a', {
-            class: 'button button-small',
+            class: 'button button-small button-primary',
             href: `/auth/github/connect?return_to=${encodeURIComponent(location.pathname + location.search)}`,
             text: session.github?.needsReauthorization ? 'Reconnect GitHub' : 'Connect GitHub',
         }));
@@ -445,9 +491,310 @@ function truncationNotice(truncation) {
     ]);
 }
 
+// -------------------------------------------------- wayfinding route tracker
+
+function createRouteState(files, highlights) {
+    const total = files?.length ?? 0;
+    const keyFiles = new Set((highlights?.keyFiles ?? []).map((entry) => entry.index));
+    const read = new Set();
+    let active = total > 0 ? 0 : -1;
+    let order = Array.from({ length: total }, (_, index) => index);
+    let byImportance = false;
+
+    const railRows = new Map();
+    const cardEls = new Map();
+    let progressTextEl = null;
+    let progressBarEl = null;
+    let progressFillEl = null;
+    let railListEl = null;
+    let fileListEl = null;
+
+    const syncStation = (index) => {
+        const isRead = read.has(index);
+        const isHere = active === index;
+
+        const row = railRows.get(index);
+        if (row) {
+            row.classList.toggle('is-read', isRead);
+            row.classList.toggle('is-here', isHere);
+            const bulletBtn = row.querySelector('.station-bullet-btn');
+            const bullet = row.querySelector('.bul');
+            if (bullet) {
+                bullet.className = isHere ? 'bul bul-here' : isRead ? 'bul bul-read' : 'bul bul-unread';
+            }
+            if (bulletBtn) {
+                bulletBtn.setAttribute('aria-pressed', String(isRead));
+                bulletBtn.setAttribute('aria-label', isRead ? 'Mark station unread' : 'Mark station read');
+            }
+            const link = row.querySelector('.station-link');
+            if (link) {
+                if (isHere) link.setAttribute('aria-current', 'location');
+                else link.removeAttribute('aria-current');
+            }
+        }
+
+        const card = cardEls.get(index);
+        if (card) {
+            card.classList.toggle('is-read', isRead);
+            card.classList.toggle('is-here', isHere);
+            const readBtn = card.querySelector('.file-read-btn');
+            if (readBtn) {
+                readBtn.setAttribute('aria-pressed', String(isRead));
+                readBtn.textContent = isRead ? 'Read' : 'Mark read';
+            }
+        }
+    };
+
+    const syncProgress = () => {
+        if (!progressTextEl || !progressBarEl || !progressFillEl) return;
+        const count = read.size;
+        progressTextEl.textContent = `${formatNumber(count)} of ${formatNumber(total)} read`;
+        progressBarEl.setAttribute('aria-valuemax', String(total));
+        progressBarEl.setAttribute('aria-valuenow', String(count));
+        const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+        progressFillEl.style.width = `${pct}%`;
+    };
+
+    const reorderRail = () => {
+        if (!railListEl) return;
+        const fragment = document.createDocumentFragment();
+        for (const [pos, index] of order.entries()) {
+            const row = railRows.get(index);
+            if (!row) continue;
+            const num = row.querySelector('.station-num');
+            if (num) num.textContent = String(pos + 1);
+            fragment.appendChild(row);
+        }
+        railListEl.appendChild(fragment);
+    };
+
+    const setActive = (index) => {
+        if (index < 0 || index >= total) return;
+        const prev = active;
+        active = index;
+        if (prev >= 0 && prev !== index) syncStation(prev);
+        syncStation(index);
+    };
+
+    const toggleRead = (index) => {
+        if (index < 0 || index >= total) return;
+        if (read.has(index)) read.delete(index);
+        else read.add(index);
+        syncStation(index);
+        syncProgress();
+    };
+
+    const setOrder = (useImportance) => {
+        byImportance = Boolean(useImportance && highlights?.order?.length > 1);
+        order = byImportance
+            ? [...highlights.order]
+            : Array.from({ length: total }, (_, index) => index);
+        reorderRail();
+        if (fileListEl) {
+            fileListEl.dataset.fileOrder = byImportance ? 'importance' : 'committed';
+            reorderFileList(fileListEl, total, highlights?.order ?? [], byImportance);
+        }
+    };
+
+    const stepStation = (delta) => {
+        if (order.length === 0) return;
+        const currentPos = Math.max(0, order.indexOf(active));
+        const nextPos = Math.min(order.length - 1, Math.max(0, currentPos + delta));
+        const targetIndex = order[nextPos];
+        if (targetIndex !== undefined) scrollToFile(targetIndex);
+    };
+
+    return {
+        total,
+        keyFiles,
+        get active() { return active; },
+        isRead: (index) => read.has(index),
+        setActive,
+        toggleRead,
+        setOrder,
+        stepStation,
+        registerRailRow(index, row) {
+            railRows.set(index, row);
+            syncStation(index);
+        },
+        registerCard(index, card) {
+            cardEls.set(index, card);
+            syncStation(index);
+        },
+        bindRailList(listEl) {
+            railListEl = listEl;
+        },
+        bindFileList(listEl) {
+            fileListEl = listEl;
+        },
+        bindProgress(textEl, barEl, fillEl) {
+            progressTextEl = textEl;
+            progressBarEl = barEl;
+            progressFillEl = fillEl;
+            syncProgress();
+        },
+    };
+}
+
+function buildRouteRail(files, highlights, routeState) {
+    const rail = el('nav', { class: 'route-rail', aria: { label: 'Reading route' } });
+
+    rail.appendChild(el('div', { class: 'rail-head' }, [
+        el('div', { class: 'rail-head-title' }, [
+            el('h2', { text: 'Reading route' }),
+            el('span', { class: 'rail-count', text: formatNumber(files.length) }),
+        ]),
+    ]));
+
+    if (highlights?.order?.length > 1) {
+        const orderRow = el('div', { class: 'rail-order' }, [
+            el('label', { for: 'railOrderSelect', text: 'Order' }),
+        ]);
+        const select = el('select', { id: 'railOrderSelect', class: 'select', aria: { label: 'File order' } }, [
+            el('option', { value: 'committed', text: 'As committed' }),
+            el('option', { value: 'importance', text: 'By importance' }),
+        ]);
+        select.addEventListener('change', () => routeState.setOrder(select.value === 'importance'));
+        orderRow.appendChild(select);
+        rail.appendChild(orderRow);
+    }
+
+    const body = el('div', { class: 'rail-body' });
+    const list = el('ol', { class: 'route-list' });
+    routeState.bindRailList(list);
+
+    for (const [index, file] of files.entries()) {
+        const isKey = routeState.keyFiles.has(index);
+        const bulletBtn = el('button', {
+            type: 'button',
+            class: 'station-bullet-btn',
+            title: 'Toggle station read',
+            aria: { label: 'Mark station read', pressed: 'false' },
+        }, [
+            el('i', { class: 'bul bul-unread', aria: { hidden: 'true' } }),
+        ]);
+        bulletBtn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            routeState.toggleRead(index);
+        });
+
+        const linkChildren = [
+            el('span', { class: 'station-name', text: file.newFile, title: file.newFile }),
+        ];
+        if (isKey) {
+            linkChildren.push(el('i', {
+                class: 'xfer',
+                title: 'Key file',
+                aria: { label: 'Key file' },
+            }));
+        }
+
+        const linkBtn = el('button', {
+            type: 'button',
+            class: 'station-link',
+        }, linkChildren);
+        linkBtn.addEventListener('click', () => scrollToFile(index));
+
+        const stat = el('span', { class: 'station-stat' }, [
+            file.additions ? el('span', { class: 'stat-add', text: `+${formatNumber(file.additions)}` }) : null,
+            file.additions && file.deletions ? ' ' : null,
+            file.deletions ? el('span', { class: 'stat-del', text: `−${formatNumber(file.deletions)}` }) : null,
+        ]);
+
+        const row = el('li', { class: 'route-station', dataset: { fileIndex: String(index) } }, [
+            el('span', { class: 'station-num', text: String(index + 1) }),
+            bulletBtn,
+            linkBtn,
+            stat,
+        ]);
+
+        routeState.registerRailRow(index, row);
+        list.appendChild(row);
+    }
+
+    body.appendChild(list);
+    rail.appendChild(body);
+
+    rail.appendChild(el('p', { class: 'rail-legend' }, [
+        el('span', {}, [el('i', { class: 'bul bul-unread', aria: { hidden: 'true' } }), 'Unread']),
+        el('span', {}, [el('i', { class: 'bul bul-read', aria: { hidden: 'true' } }), 'Read']),
+        el('span', {}, [el('i', { class: 'bul bul-here', aria: { hidden: 'true' } }), 'Here']),
+        el('span', {}, [el('i', { class: 'xfer', aria: { hidden: 'true' } }), 'Key file']),
+    ]));
+
+    return rail;
+}
+
+function buildSubBand(route, currentLabel, filesCount, summary, routeState) {
+    const progressText = el('b', { text: `0 of ${formatNumber(filesCount)} read` });
+    const progressFill = el('span', { class: 'route-progress-fill' });
+    const progressBar = el('span', {
+        class: 'route-progress-bar',
+        role: 'progressbar',
+        aria: { label: 'Stations read', valuemin: '0', valuemax: String(filesCount), valuenow: '0' },
+    }, [progressFill]);
+
+    routeState.bindProgress(progressText, progressBar, progressFill);
+
+    const navSlot = changeNavPlaceholder();
+
+    const sub = el('div', { class: 'sub-band' }, [
+        el('div', { class: 'sub-scope' }, [breadcrumb(route, currentLabel)]),
+        el('span', { class: 'sub-stat', text: `${formatNumber(filesCount)} file${filesCount === 1 ? '' : 's'}` }),
+        summary ? statPill(summary.additions, summary.deletions) : null,
+        el('span', { class: 'sub-gap' }),
+        filesCount > 0
+            ? el('div', { class: 'route-progress' }, [
+                el('span', { class: 'route-progress-text' }, ['Route: ', progressText]),
+                progressBar,
+            ])
+            : null,
+        navSlot,
+    ]);
+
+    return { sub, navSlot };
+}
+
+function buildDiffWorkspace({ route, currentLabel, overview, data, aiTarget, signal }) {
+    const files = data.files ?? [];
+    const routeState = createRouteState(files, data.highlights);
+    currentRouteState = routeState;
+
+    const { sub, navSlot } = buildSubBand(route, currentLabel, files.length, data.summary, routeState);
+
+    const rail = buildRouteRail(files, data.highlights, routeState);
+
+    const diffSection = renderDiff(files, data.truncation, data.highlights, routeState);
+    const stationPane = el('div', { class: 'station-pane' }, [
+        el('div', { class: 'station-pane-inner' }, [
+            overview,
+            diffSection,
+        ]),
+    ]);
+
+    const studyPanel = el('aside', { class: 'study-panel', aria: { label: 'Study' } }, [
+        el('div', { class: 'study-head' }, [el('h2', { text: 'Study' })]),
+        el('div', { class: 'study-body' }, [
+            highlightsPanel(data.highlights, files, aiTarget, signal),
+            aiPanel(aiTarget, data.truncation, signal),
+        ]),
+    ]);
+
+    const columns = el('div', { class: 'workspace-columns' }, [
+        rail,
+        stationPane,
+        studyPanel,
+    ]);
+
+    document.body.classList.add('is-diff-view');
+    setContent([sub, columns], { keepDiffView: true });
+
+    return { navSlot };
+}
+
 // ------------------------------------------------------------ diff rendering
 
-export function renderDiff(files, truncation, highlights) {
+export function renderDiff(files, truncation, highlights, routeState = null) {
     const container = el('section', { class: 'diff', aria: { label: 'File changes' } });
 
     const notice = truncationNotice(truncation);
@@ -462,6 +809,7 @@ export function renderDiff(files, truncation, highlights) {
     }
 
     const list = el('div', { class: 'file-list' });
+    routeState?.bindFileList(list);
     container.appendChild(fileIndex(files, highlights, list));
     container.appendChild(list);
 
@@ -470,7 +818,7 @@ export function renderDiff(files, truncation, highlights) {
     const eager = files.slice(0, EAGER_FILE_COUNT);
     const deferred = files.slice(EAGER_FILE_COUNT);
 
-    for (const [offset, file] of eager.entries()) list.appendChild(fileCard(file, offset));
+    for (const [offset, file] of eager.entries()) list.appendChild(fileCard(file, offset, routeState));
 
     if (deferred.length > 0) {
         const schedule = window.requestIdleCallback
@@ -485,7 +833,7 @@ export function renderDiff(files, truncation, highlights) {
             const fragment = document.createDocumentFragment();
             const end = Math.min(cursor + 10, deferred.length);
             for (let index = cursor; index < end; index++) {
-                fragment.appendChild(fileCard(deferred[index], EAGER_FILE_COUNT + index));
+                fragment.appendChild(fileCard(deferred[index], EAGER_FILE_COUNT + index, routeState));
             }
             list.appendChild(fragment);
             if (list.dataset.fileOrder === 'importance') {
@@ -542,6 +890,8 @@ function fileIndex(files, highlights, listEl) {
 }
 
 export function scrollToFile(index) {
+    currentRouteState?.setActive(index);
+
     const card = document.getElementById(`file-${index}`);
     if (!card) {
         pendingFileScroll = index;
@@ -562,7 +912,18 @@ function fileStatus(file) {
     return { label: 'Modified', tone: 'mod' };
 }
 
-function fileCard(file, index) {
+function filePathLabel(file) {
+    const label = el('span', { class: 'file-name' });
+    if (file.isRenamed) {
+        label.appendChild(el('span', { class: 'file-dir', text: `${file.oldFile} → ` }));
+    }
+    const { dir, base } = splitFilePath(file.newFile);
+    if (dir) label.appendChild(el('span', { class: 'file-dir', text: dir }));
+    label.appendChild(document.createTextNode(base));
+    return label;
+}
+
+function fileCard(file, index, routeState = null) {
     const status = fileStatus(file);
     const lineCount = file.hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0);
     const startCollapsed = lineCount > AUTO_COLLAPSE_LINES;
@@ -579,11 +940,29 @@ function fileCard(file, index) {
         class: 'file-toggle',
         aria: { expanded: String(!startCollapsed), controls: `file-body-${index}` },
     }, [
-        el('span', { class: 'file-chevron', aria: { hidden: 'true' }, text: startCollapsed ? '▸' : '▾' }),
+        el('span', { class: 'file-chevron', aria: { hidden: 'true' } }, [chevronSvg()]),
+        el('span', { class: 'file-station-badge', text: String(index + 1), aria: { hidden: 'true' } }),
+        filePathLabel(file),
         el('span', { class: `file-status file-status-${status.tone}`, text: status.label }),
-        el('span', { class: 'file-name', text: file.isRenamed ? `${file.oldFile} → ${file.newFile}` : file.newFile }),
         statPill(file.additions, file.deletions),
     ]);
+
+    const headChildren = [toggle];
+    if (routeState) {
+        const readBtn = el('button', {
+            type: 'button',
+            class: 'button button-small file-read-btn',
+            text: routeState.isRead(index) ? 'Read' : 'Mark read',
+            aria: { pressed: String(routeState.isRead(index)) },
+        });
+        readBtn.addEventListener('click', () => {
+            routeState.setActive(index);
+            routeState.toggleRead(index);
+        });
+        headChildren.push(readBtn);
+    }
+
+    const head = el('div', { class: 'file-card-head' }, headChildren);
 
     body.id = `file-body-${index}`;
     let rendered = false;
@@ -611,11 +990,11 @@ function fileCard(file, index) {
     }
 
     toggle.addEventListener('click', () => {
+        routeState?.setActive(index);
         const expanded = toggle.getAttribute('aria-expanded') === 'true';
         toggle.setAttribute('aria-expanded', String(!expanded));
         body.hidden = expanded;
         card.classList.toggle('collapsed', expanded);
-        toggle.querySelector('.file-chevron').textContent = expanded ? '▸' : '▾';
         if (!expanded) {
             const hint = body.querySelector('.file-collapsed-hint');
             if (hint) hint.remove();
@@ -623,8 +1002,9 @@ function fileCard(file, index) {
         }
     });
 
-    card.appendChild(toggle);
+    card.appendChild(head);
     card.appendChild(body);
+    routeState?.registerCard(index, card);
     return card;
 }
 
@@ -727,16 +1107,39 @@ function isTypingTarget(target) {
     return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
 }
 
+function isInteractiveTarget(target) {
+    if (!target) return false;
+    const tag = target.tagName?.toLowerCase();
+    return tag === 'button' || tag === 'a' || tag === 'summary';
+}
+
 function handleChangeNavKeydown(event) {
     if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
-    if (!currentNeighbors) return;
 
-    if (event.key === '[' && currentNeighbors.prev) {
-        event.preventDefault();
-        navigate(currentNeighbors.prev.path);
-    } else if (event.key === ']' && currentNeighbors.next) {
-        event.preventDefault();
-        navigate(currentNeighbors.next.path);
+    if (currentNeighbors) {
+        if (event.key === '[' && currentNeighbors.prev) {
+            event.preventDefault();
+            navigate(currentNeighbors.prev.path);
+            return;
+        }
+        if (event.key === ']' && currentNeighbors.next) {
+            event.preventDefault();
+            navigate(currentNeighbors.next.path);
+            return;
+        }
+    }
+
+    if (currentRouteState && !isInteractiveTarget(event.target)) {
+        if (event.key === 'j') {
+            event.preventDefault();
+            currentRouteState.stepStation(1);
+        } else if (event.key === 'k') {
+            event.preventDefault();
+            currentRouteState.stepStation(-1);
+        } else if (event.key === ' ' && currentRouteState.active >= 0) {
+            event.preventDefault();
+            currentRouteState.toggleRead(currentRouteState.active);
+        }
     }
 }
 
@@ -761,6 +1164,7 @@ function highlightsPanel(highlights, files, target, signal) {
             const file = files[ranked.index];
             const row = el('li', { class: 'highlight-row' });
             const button = el('button', { type: 'button', class: 'highlight-link' }, [
+                el('i', { class: 'xfer', aria: { hidden: 'true' } }),
                 el('span', { class: 'highlight-path', text: ranked.path }),
                 file ? statPill(file.additions, file.deletions) : null,
             ]);
@@ -782,7 +1186,7 @@ function highlightsPanel(highlights, files, target, signal) {
 
     if (meta?.ai?.enabled && target) {
         const output = el('div', { class: 'highlights-ai-output' });
-        const aiButton = el('button', { type: 'button', class: 'ai-button', text: 'Highlight key changes' });
+        const aiButton = el('button', { type: 'button', class: 'ai-button button-small', text: 'Highlight key changes' });
         aiButton.addEventListener('click', () => void runHighlightsAi(target, output, aiButton, signal));
         panel.appendChild(el('div', { class: 'highlights-ai-controls' }, [aiButton]));
         panel.appendChild(output);
@@ -823,7 +1227,6 @@ export async function runHighlightsAi(target, output, button, signal) {
         button.disabled = false;
     }
 }
-
 
 export function aiPanel(target, truncation, signal, metaOverride = null) {
     const activeMeta = metaOverride ?? meta;
@@ -898,8 +1301,21 @@ export function aiPanel(target, truncation, signal, metaOverride = null) {
         }
     };
 
-    for (const [action, label] of [['explain', 'Explain'], ['review', 'Review'], ['summary', 'Summarise']]) {
-        const button = el('button', { type: 'button', class: 'ai-button', text: label });
+    const goalActions = [
+        { action: 'explain', label: 'Explain', glyph: 'U', tone: 'u' },
+        { action: 'review', label: 'Review', glyph: 'C', tone: 'c' },
+        { action: 'summary', label: 'Summarise', glyph: 'U', tone: 'u' },
+    ];
+
+    for (const { action, label, glyph, tone } of goalActions) {
+        const button = el('button', {
+            type: 'button',
+            class: 'ai-button',
+            dataset: { action },
+        }, [
+            el('span', { class: `goal-bullet goal-bullet-${tone}`, aria: { hidden: 'true' }, text: glyph }),
+            el('span', { text: label }),
+        ]);
         button.addEventListener('click', () => void run(action));
         controls.appendChild(button);
     }
@@ -909,7 +1325,7 @@ export function aiPanel(target, truncation, signal, metaOverride = null) {
         type: 'text',
         name: 'question',
         placeholder: 'Ask a question about this change',
-        maxLength: meta?.limits?.maxQuestionChars ?? 2000,
+        maxLength: activeMeta?.limits?.maxQuestionChars ?? 2000,
         autocomplete: 'off',
     });
     form.appendChild(input);
@@ -971,7 +1387,7 @@ async function renderHome() {
             ' with this host. Pull requests, commits, and comparisons all work.',
         ]),
         el('div', { class: 'hero-examples' }, [
-            el('p', { class: 'hero-examples-title', text: 'Try one:' }),
+            el('p', { class: 'hero-examples-title', text: 'Try one' }),
             el('ul', {}, [
                 exampleLink('/facebook/react', 'React pull requests'),
                 exampleLink('/vercel/next.js', 'Next.js pull requests'),
@@ -1196,8 +1612,7 @@ async function renderPull(route, signal) {
     const pull = data.pull;
     const state = pull.isMerged ? 'merged' : pull.state === 'closed' ? 'closed' : pull.isDraft ? 'draft' : 'open';
 
-    const header = el('header', { class: 'change-header' }, [
-        breadcrumb(route, `#${pull.number}`),
+    const overview = el('header', { class: 'change-overview' }, [
         el('h1', { class: 'change-title', text: pull.title }),
         el('div', { class: 'change-meta' }, [
             el('span', { class: `pull-state pull-state-${state}`, text: state }),
@@ -1207,24 +1622,26 @@ async function renderPull(route, signal) {
         el('p', { class: 'change-refs' }, [
             el('code', { text: pull.baseRef }),
             el('span', { text: ' ← ' }),
-            el('code', { text: pull.headRepoFullName && pull.headRepoFullName !== `${route.owner}/${route.repo}`
-                ? `${pull.headRepoFullName}:${pull.headRef}`
-                : pull.headRef }),
+            el('code', {
+                text: pull.headRepoFullName && pull.headRepoFullName !== `${route.owner}/${route.repo}`
+                    ? `${pull.headRepoFullName}:${pull.headRef}`
+                    : pull.headRef,
+            }),
         ]),
         pull.body ? pullDescription(pull.body) : null,
-        changeNavPlaceholder(),
     ]);
 
     const aiTarget = { kind: 'pull', owner: route.owner, repo: route.repo, number: pull.number };
 
-    setContent([
-        header,
-        highlightsPanel(data.highlights, data.files, aiTarget, signal),
-        aiPanel(aiTarget, data.truncation, signal),
-        renderDiff(data.files, data.truncation, data.highlights),
-    ]);
+    const { navSlot } = buildDiffWorkspace({
+        route,
+        currentLabel: `#${pull.number}`,
+        overview,
+        data,
+        aiTarget,
+        signal,
+    });
 
-    const navSlot = header.querySelector('.change-nav');
     void loadChangeNav(
         navSlot,
         `/api/v1/repos/${route.owner}/${route.repo}/neighbors?kind=pull&number=${pull.number}`,
@@ -1255,8 +1672,7 @@ async function renderCommit(route, signal) {
     rememberRepo(route.owner, route.repo);
 
     const commit = data.commit;
-    const header = el('header', { class: 'change-header' }, [
-        breadcrumb(route, commit.shortSha),
+    const overview = el('header', { class: 'change-overview' }, [
         el('h1', { class: 'change-title', text: commit.title || '(no commit message)' }),
         el('div', { class: 'change-meta' }, [
             el('code', { class: 'commit-sha', text: commit.sha }),
@@ -1267,19 +1683,19 @@ async function renderCommit(route, signal) {
             }),
             statPill(data.summary.additions, data.summary.deletions),
         ]),
-        changeNavPlaceholder(),
     ]);
 
     const aiTarget = { kind: 'commit', owner: route.owner, repo: route.repo, sha: commit.sha };
 
-    setContent([
-        header,
-        highlightsPanel(data.highlights, data.files, aiTarget, signal),
-        aiPanel(aiTarget, data.truncation, signal),
-        renderDiff(data.files, data.truncation, data.highlights),
-    ]);
+    const { navSlot } = buildDiffWorkspace({
+        route,
+        currentLabel: commit.shortSha,
+        overview,
+        data,
+        aiTarget,
+        signal,
+    });
 
-    const navSlot = header.querySelector('.change-nav');
     void loadChangeNav(
         navSlot,
         `/api/v1/repos/${route.owner}/${route.repo}/neighbors?kind=commit&sha=${encodeURIComponent(commit.sha)}`,
@@ -1301,8 +1717,7 @@ async function renderCompare(route, signal) {
     );
     rememberRepo(route.owner, route.repo);
 
-    const header = el('header', { class: 'change-header' }, [
-        breadcrumb(route, 'Compare'),
+    const overview = el('header', { class: 'change-overview' }, [
         el('h1', { class: 'change-title' }, [
             el('code', { text: route.base }),
             el('span', { text: ` ${route.separator} ` }),
@@ -1314,7 +1729,6 @@ async function renderCompare(route, signal) {
             el('code', { class: 'commit-sha', text: data.head.commit.shortSha }),
             statPill(data.summary.additions, data.summary.deletions),
         ]),
-        changeNavPlaceholder(),
     ]);
 
     const aiTarget = {
@@ -1326,14 +1740,15 @@ async function renderCompare(route, signal) {
         separator: route.separator,
     };
 
-    setContent([
-        header,
-        highlightsPanel(data.highlights, data.files, aiTarget, signal),
-        aiPanel(aiTarget, data.truncation, signal),
-        renderDiff(data.files, data.truncation, data.highlights),
-    ]);
+    const { navSlot } = buildDiffWorkspace({
+        route,
+        currentLabel: 'Compare',
+        overview,
+        data,
+        aiTarget,
+        signal,
+    });
 
-    const navSlot = header.querySelector('.change-nav');
     const neighborQuery = new URLSearchParams({
         kind: 'branch',
         base: route.base,
@@ -1356,12 +1771,17 @@ function breadcrumb(route, current) {
 }
 
 function changeHeaderSkeleton(route) {
-    return el('header', { class: 'change-header' }, [breadcrumb(route, '…')]);
+    return el('header', { class: 'change-overview' }, [breadcrumb(route, '…')]);
 }
 
 // -------------------------------------------------------------------- shell
 
-function setContent(nodes) {
+function setContent(nodes, { keepDiffView = false } = {}) {
+    if (!keepDiffView) {
+        document.body.classList.remove('is-diff-view');
+        currentRouteState = null;
+    }
+    if (!main) return;
     clear(main);
     for (const node of [].concat(nodes)) {
         if (node) main.appendChild(node);
@@ -1369,6 +1789,7 @@ function setContent(nodes) {
 }
 
 function setGitHubLink(url) {
+    if (!githubLink) return;
     if (!url) {
         githubLink.hidden = true;
         return;
@@ -1385,21 +1806,21 @@ function renderError(error) {
         if (session?.authEnabled && !session.signedIn) {
             body = 'This repository may be private. Sign in and connect GitHub to browse repositories you can access.';
             actions.unshift(el('a', {
-                class: 'button',
+                class: 'button button-primary',
                 href: `/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`,
                 text: 'Sign in',
             }));
         } else if (session?.authEnabled && session.signedIn && !session.github?.connected) {
             body = 'Connect GitHub to browse private repositories you can access.';
             actions.unshift(el('a', {
-                class: 'button',
+                class: 'button button-primary',
                 href: `/auth/github/connect?return_to=${encodeURIComponent(location.pathname + location.search)}`,
                 text: 'Connect GitHub',
             }));
         } else if (session?.authEnabled && session.signedIn && session.github?.needsReauthorization) {
             body = 'Your GitHub connection needs the repo scope. Reconnect to browse private repositories.';
             actions.unshift(el('a', {
-                class: 'button',
+                class: 'button button-primary',
                 href: `/auth/github/connect?return_to=${encodeURIComponent(location.pathname + location.search)}`,
                 text: 'Reconnect GitHub',
             }));
@@ -1422,7 +1843,7 @@ function renderError(error) {
             body: 'Sign in to continue.',
             tone: 'warning',
             actions: [el('a', {
-                class: 'button',
+                class: 'button button-primary',
                 href: `/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`,
                 text: 'Sign in',
             })],
@@ -1468,6 +1889,7 @@ async function render() {
     // over the page the visitor has already moved to.
     currentRequest?.abort();
     currentNeighbors = null;
+    currentRouteState = null;
     pendingFileScroll = null;
     const controller = new AbortController();
     currentRequest = controller;
@@ -1514,10 +1936,9 @@ async function start() {
         bootstrap = null;
     }
 
-    try {
-        applyTheme(readStored(THEME_KEY) || 'dark');
-    } catch {
-        applyTheme('dark');
+    const storedTheme = readStored(THEME_KEY);
+    if (storedTheme === 'light' || storedTheme === 'dark') {
+        document.documentElement.dataset.theme = storedTheme;
     }
 
     try {
