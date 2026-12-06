@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./config": "./src/config.ts",
+    "./docs": "./src/docs.ts",
     "./env": "./src/env.ts",
     "./net": "./src/net.ts",
     "./version": "./src/version.ts",

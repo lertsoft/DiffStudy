@@ -90,6 +90,7 @@ const RESERVED_SEGMENTS = new Set([
     'api',
     'assets',
     'auth',
+    'docs',
     'healthz',
     'metrics',
     'favicon.ico',

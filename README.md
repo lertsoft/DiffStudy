@@ -171,7 +171,7 @@ for your host:
 
 ```
 https://github.com/oven-sh/bun/pull/38237
-https://your-host/oven-sh/bun/pull/38237
+https://diff.study/oven-sh/bun/pull/38237
 ```
 
 ```bash
@@ -209,7 +209,7 @@ The repository ships a multi-stage Docker image at
    - Optional auth (see [Authentication](#authentication-workos-authkit--pipes) below):
      `DIFFSTUDY_AUTH_ENABLED=true`, `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`,
      `WORKOS_COOKIE_PASSWORD`, and optionally `DIFFSTUDY_GITHUB_PIPE_SLUG`
-4. Set `DIFFSTUDY_PUBLIC_HOST` to your custom domain (for example `diffstudy.com`).
+4. Set `DIFFSTUDY_PUBLIC_HOST` to your custom domain (for example `diff.study`).
 5. Add the domain under **Settings → Custom Domains** and point DNS (CNAME) at Render.
 
 Render injects `$PORT` automatically; the server reads it at startup.
@@ -267,7 +267,7 @@ before: anonymous visitors can browse public repositories, and private repositor
 **WorkOS dashboard setup**
 
 1. Create a [WorkOS](https://workos.com/) account and enable **AuthKit**.
-2. Add a redirect URI: `https://your-host/auth/callback` (and `http://localhost:8080/auth/callback` for local dev).
+2. Add a redirect URI: `https://diff.study/auth/callback` (and `http://localhost:8080/auth/callback` for local dev).
 3. Generate a cookie password (32+ random characters) and set `WORKOS_COOKIE_PASSWORD`.
 4. Set `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, and `DIFFSTUDY_AUTH_ENABLED=true`.
 

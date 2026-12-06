@@ -29,6 +29,18 @@ function parsePortOrFail(value: string | undefined, fallback: number): number {
     }
 }
 
+/**
+ * Ink's `useInput` requires raw mode on stdin. When invoked without a TTY
+ * (piped stdin, CI, or `bun run --filter`), fail with a one-line hint instead
+ * of a raw-mode React stack trace.
+ */
+function renderInteractive(element: React.ReactElement, nonInteractiveHint: string): void {
+    if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== 'function') {
+        fail(`Interactive terminal mode requires a TTY (raw mode is not supported on stdin). ${nonInteractiveHint}`);
+    }
+    render(element);
+}
+
 program
     .name('diffstudy')
     .description('Interactive git diff learning tool with LLM-powered explanations')
@@ -51,7 +63,10 @@ program
         }
     })
     .action(() => {
-        render(<UnifiedDashboard />);
+        renderInteractive(
+            <UnifiedDashboard />,
+            'Run in an interactive terminal, or use `diffstudy local --no-interactive` or `diffstudy web`.',
+        );
     });
 
 // Interactive local diff viewer
@@ -72,7 +87,10 @@ program
             return;
         }
 
-        render(<App mode={mode} />);
+        renderInteractive(
+            <App mode={mode} />,
+            'Re-run with `--no-interactive` to print the diff.',
+        );
     });
 
 // View commit diff
@@ -90,7 +108,10 @@ program
             return;
         }
 
-        render(<App mode="commit" commit1={sha} commit2={options.compare} />);
+        renderInteractive(
+            <App mode="commit" commit1={sha} commit2={options.compare} />,
+            'Re-run with `--no-interactive` to print the diff.',
+        );
     });
 
 // View branch diff
@@ -107,7 +128,10 @@ program
             return;
         }
 
-        render(<App mode="branch" branch1={branch1} branch2={branch2} />);
+        renderInteractive(
+            <App mode="branch" branch1={branch1} branch2={branch2} />,
+            'Re-run with `--no-interactive` to print the diff.',
+        );
     });
 
 // Quick explain command (non-interactive)
@@ -344,7 +368,10 @@ program
             return;
         }
 
-        render(<ConfigWizard />);
+        renderInteractive(
+            <ConfigWizard />,
+            'Run `diffstudy config --status` or configure environment variables instead.',
+        );
     });
 
 program.parse();

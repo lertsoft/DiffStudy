@@ -6,6 +6,7 @@
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun --watch run src/index.ts",
+    "build:worker": "bun build src/worker.ts --outfile dist/worker.js --target node --format esm --conditions=workerd --conditions=worker",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

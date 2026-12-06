@@ -904,6 +904,8 @@ const SLASH_COMMANDS = [
     { cmd: '/staged', desc: 'Switch to staged changes view', action: 'staged' },
     { cmd: '/history', desc: 'Switch to commit history view', action: 'history' },
     { cmd: '/branches', desc: 'Switch to branch tools view', action: 'branches' },
+    { cmd: '/prompts', desc: 'Show copyable AI agent prompts', action: 'prompts' },
+    { cmd: '/docs', desc: 'Open DiffStudy documentation', action: 'docs' },
     { cmd: '/clear', desc: 'Clear chat messages', action: 'clear' },
 ];
 
@@ -953,6 +955,20 @@ function handleSlashCommand(input) {
         case 'branches':
             document.querySelector('[data-view="branches"]')?.click();
             addMessage('assistant', '🌿 Switched to Branches view');
+            break;
+        case 'prompts':
+            addMessage(
+                'assistant',
+                '**Quick-Win AI Prompts** (click a pill below the chat or open [All prompts](/docs#agent-prompts)):\n\n'
+                + '- **1-min walkthrough:** Explain this diff in plain language: 1-sentence goal, top 3 files to read in order, and user-visible behavior changes.\n'
+                + '- **Spot bugs:** Review strictly for concrete bugs, edge cases, race conditions, or error-handling gaps ranked by severity.\n'
+                + '- **PR description:** Draft a PR title and Markdown Summary, Key Changes, and Verification checklist.\n'
+                + '- **Test plan:** Propose up to four high-signal tests (setup, action, expected result) citing motivating hunks.',
+            );
+            break;
+        case 'docs':
+            window.open('/docs', '_blank', 'noopener');
+            addMessage('assistant', 'Opened [DiffStudy Docs](/docs) — covers Webapp, CLI examples, AI agent prompts, MCP/REST APIs, and all functions.');
             break;
         case 'clear':
             clearChat();
@@ -1426,8 +1442,25 @@ function initShortcutsModal() {
     });
 }
 
+function initPromptBar() {
+    const promptBar = document.getElementById('chatPromptBar');
+    if (!promptBar) return;
+
+    promptBar.addEventListener('click', (e) => {
+        const pill = e.target.closest('.prompt-pill');
+        if (!pill || !pill.dataset.prompt) return;
+
+        if (elements.chatPanel) elements.chatPanel.classList.add('open');
+        if (elements.chatInput) {
+            elements.chatInput.value = pill.dataset.prompt;
+            elements.chatInput.focus();
+        }
+    });
+}
+
 async function init() {
     initTheme();
+    initPromptBar();
     initShortcutsModal();
     initKeyboardShortcuts();
     await checkLLMStatus();

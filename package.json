@@ -12,8 +12,8 @@
     "diffstudy": "./packages/local/src/cli/index.tsx"
   },
   "scripts": {
-    "dev": "bun run --filter @diffstudy/local dev",
-    "web": "bun run --filter @diffstudy/local web",
+    "dev": "bun run packages/local/src/cli/index.tsx",
+    "web": "bun run packages/local/src/cli/index.tsx web",
     "build": "bun run --filter @diffstudy/local build",
     "build:all": "bun run --filter @diffstudy/local build:all",
     "lint": "eslint . --ext .ts,.tsx",
@@ -26,6 +26,7 @@
     "serve:web": "bun run --filter @diffstudy/local serve:web",
     "hosted": "bun run --filter @diffstudy/hosted start",
     "hosted:dev": "bun run --filter @diffstudy/hosted dev",
+    "hosted:build": "bun run --filter @diffstudy/hosted build:worker",
     "smoke:install": "bash scripts/install-smoke-test.sh",
     "smoke:release": "bash scripts/release-smoke-test.sh"
   },

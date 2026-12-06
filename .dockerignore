@@ -3,7 +3,10 @@
 node_modules
 dist
 packages/local
-go-source
+go-source/*
+!go-source/web
+go-source/web/*
+!go-source/web/docs
 *.md
 !README.md
 .env

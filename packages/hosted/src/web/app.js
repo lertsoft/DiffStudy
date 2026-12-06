@@ -20,8 +20,30 @@ const main = document.getElementById('main');
 const repoSwitcher = document.getElementById('repoSwitcher');
 const repoInput = document.getElementById('repoInput');
 const themeToggle = document.getElementById('themeToggle');
+const helpToggle = document.getElementById('helpToggle');
+const helpDialog = document.getElementById('helpDialog');
+const helpClose = document.getElementById('helpClose');
 const githubLink = document.getElementById('githubLink');
 const authChrome = document.getElementById('authChrome');
+
+export const QUICK_PROMPTS = [
+    {
+        label: '1-min walkthrough',
+        prompt: 'Explain this diff in plain language: give the goal in one sentence, the top three files to read first in order, and every user-visible behavior change with file/hunk citations.',
+    },
+    {
+        label: 'Hunt bugs & edge cases',
+        prompt: 'Review this diff strictly for concrete bugs, regressions, edge cases, race conditions, or error-handling gaps. Rank by severity (Critical, Important, Minor) and cite exact files and hunks.',
+    },
+    {
+        label: 'Draft PR description',
+        prompt: 'Draft a clear PR title and short Markdown description with Summary, Key Changes, and Verification sections grounded strictly in this diff.',
+    },
+    {
+        label: 'Suggest test plan',
+        prompt: 'Propose up to four high-signal tests for changed behavior and failure paths in this diff (setup, action, expected result) and cite the motivating hunks.',
+    },
+];
 
 export const RECENT_REPOS_KEY = 'diffstudy.recentRepos';
 export const THEME_KEY = 'diffstudy.theme';
@@ -345,6 +367,25 @@ function applyTheme(theme) {
 
 themeToggle?.addEventListener('click', () => {
     applyTheme(effectiveTheme() === 'light' ? 'dark' : 'light');
+});
+
+function openHelpDialog() {
+    if (!helpDialog) return;
+    if (helpDialog.open) return;
+    if (typeof helpDialog.showModal === 'function') helpDialog.showModal();
+    else helpDialog.open = true;
+}
+
+function closeHelpDialog() {
+    if (!helpDialog) return;
+    if (typeof helpDialog.close === 'function') helpDialog.close();
+    else helpDialog.open = false;
+}
+
+helpToggle?.addEventListener('click', openHelpDialog);
+helpClose?.addEventListener('click', closeHelpDialog);
+helpDialog?.addEventListener('click', (event) => {
+    if (event.target === helpDialog) closeHelpDialog();
 });
 
 async function loadSession() {
@@ -1116,6 +1157,15 @@ function isInteractiveTarget(target) {
 function handleChangeNavKeydown(event) {
     if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return;
 
+    if (event.key === '?' && helpDialog) {
+        event.preventDefault();
+        if (helpDialog.open) closeHelpDialog();
+        else openHelpDialog();
+        return;
+    }
+
+    if (helpDialog?.open) return;
+
     if (currentNeighbors) {
         if (event.key === '[' && currentNeighbors.prev) {
             event.preventDefault();
@@ -1237,6 +1287,12 @@ export function aiPanel(target, truncation, signal, metaOverride = null) {
             class: 'ai-disabled',
             text: 'AI explanations are not enabled on this server.',
         }));
+        panel.appendChild(el('p', { class: 'ai-disabled-link' }, [
+            el('a', {
+                href: '/docs#agent-prompts',
+                text: 'Copy prompts for your own AI agent →',
+            }),
+        ]));
         return panel;
     }
 
@@ -1336,6 +1392,29 @@ export function aiPanel(target, truncation, signal, metaOverride = null) {
         if (question) void run('ask', question);
     });
 
+    const promptChips = el('div', { class: 'prompt-chips', aria: { label: 'Quick-win prompts' } }, [
+        ...QUICK_PROMPTS.map((item) => {
+            const chip = el('button', {
+                type: 'button',
+                class: 'prompt-chip',
+                title: item.prompt,
+            }, [
+                el('i', { class: 'prompt-chip-dot', aria: { hidden: 'true' } }),
+                el('span', { text: item.label }),
+            ]);
+            chip.addEventListener('click', () => {
+                input.value = item.prompt;
+                input.focus();
+            });
+            return chip;
+        }),
+        el('a', {
+            class: 'prompt-more-link',
+            href: '/docs#agent-prompts',
+            text: 'More prompts & docs →',
+        }),
+    ]);
+
     panel.appendChild(el('h2', { text: 'Understand this change' }));
     if (truncation?.truncated) {
         panel.appendChild(el('p', {
@@ -1345,6 +1424,7 @@ export function aiPanel(target, truncation, signal, metaOverride = null) {
     }
     panel.appendChild(controls);
     panel.appendChild(form);
+    panel.appendChild(promptChips);
     panel.appendChild(quota);
     panel.appendChild(output);
 
@@ -1384,7 +1464,9 @@ async function renderHome() {
         el('p', { class: 'hero-lead' }, [
             'Take any GitHub URL and replace ',
             el('code', { text: 'github.com' }),
-            ' with this host. Pull requests, commits, and comparisons all work.',
+            ' with ',
+            el('code', { text: 'diff.study' }),
+            '. Pull requests, commits, and comparisons all work.',
         ]),
         el('div', { class: 'hero-examples' }, [
             el('p', { class: 'hero-examples-title', text: 'Try one' }),
@@ -1406,6 +1488,20 @@ async function renderHome() {
             ]))),
         ]));
     }
+
+    sections.push(el('section', { class: 'home-docs-strip', aria: { label: 'Documentation and prompts' } }, [
+        el('h2', { text: 'Learn & get quick wins' }),
+        el('p', {
+            class: 'home-docs-lead',
+            text: 'Explore URL patterns, CLI workflows, copyable AI agent prompts, MCP tools, and every exported function.',
+        }),
+        el('div', { class: 'home-docs-links' }, [
+            el('a', { class: 'button button-small', href: '/docs', text: 'Web & CLI guide' }),
+            el('a', { class: 'button button-small', href: '/docs#agent-prompts', text: 'AI agent prompts' }),
+            el('a', { class: 'button button-small', href: '/docs#integrations', text: 'MCP & REST API' }),
+            el('a', { class: 'button button-small', href: '/docs#functions-reference', text: 'Functions reference' }),
+        ]),
+    ]));
 
     setContent(sections);
 }

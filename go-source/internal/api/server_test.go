@@ -88,3 +88,33 @@ func TestGetDiffForRequestBranchPrecedence(t *testing.T) {
 		t.Fatalf("expected diff slice")
 	}
 }
+
+func TestServeEmbeddedGuideAssets(t *testing.T) {
+	assets := []struct {
+		name        string
+		contentType string
+		contains    string
+	}{
+		{name: "docs/guide.html", contentType: "text/html; charset=utf-8", contains: `id="functions-reference"`},
+		{name: "docs/guide.css", contentType: "text/css; charset=utf-8", contains: "--ds-select"},
+		{name: "docs/guide.js", contentType: "text/javascript; charset=utf-8", contains: "data-prompt-filter"},
+	}
+
+	for _, tc := range assets {
+		w := httptest.NewRecorder()
+		serveEmbeddedWebAsset(w, tc.name, tc.contentType)
+		resp := w.Result()
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: expected 200, got %d", tc.name, resp.StatusCode)
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, tc.contentType) {
+			t.Fatalf("%s: expected content type %s, got %s", tc.name, tc.contentType, ct)
+		}
+		if !strings.Contains(string(body), tc.contains) {
+			t.Fatalf("%s: expected body to contain %q", tc.name, tc.contains)
+		}
+	}
+}

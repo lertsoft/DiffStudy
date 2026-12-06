@@ -401,6 +401,20 @@ describe('API Server', () => {
 
             const html = await response.text();
             expect(html).toContain('DiffStudy');
+            expect(html).toContain('href="/docs"');
+        });
+
+        test('serves the local guide and its offline assets', async () => {
+            const guide = await fetch(`${API_BASE}/docs`);
+            expect(guide.status).toBe(200);
+            expect(guide.headers.get('content-type')).toContain('text/html');
+            expect(await guide.text()).toContain('data-edition="local"');
+
+            for (const [path, contentType] of [['guide.css', 'text/css'], ['guide.js', 'text/javascript']]) {
+                const asset = await fetch(`${API_BASE}/assets/${path}`);
+                expect(asset.status).toBe(200);
+                expect(asset.headers.get('content-type')).toContain(contentType);
+            }
         });
     });
 });

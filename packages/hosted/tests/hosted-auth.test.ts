@@ -453,7 +453,10 @@ describe('auth routes', () => {
 
     test('healthz reports auth status without leaking secrets', async () => {
         const app = makeAuthApp();
-        const body = await (await get(app, '/healthz')).json();
+        const body = await (await get(app, '/healthz')).json() as {
+            authEnabled: boolean;
+            authDisabledReason: string | null;
+        };
 
         expect(body.authEnabled).toBe(true);
         expect(body.authDisabledReason).toBeNull();
@@ -522,7 +525,7 @@ describe('private repository security', () => {
         const response = await get(app, '/api/v1/repos/owner/repo/pulls', {
             headers: { cookie: `${SESSION_COOKIE_NAME}=session` },
         });
-        const body = await response.json();
+        const body = await response.json() as { pulls: Array<{ number: number; title: string }> };
 
         expect(response.status).toBe(200);
         expect(body.pulls[0]).toMatchObject({ number: 7, title: 'Improve things' });
@@ -550,7 +553,7 @@ describe('private repository security', () => {
 
         await cache.set(userKey, privateSummary, 60_000);
         expect(await cache.get(publicKey)).toBeUndefined();
-        expect(await cache.get(userKey)).toEqual(privateSummary);
+        expect(await cache.get<typeof privateSummary>(userKey)).toEqual(privateSummary);
 
         const app = makeAuthApp({
             config,

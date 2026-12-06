@@ -35,7 +35,8 @@
         </svg>
         <span class="brand-name">DiffStudy</span>
       </a>
-      <nav class="landing-nav" aria-label="Account">
+      <nav class="landing-nav" aria-label="Utilities">
+        <a class="docs-link" href="/docs">Docs</a>
         <a class="band-link-btn" href="/auth/login">Sign in</a>
         <a class="band-plate-btn" href="/auth/login?screen=sign-up">Get started</a>
       </nav>
@@ -47,7 +48,7 @@
       <div class="landing-hero-copy">
         <h1>Understand any GitHub change</h1>
         <p class="landing-lead">
-          Replace <code>github.com</code> with this host in any pull request, commit, or comparison URL.
+          Replace <code>github.com</code> with <code>diff.study</code> in any pull request, commit, or comparison URL.
           Read large diffs along a clear station route, with optional AI explanations.
         </p>
 
@@ -161,7 +162,7 @@
           </svg>
         </span>
         <span class="swap-url swap-url-to">
-          <span class="swap-host-new" id="landingHost">diffstudy.dev</span><span class="swap-path">/facebook/react/pull/31415</span>
+          <span class="swap-host-new" id="landingHost">diff.study</span><span class="swap-path">/facebook/react/pull/31415</span>
         </span>
       </div>
     </section>
@@ -211,6 +212,11 @@
         </div>
         <p>Install the CLI for local working-tree diffs, the standalone Web UI, and MCP inside your coding agent.</p>
         <pre><code id="installCommand">curl -fsSL https://raw.githubusercontent.com/lertsoft/DiffLearn/main/install.sh | bash</code></pre>
+        <div class="landing-cli-links">
+          <a href="/docs#cli">CLI usage &amp; examples</a>
+          <a href="/docs#agent-prompts">Copyable AI prompts</a>
+          <a href="/docs#functions-reference">Functions &amp; MCP</a>
+        </div>
       </div>
     </section>
   </main>
@@ -224,7 +230,12 @@
         </svg>
         <strong>DiffStudy</strong>
       </span>
-      <p>Understand code changes through structured reading routes and optional AI explanations.</p>
+      <nav class="landing-footer-links" aria-label="Documentation">
+        <a href="/docs">Docs</a>
+        <a href="/docs#cli">CLI</a>
+        <a href="/docs#agent-prompts">AI prompts</a>
+        <a href="/docs#functions-reference">Functions</a>
+      </nav>
     </div>
   </footer>
 

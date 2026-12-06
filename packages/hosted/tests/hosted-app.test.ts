@@ -205,3 +205,48 @@ describe('stored preference migration', () => {
         expect(readRecentRepos()).toEqual([]);
     });
 });
+
+describe('in-app quick-win prompts', () => {
+    test('clicking a prompt chip prefills the Ask input without calling the AI API', () => {
+        let fetched = false;
+        globalThis.fetch = (async () => {
+            fetched = true;
+            return new Response('{}', { status: 200 });
+        }) as typeof fetch;
+
+        const panel = aiPanel(
+            { kind: 'commit', owner: 'o', repo: 'r', sha: 'a'.repeat(40) },
+            { truncated: false },
+            new AbortController().signal,
+            { ai: { enabled: true, quota: { remaining: 5, limit: 10 } }, limits: { maxQuestionChars: 2000 } },
+        );
+        document.body.appendChild(panel);
+
+        const firstAiBtn = panel.querySelector('button.ai-button') as HTMLButtonElement;
+        expect(firstAiBtn.dataset.action).toBe('explain');
+
+        const chip = panel.querySelector('button.prompt-chip') as HTMLButtonElement;
+        const input = panel.querySelector('input[name="question"]') as HTMLInputElement;
+        expect(chip).not.toBeNull();
+        expect(input.value).toBe('');
+
+        chip.click();
+        expect(input.value.length).toBeGreaterThan(20);
+        expect(fetched).toBe(false);
+        expect(panel.querySelector('a[href="/docs#agent-prompts"]')).not.toBeNull();
+
+        panel.remove();
+    });
+
+    test('AI-disabled state links visitors to copyable agent prompts', () => {
+        const panel = aiPanel(
+            { kind: 'commit', owner: 'o', repo: 'r', sha: 'a'.repeat(40) },
+            { truncated: false },
+            new AbortController().signal,
+            { ai: { enabled: false }, limits: {} },
+        );
+
+        expect(panel.querySelector('.ai-disabled')?.textContent).toContain('not enabled');
+        expect(panel.querySelector('a[href="/docs#agent-prompts"]')).not.toBeNull();
+    });
+});

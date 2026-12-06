@@ -1161,6 +1161,54 @@ body {
   font-size: 12px;
 }
 
+.docs-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  text-decoration: none;
+}
+
+.chat-prompt-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.prompt-pill {
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.prompt-pill:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.prompt-docs-link,
+.shortcuts-docs-link {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  margin-left: auto;
+}
+
+.prompt-docs-link:hover,
+.shortcuts-docs-link:hover {
+  text-decoration: underline;
+}
+
 /* ============================================
    Scrollbar
    ============================================ */

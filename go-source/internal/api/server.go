@@ -125,6 +125,19 @@ func StartAPIServer(port int, repoPath string) error {
 		serveWebAsset(w, r, hasDiskWeb, webDir, "app.js", "application/javascript")
 	}))
 
+	mux.HandleFunc("GET /docs", func(w http.ResponseWriter, r *http.Request) {
+		serveEmbeddedWebAsset(w, "docs/guide.html", "text/html; charset=utf-8")
+	})
+	mux.HandleFunc("GET /docs/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/docs", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /assets/guide.css", func(w http.ResponseWriter, r *http.Request) {
+		serveEmbeddedWebAsset(w, "docs/guide.css", "text/css; charset=utf-8")
+	})
+	mux.HandleFunc("GET /assets/guide.js", func(w http.ResponseWriter, r *http.Request) {
+		serveEmbeddedWebAsset(w, "docs/guide.js", "text/javascript; charset=utf-8")
+	})
+
 	mux.HandleFunc("/", withCORS(func(w http.ResponseWriter, r *http.Request) {
 		accept := r.Header.Get("Accept")
 		if strings.Contains(accept, "text/html") {
@@ -395,7 +408,10 @@ func serveWebAsset(w http.ResponseWriter, r *http.Request, hasDiskWeb bool, webD
 		http.ServeFile(w, r, filepath.Join(webDir, name))
 		return
 	}
+	serveEmbeddedWebAsset(w, name, contentType)
+}
 
+func serveEmbeddedWebAsset(w http.ResponseWriter, name, contentType string) {
 	data, err := fs.ReadFile(webassets.Assets, name)
 	if err != nil {
 		http.Error(w, "web asset not found: "+name, http.StatusNotFound)

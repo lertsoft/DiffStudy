@@ -27,6 +27,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json bun.lock tsconfig.base.json ./
 COPY packages/shared ./packages/shared
 COPY packages/hosted ./packages/hosted
+COPY go-source/web/docs ./go-source/web/docs
 
 USER diffstudy
 

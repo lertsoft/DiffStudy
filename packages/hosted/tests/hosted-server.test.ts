@@ -1026,7 +1026,9 @@ describe('SPA shell', () => {
         const response = await get(makeApp(), '/sitemap.xml');
         expect(response.status).toBe(200);
         expect(response.headers.get('content-type')).toContain('application/xml');
-        expect(await response.text()).toContain(`<loc>${ORIGIN}/</loc>`);
+        const xml = await response.text();
+        expect(xml).toContain(`<loc>${ORIGIN}/</loc>`);
+        expect(xml).toContain(`<loc>${ORIGIN}/docs</loc>`);
     });
 });
 
@@ -1058,6 +1060,32 @@ describe('asset versioning', () => {
 
         expect(html).toMatch(/\/assets\/app\.js\?v=[0-9a-f]{12}/);
         expect(html).toMatch(/\/assets\/styles\.css\?v=[0-9a-f]{12}/);
+    });
+
+    test('links to the public guide and serves its versioned assets', async () => {
+        const app = realApp();
+        for (const path of ['/', '/facebook/react']) {
+            expect(await (await request(app, path)).text()).toContain('href="/docs"');
+        }
+
+        const guide = await request(app, '/docs');
+        expect(guide.status).toBe(200);
+        expect(guide.headers.get('content-security-policy')).toContain("script-src 'self'");
+        const html = await guide.text();
+        expect(html).toContain('data-edition="hosted"');
+
+        const trailing = await request(app, '/docs/');
+        expect(trailing.status).toBe(301);
+        expect(trailing.headers.get('location')).toBe('/docs');
+
+        const paths = html.match(/\/assets\/guide\.(?:js|css)\?v=[0-9a-f]{12}/g) ?? [];
+        expect(paths).toHaveLength(2);
+        for (const path of paths) {
+            const asset = await request(app, path);
+            expect(asset.status).toBe(200);
+            expect(asset.headers.get('cache-control')).toContain('immutable');
+            expect(asset.headers.get('content-type')).toMatch(/^text\/(javascript|css)/);
+        }
     });
 
     // Module imports inside app.js also have to be versioned, or a helper change

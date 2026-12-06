@@ -51,6 +51,8 @@
     </p>
 
     <nav class="header-actions" aria-label="Utilities">
+      <a class="docs-link" href="/docs">Docs</a>
+      <button type="button" id="helpToggle" class="icon-button help-key-btn" aria-label="Keyboard shortcuts and quick help" title="Keyboard shortcuts (?)">?</button>
       <div id="authChrome" class="auth-chrome" hidden></div>
       <button type="button" id="themeToggle" class="icon-button" aria-label="Toggle colour theme">
         <svg class="icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false">
@@ -73,10 +75,45 @@
 
   <footer class="app-footer">
     <p>
-      Swap <code>github.com</code> for this host in any repository, pull request, commit,
+      Swap <code>github.com</code> for <code>diff.study</code> in any repository, pull request, commit,
       or compare URL.
+      <a href="/docs">Docs</a> · <a href="/docs#agent-prompts">AI prompts</a> · <a href="/docs#functions-reference">Functions</a>
     </p>
   </footer>
+
+  <dialog id="helpDialog" class="help-dialog" aria-labelledby="helpDialogTitle">
+    <div class="help-dialog-head">
+      <h2 id="helpDialogTitle">Shortcuts &amp; quick reference</h2>
+      <button type="button" id="helpClose" class="icon-button help-close-btn" aria-label="Close help">×</button>
+    </div>
+    <div class="help-dialog-body">
+      <section class="help-section" aria-label="Keyboard shortcuts">
+        <h3>Keyboard shortcuts</h3>
+        <div class="help-rows">
+          <div class="help-row"><span><kbd>j</kbd> / <kbd>k</kbd></span><span>Next / previous file station</span></div>
+          <div class="help-row"><span><kbd>Space</kbd></span><span>Mark current station read or unread</span></div>
+          <div class="help-row"><span><kbd>[</kbd> / <kbd>]</kbd></span><span>Previous / next PR, commit, or branch</span></div>
+          <div class="help-row"><span><kbd>?</kbd></span><span>Open this shortcuts and quick-reference dialog</span></div>
+          <div class="help-row"><span><kbd>Esc</kbd></span><span>Close dialog</span></div>
+        </div>
+      </section>
+      <section class="help-section" aria-label="Supported URL patterns">
+        <h3>Supported URL patterns</h3>
+        <ul class="help-urls">
+          <li><code>owner/repo</code> — repository overview (PRs, commits, branches)</li>
+          <li><code>owner/repo/pull/123</code> — pull request diff &amp; highlights</li>
+          <li><code>owner/repo/commit/abc1234</code> — single commit diff</li>
+          <li><code>owner/repo/compare/base...head</code> — branch, tag, or cross-fork compare</li>
+        </ul>
+      </section>
+      <nav class="help-links" aria-label="Documentation links">
+        <a class="button button-small" href="/docs">Full guide</a>
+        <a class="button button-small" href="/docs#cli">CLI examples</a>
+        <a class="button button-small" href="/docs#agent-prompts">AI agent prompts</a>
+        <a class="button button-small" href="/docs#functions-reference">Functions &amp; API</a>
+      </nav>
+    </div>
+  </dialog>
 
   <script type="module" src="/assets/app.js"></script>
 </body>

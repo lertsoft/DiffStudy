@@ -1,16 +1,19 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { cors } from 'hono/cors';
+import { guideAssets, guideHtml } from '@diffstudy/shared/docs';
 import { GitExtractor, DiffFormatter, getGitExtractor, resolveAllowedRepoDir, withRepoMutationLock, type BranchDiffMode } from '@diffstudy/shared/git';
 import { loadConfig, isLLMAvailable } from '@diffstudy/shared/config';
 import { LLMClient, SYSTEM_PROMPT, createExplainPrompt, createReviewPrompt, createQuestionPrompt, createSummaryPrompt } from '@diffstudy/shared/llm';
 import { VERSION } from '@diffstudy/shared/version';
 import { defaultAllowedOrigins, isOriginAllowed, parsePort, resolveBindHost } from '@diffstudy/shared/net';
-import { join, dirname, resolve } from 'path';
-import { fileURLToPath } from 'url';
-import { existsSync } from 'fs';
+import webIndex from '../web/index.html' with { type: 'text' };
+import webScript from '../web/app.js' with { type: 'text' };
+import webStyles from '../web/styles.css' with { type: 'text' };
 
 const formatter = new DiffFormatter();
+// The text loader overrides Bun's default HTMLBundle loader for this import.
+const webHtml = webIndex as unknown as string;
 
 function resolveGitFromQuery(c: Context): { repoDir: string; git: GitExtractor } {
     const repoDir = resolveAllowedRepoDir(c.req.query('repo'));
@@ -48,31 +51,6 @@ interface BranchComparisonMetadata {
     localizedBranches: string[];
     messages: string[];
 }
-
-// Get the directory of this file for serving static files
-// This needs to work both in development and when installed globally
-const __dirname = dirname(fileURLToPath(import.meta.url));
-
-// Try multiple possible locations for web files
-function findWebDir(): string {
-    const possiblePaths = [
-        join(__dirname, '../web'),
-        join(__dirname, '../../src/web'),
-        join(__dirname, '../src/web'),
-        resolve(__dirname, '../../web'),
-    ];
-
-    for (const p of possiblePaths) {
-        if (existsSync(join(p, 'index.html'))) {
-            return p;
-        }
-    }
-
-    console.warn('Warning: Could not find web directory. Tried:', possiblePaths);
-    return possiblePaths[0];
-}
-
-const webDir = findWebDir();
 
 function normalizeBranchMode(mode?: string): BranchDiffMode {
     return mode === 'double' ? 'double' : 'triple';
@@ -196,40 +174,28 @@ export function createAPIApp(options: APIServerOptions = {}) {
         origin: (origin) => (isOriginAllowed(origin, allowedOrigins) ? origin : null),
     }));
 
-    app.get('/styles.css', async (c) => {
-        const filePath = join(webDir, 'styles.css');
-        if (!existsSync(filePath)) {
-            return c.text('File not found: ' + filePath, 404);
-        }
-        const file = Bun.file(filePath);
-        return new Response(file, {
-            headers: { 'Content-Type': 'text/css' },
-        });
-    });
+    app.get('/styles.css', (c) => c.body(webStyles, 200, { 'Content-Type': 'text/css' }));
 
-    app.get('/app.js', async (c) => {
-        const filePath = join(webDir, 'app.js');
-        if (!existsSync(filePath)) {
-            return c.text('File not found: ' + filePath, 404);
-        }
-        const file = Bun.file(filePath);
-        return new Response(file, {
-            headers: { 'Content-Type': 'application/javascript' },
-        });
+    app.get('/app.js', (c) => c.body(webScript, 200, { 'Content-Type': 'application/javascript' }));
+
+    app.get('/docs', (c) => {
+        c.header('Cache-Control', 'no-cache');
+        return c.html(guideHtml);
     });
+    app.get('/docs/', (c) => c.redirect('/docs', 301));
+
+    for (const [name, asset] of guideAssets) {
+        app.get(`/assets/${name}`, (c) => c.body(asset.body, 200, {
+            'Content-Type': asset.contentType,
+            'Cache-Control': 'no-cache',
+        }));
+    }
 
     app.get('/', async (c) => {
         const accept = c.req.header('Accept') || '';
 
         if (accept.includes('text/html')) {
-            const filePath = join(webDir, 'index.html');
-            if (!existsSync(filePath)) {
-                return c.text(`Web UI not found. Looking in: ${webDir}\n\nMake sure you're running from the DiffStudy project directory, or the web files exist.`, 404);
-            }
-            const file = Bun.file(filePath);
-            return new Response(file, {
-                headers: { 'Content-Type': 'text/html' },
-            });
+            return c.html(webHtml);
         }
 
         const config = loadConfig();

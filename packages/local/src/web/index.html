@@ -34,6 +34,7 @@
         </div>
       </div>
       <div class="header-right">
+        <a class="btn btn-sm docs-link" href="/docs">Docs</a>
         <div class="llm-status" id="llmStatus" role="status" aria-live="polite">
           <span class="status-dot"></span>
           <span class="status-text">Checking AI...</span>
@@ -128,6 +129,18 @@
           </div>
         </div>
 
+        <div class="chat-prompt-bar" id="chatPromptBar" aria-label="Quick AI prompts">
+          <button type="button" class="prompt-pill"
+            data-prompt="Explain this diff in plain language: give the goal in one sentence, the top three files to read first in order, and every user-visible behavior change with file/hunk citations.">1-min walkthrough</button>
+          <button type="button" class="prompt-pill"
+            data-prompt="Review this diff strictly for concrete bugs, regressions, edge cases, race conditions, or error-handling gaps. Rank by severity (Critical, Important, Minor) and cite exact files and hunks.">Spot bugs</button>
+          <button type="button" class="prompt-pill"
+            data-prompt="Draft a clear PR title and short Markdown description with Summary, Key Changes, and Verification sections grounded strictly in this diff.">PR description</button>
+          <button type="button" class="prompt-pill"
+            data-prompt="Propose up to four high-signal tests for changed behavior and failure paths in this diff (setup, action, expected result) and cite the motivating hunks.">Test plan</button>
+          <a class="prompt-docs-link" href="/docs#agent-prompts" target="_blank" rel="noopener">All prompts ↗</a>
+        </div>
+
         <form class="chat-input-form" id="chatForm" aria-label="Chat Input">
           <input type="text" class="chat-input" id="chatInput" placeholder="Ask about this diff..." autocomplete="off"
             aria-label="Ask a question">
@@ -171,6 +184,18 @@
           </div>
           <div class="shortcut-row">
             <kbd>Esc</kbd> <span>Close / Blur</span>
+          </div>
+        </div>
+        <div class="shortcut-group">
+          <h3>Slash Commands &amp; Docs</h3>
+          <div class="shortcut-row">
+            <span><code>/explain</code> · <code>/review</code></span> <span>Analyze diff</span>
+          </div>
+          <div class="shortcut-row">
+            <span><code>/prompts</code> · <code>/docs</code></span> <span>Prompts &amp; guide</span>
+          </div>
+          <div class="shortcut-row">
+            <a class="shortcuts-docs-link" href="/docs" target="_blank" rel="noopener">Open full documentation &amp; functions reference →</a>
           </div>
         </div>
       </div>

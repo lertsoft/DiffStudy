@@ -112,6 +112,8 @@ describe('unsupported URL shapes are refused, not guessed', () => {
         ['/o/..', 'invalid_repo'],
         ['/api/v1/meta', 'reserved_path'],
         ['/assets/app.js', 'reserved_path'],
+        ['/docs', 'reserved_path'],
+        ['/docs/cli', 'reserved_path'],
         ['/healthz', 'reserved_path'],
         ['/auth/callback', 'reserved_path'],
     ];

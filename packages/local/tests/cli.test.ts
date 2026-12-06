@@ -265,4 +265,22 @@ describe('CLI', () => {
             expect(stdout).toContain('--format');
         });
     });
+
+    describe('non-TTY guard for interactive commands', () => {
+        test('fails cleanly when stdin does not support raw mode', async () => {
+            const { stderr, exitCode } = await runCLI([]);
+
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain('Interactive terminal mode requires a TTY');
+            expect(stderr).not.toContain('commitHookEffectListMount');
+        });
+
+        test('suggests --no-interactive for interactive diff commands without a TTY', async () => {
+            const { stderr, exitCode } = await runCLI(['local']);
+
+            expect(exitCode).toBe(1);
+            expect(stderr).toContain('--no-interactive');
+            expect(stderr).not.toContain('commitHookEffectListMount');
+        });
+    });
 });

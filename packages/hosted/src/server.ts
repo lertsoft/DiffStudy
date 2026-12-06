@@ -14,10 +14,17 @@
 
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { guideAssets, guideHtml } from '@diffstudy/shared/docs';
 import { createHash } from 'crypto';
-import { readFileSync } from 'fs';
-import { dirname, join, resolve } from 'path';
-import { fileURLToPath } from 'url';
+
+import rawIndexHtml from './web/index.html' with { type: 'text' };
+import rawLandingHtml from './web/landing.html' with { type: 'text' };
+import rawAppJs from './web/app.js' with { type: 'text' };
+import rawLandingJs from './web/landing.js' with { type: 'text' };
+import rawMarkdownJs from './web/markdown.js' with { type: 'text' };
+import rawRenderingJs from './web/rendering.js' with { type: 'text' };
+import rawStylesCss from './web/styles.css' with { type: 'text' };
+import rawLandingCss from './web/landing.css' with { type: 'text' };
 
 import { AiService, type AiAction } from './ai';
 import {
@@ -63,8 +70,6 @@ import {
     type HostedRoute,
 } from './routes';
 import { Metrics, createLogger, normalizeRequestId, type Logger } from './telemetry';
-
-const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 
 interface AppBindings {
     Variables: {
@@ -137,47 +142,40 @@ function versionAssetRefs(source: string, versions: Map<string, string>): string
     return result;
 }
 
+const hostedGuide = versionAssetRefs(
+    guideHtml.replace('data-edition="local"', 'data-edition="hosted"'),
+    new Map([...guideAssets].map(([name, asset]) => [name, assetVersion(asset.body)])),
+);
+
 function loadAssets(): AssetBundle {
-    const candidates = [
-        join(MODULE_DIR, 'web'),
-        join(MODULE_DIR, '../hosted/web'),
-        resolve(MODULE_DIR, '../../src/hosted/web'),
-    ];
+    // The text loader overrides Bun's default HTMLBundle loader for HTML imports.
+    const rawIndex = rawIndexHtml as unknown as string;
+    const rawLanding = rawLandingHtml as unknown as string;
+    const raw = new Map<string, { body: string; contentType: string }>([
+        ['app.js', { body: rawAppJs, contentType: 'text/javascript; charset=utf-8' }],
+        ['landing.js', { body: rawLandingJs, contentType: 'text/javascript; charset=utf-8' }],
+        ['markdown.js', { body: rawMarkdownJs, contentType: 'text/javascript; charset=utf-8' }],
+        ['rendering.js', { body: rawRenderingJs, contentType: 'text/javascript; charset=utf-8' }],
+        ['styles.css', { body: rawStylesCss, contentType: 'text/css; charset=utf-8' }],
+        ['landing.css', { body: rawLandingCss, contentType: 'text/css; charset=utf-8' }],
+    ]);
 
-    for (const dir of candidates) {
-        try {
-            const rawIndex = readFileSync(join(dir, 'index.html'), 'utf-8');
-            const rawLanding = readFileSync(join(dir, 'landing.html'), 'utf-8');
-            const raw = new Map<string, { body: string; contentType: string }>();
-            for (const [name, contentType] of [
-                ['app.js', 'text/javascript; charset=utf-8'],
-                ['landing.js', 'text/javascript; charset=utf-8'],
-                ['markdown.js', 'text/javascript; charset=utf-8'],
-                ['rendering.js', 'text/javascript; charset=utf-8'],
-                ['styles.css', 'text/css; charset=utf-8'],
-                ['landing.css', 'text/css; charset=utf-8'],
-            ] as const) {
-                raw.set(name, { body: readFileSync(join(dir, name), 'utf-8'), contentType });
-            }
+    // `app.js` imports the helper modules, so references inside the script
+    // are versioned first. The HTML then points at the hash of the bodies
+    // actually served, which makes a changed dependency reach a visitor
+    // holding a cached copy of its importer.
+    const rawVersions = new Map([...raw].map(([name, a]) => [name, assetVersion(a.body)]));
+    const files = new Map([...raw].map(([name, a]) => [
+        name,
+        { ...a, body: versionAssetRefs(a.body, rawVersions) },
+    ]));
+    const servedVersions = new Map([...files].map(([name, a]) => [name, assetVersion(a.body)]));
 
-            // `app.js` imports the helper modules, so references inside the script
-            // are versioned first. The HTML then points at the hash of the bodies
-            // actually served, which makes a changed dependency reach a visitor
-            // holding a cached copy of its importer.
-            const rawVersions = new Map([...raw].map(([name, a]) => [name, assetVersion(a.body)]));
-            const files = new Map([...raw].map(([name, a]) => [
-                name,
-                { ...a, body: versionAssetRefs(a.body, rawVersions) },
-            ]));
-            const servedVersions = new Map([...files].map(([name, a]) => [name, assetVersion(a.body)]));
-
-            return { indexHtml: versionAssetRefs(rawIndex, servedVersions), landingHtml: versionAssetRefs(rawLanding, servedVersions), files };
-        } catch {
-            continue;
-        }
-    }
-
-    throw new Error('Could not locate hosted web assets (expected src/hosted/web/index.html).');
+    return {
+        indexHtml: versionAssetRefs(rawIndex, servedVersions),
+        landingHtml: versionAssetRefs(rawLanding, servedVersions),
+        files,
+    };
 }
 
 export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
@@ -798,7 +796,7 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
 
     // ----------------------------------------------------------------- assets
 
-    for (const [name, asset] of assets.files) {
+    for (const [name, asset] of [...assets.files, ...guideAssets]) {
         app.get(`/assets/${name}`, (c) => {
             c.header('content-type', asset.contentType);
             // A versioned URL names one exact build, so it can be cached
@@ -812,6 +810,9 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
         });
     }
 
+    app.get('/docs', (c) => htmlResponse(c, hostedGuide, 200));
+    app.get('/docs/', (c) => c.redirect('/docs', 301));
+
     app.get('/robots.txt', (c) => {
         c.header('content-type', 'text/plain; charset=utf-8');
         return c.body(`User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
@@ -824,6 +825,7 @@ export function createHostedApp(deps: HostedServerDeps = {}): HostedApp {
             `<?xml version="1.0" encoding="UTF-8"?>`
             + `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`
             + `<url><loc>${escapeXml(`${origin}/`)}</loc></url>`
+            + `<url><loc>${escapeXml(`${origin}/docs`)}</loc></url>`
             + `</urlset>`,
         );
     });
