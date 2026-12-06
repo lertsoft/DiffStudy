@@ -4,7 +4,7 @@
 
 Reviewing code you did not write—whether a teammate's commit, an AI agent's edits, or a repository you just cloned—requires building a mental model, not just reading a list of bugs. This tutorial walks through the **Understand** workflow: plain explanations, HTML Study guides, interactive Visual diagrams, Quiz me, whole-project study, and the shared Library.
 
-![DiffStudy three-column workspace](../../src/web/guide/screenshots/01-workspace-overview.png)
+![DiffStudy three-column workspace](../../packages/local/src/web/guide/screenshots/01-workspace-overview.png)
 
 ## Step 1: Start with Understand
 
@@ -15,9 +15,9 @@ Open any target—local changes, staged changes, one commit (`--commit HEAD`), o
 
 You can also ask about the station you are reading in plain English—press `/` to focus the ask box. Questions that clearly call for a skill route to it locally before a model is called:
 
-![Ask in your own words](../../src/web/guide/visuals/04-skill-routing-flow.svg)
+![Ask in your own words](../../packages/local/src/web/guide/visuals/04-skill-routing-flow.svg)
 
-![Understand explanation and routed ask](../../src/web/guide/screenshots/03-understand-and-ask.png)
+![Understand explanation and routed ask](../../packages/local/src/web/guide/screenshots/03-understand-and-ask.png)
 
 ## Step 2: Generate a Study guide
 
@@ -25,7 +25,7 @@ Click **Study guide** under **Go deeper** (or ask `"walk me through it"`, or typ
 
 DiffStudy generates a standalone HTML Study guide with background context, a before-and-after example, a walkthrough of the changed code, diagrams, and quick self-check questions. It saves automatically to your Library and opens in a sandboxed viewer with **Open in tab** and **Download**.
 
-![Study guide in the sandboxed viewer](../../src/web/guide/screenshots/06-study-guide-viewer.png)
+![Study guide in the sandboxed viewer](../../packages/local/src/web/guide/screenshots/06-study-guide-viewer.png)
 
 From the CLI:
 
@@ -41,7 +41,7 @@ Click **Visual diagram** under **Go deeper** (or ask `"draw how this works"`, or
 
 Visual diagram draws the main behavior change as a labeled diagram of the real files and symbols: added and changed parts are marked, a Before / After toggle shows the old path next to the new one, and 2–4 scenarios (the main path, an edge case, a failure) step through the code with toy values and `path:line` citations. It picks a flow, state machine, pipeline, structure, or UI view to fit the change.
 
-![Visual diagram in the sandboxed viewer](../../src/web/guide/screenshots/07-visual-diagram-viewer.png)
+![Visual diagram in the sandboxed viewer](../../packages/local/src/web/guide/screenshots/07-visual-diagram-viewer.png)
 
 From the CLI:
 
@@ -62,7 +62,7 @@ Click **Quiz me** under **Go deeper** (or ask `"quiz me"`, or type `/quiz`).
 
 Every Study guide, Visual diagram, and saved report (`--save`) lands in `~/.diffstudy/artifacts` with a stable file name and a `.json` metadata sidecar. Nothing is ever overwritten—a second run gets `-2`, `-3`.
 
-![One Library across every door](../../src/web/guide/visuals/08-library-and-artifacts.svg)
+![One Library across every door](../../packages/local/src/web/guide/visuals/08-library-and-artifacts.svg)
 
 - **Web UI:** Press `l` (or click **Library**) to browse and filter by kind and project; press `o` to immediately open the newest saved result.
 - **CLI:**
@@ -72,7 +72,7 @@ Every Study guide, Visual diagram, and saved report (`--save`) lands in `~/.diff
   diffstudy library --open latest            # open the newest result
   ```
 
-![Library drawer](../../src/web/guide/screenshots/08-library-drawer.png)
+![Library drawer](../../packages/local/src/web/guide/screenshots/08-library-drawer.png)
 
 ## Bonus: Study a whole project (no diff)
 

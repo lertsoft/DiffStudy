@@ -23,7 +23,7 @@ const SKIPPED_EXTENSIONS = new Set(['.pyc', '.pyo']);
 
 /** Each copied tree, with files in the destination that sync never touches. */
 export const SYNC_TARGETS = [
-    { name: 'web', from: 'src/web', to: 'go-source/web', keep: (rel) => rel.endsWith('.go') },
+    { name: 'web', from: 'packages/local/src/web', to: 'go-source/web', keep: (rel) => rel.endsWith('.go') || rel.startsWith('docs/') },
     { name: 'skills', from: 'skills', to: 'go-source/internal/skills/bundled', keep: () => false },
     { name: 'harness-skill', from: 'harness/diffstudy', to: 'go-source/internal/install/skill', keep: () => false },
 ];

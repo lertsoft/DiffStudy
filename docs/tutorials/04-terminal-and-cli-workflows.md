@@ -4,7 +4,7 @@
 
 Everything in DiffStudy works from the terminal—either interactively in the dashboard (`diffstudy`) or as composable one-shot commands you can run against any local repository.
 
-![DiffStudy CLI check output](../../src/web/guide/screenshots/09-cli-tui.png)
+![DiffStudy CLI check output](../../packages/local/src/web/guide/screenshots/09-cli-tui.png)
 
 ## Step 1: Launch the terminal dashboard
 

@@ -9,8 +9,8 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { MCP_SERVER_INSTRUCTIONS } from '../src/mcp/server';
-import { MODEL_TOOL_NOTICE, TOOL_DEFINITIONS, promptTargetArguments } from '../src/mcp/tools';
+import { MCP_SERVER_INSTRUCTIONS } from '../packages/local/src/mcp/server';
+import { MODEL_TOOL_NOTICE, TOOL_DEFINITIONS, promptTargetArguments } from '../packages/local/src/mcp/tools';
 
 export const CATALOG_FILE = 'go-source/internal/mcp/catalog.json';
 

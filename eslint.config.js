@@ -15,7 +15,7 @@ const reactRules = {
 
 export default [
     {
-        ignores: ['dist/**', 'node_modules/**', 'skills/**', 'go-source/**'],
+        ignores: ['dist/**', 'packages/*/dist/**', 'node_modules/**', 'skills/**', 'go-source/**'],
     },
     {
         files: ['**/*.{ts,tsx}'],
@@ -81,7 +81,35 @@ export default [
         },
     },
     {
-        files: ['tests/**/*.{ts,tsx}'],
+        files: ['packages/local/src/api/**/*.ts'],
+        rules: {
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: "VariableDeclaration[kind='let'] > VariableDeclarator[id.name='git']",
+                    message: 'Do not keep a mutable shared `git` extractor; resolve a request-local `const git` per call.',
+                },
+                {
+                    selector: "CallExpression[callee.property.name='switchBranch']:not(CallExpression[callee.name='withRepoMutationLock'] CallExpression[callee.property.name='switchBranch'])",
+                    message: 'Wrap `git.switchBranch(...)` inside `withRepoMutationLock(repoDir, ...)` to prevent concurrent checkout/stash races.',
+                },
+            ],
+        },
+    },
+    {
+        files: ['packages/hosted/src/server.ts'],
+        rules: {
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: "CallExpression[callee.name='verifyState']:not(FunctionDeclaration[id.name='consumeVerifiedOAuthState'] CallExpression[callee.name='verifyState'])",
+                    message: 'Call `verifyState` only inside `consumeVerifiedOAuthState(c)` so missing/unbound OAuth state is always rejected.',
+                },
+            ],
+        },
+    },
+    {
+        files: ['packages/*/tests/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],
         rules: {
             '@typescript-eslint/await-thenable': 'off',
             '@typescript-eslint/no-explicit-any': 'off',

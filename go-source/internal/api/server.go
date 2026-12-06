@@ -322,6 +322,18 @@ func NewHandler(opts Options) http.Handler {
 	mux.HandleFunc("GET /{$}", s.serveIndex)
 	mux.HandleFunc("GET /guide", s.serveIndex)
 	mux.HandleFunc("GET /guide/", s.serveGuide)
+	mux.HandleFunc("GET /docs", func(w http.ResponseWriter, r *http.Request) {
+		s.serveEmbeddedAsset(w, "docs/guide.html", "text/html; charset=utf-8")
+	})
+	mux.HandleFunc("GET /docs/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/docs", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /assets/guide.css", func(w http.ResponseWriter, r *http.Request) {
+		s.serveEmbeddedAsset(w, "docs/guide.css", "text/css; charset=utf-8")
+	})
+	mux.HandleFunc("GET /assets/guide.js", func(w http.ResponseWriter, r *http.Request) {
+		s.serveEmbeddedAsset(w, "docs/guide.js", "text/javascript; charset=utf-8")
+	})
 	mux.HandleFunc("GET /status", s.status)
 	mux.HandleFunc("GET /folders", s.folders)
 	mux.HandleFunc("GET /settings", s.getSettings)
@@ -1090,6 +1102,16 @@ func (s *server) resolveStatic(root, rawPath string) (string, int) {
 		return "", http.StatusNotFound
 	}
 	return name, 0
+}
+
+func (s *server) serveEmbeddedAsset(w http.ResponseWriter, name, contentType string) {
+	data, err := fs.ReadFile(webassets.Assets, name)
+	if err != nil {
+		http.Error(w, "web asset not found: "+name, http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	_, _ = w.Write(data)
 }
 
 func (s *server) serveIndex(w http.ResponseWriter, r *http.Request) {

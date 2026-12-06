@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="DiffStudy documentation: Webapp and CLI walkthroughs, URL and command examples, copyable AI agent prompts, MCP and REST APIs, and full functions reference.">
+  <title>DiffStudy Docs</title>
+  <link rel="stylesheet" href="/assets/guide.css">
+  <script type="module" src="/assets/guide.js"></script>
+</head>
+<body data-edition="local">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="band">
+    <div class="band-inner">
+      <a class="brand" href="/" aria-label="DiffStudy home">
+        <svg viewBox="0 0 28 16" width="28" height="16" aria-hidden="true" focusable="false">
+          <circle cx="8" cy="8" r="7" fill="var(--ds-u)"/>
+          <circle cx="19" cy="8" r="6" fill="var(--ds-c)" stroke="var(--ds-band)" stroke-width="2"/>
+        </svg>
+        DiffStudy
+      </a>
+      <div class="band-actions">
+        <button type="button" id="guide-theme-toggle" class="band-btn" aria-label="Toggle color theme" title="Toggle light or dark theme">
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false">
+            <circle cx="8" cy="8" r="6"/>
+            <path d="M8 2a6 6 0 0 1 0 12V2Z" fill="currentColor" stroke="none"/>
+          </svg>
+          <span>Theme</span>
+        </button>
+        <a class="return-link" href="/">
+          Open DiffStudy
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" focusable="false"><path d="M3 8h10m-4-4 4 4-4 4"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="layout" tabindex="-1">
+    <header class="intro">
+      <h1>DiffStudy Docs</h1>
+      <p>Learn the Hosted and Local web apps, CLI workflows, copyable AI agent prompts, MCP and REST APIs, and every exported function.</p>
+      <form id="doc-search" role="search" aria-label="Documentation search" hidden>
+        <label for="query">Find a command, function, URL shape, or prompt</label>
+        <div class="search-field">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="4.5"/><path d="m12 12 4 4"/></svg>
+          <input type="search" id="query" placeholder="Search commands, functions, URLs, or prompts…" autocomplete="off"
+            aria-keyshortcuts="Control+K Meta+K /">
+          <kbd id="search-shortcut" aria-hidden="true">Ctrl K</kbd>
+          <kbd class="slash-kbd" aria-hidden="true">/</kbd>
+          <button type="button" id="clear-search" hidden>Clear</button>
+        </div>
+      </form>
+      <nav class="quick-jumps" aria-label="Popular tasks">
+        <a href="#quick-start">Quick wins</a>
+        <a href="#hosted-web">GitHub URLs &amp; Webapp</a>
+        <a href="#local-web">Local Web UI</a>
+        <a href="#cli">CLI examples</a>
+        <a href="#agent-prompts">AI agent prompts</a>
+        <a href="#integrations">MCP &amp; REST API</a>
+        <a href="#functions-reference">All functions</a>
+      </nav>
+    </header>
+
+    <nav class="guide-nav" aria-label="Documentation sections">
+      <p class="nav-label">On this page</p>
+      <ul>
+        <li><a href="#quick-start">Quick start</a></li>
+        <li><a href="#hosted-web">Hosted web app</a></li>
+        <li><a href="#local-web">Local web app</a></li>
+        <li><a href="#cli">CLI usage &amp; examples</a></li>
+        <li><a href="#agent-prompts">AI agent prompts</a></li>
+        <li><a href="#integrations">MCP &amp; REST APIs</a></li>
+        <li><a href="#functions-reference">Functions reference</a></li>
+        <li><a href="#ai-config">AI &amp; configuration</a></li>
+        <li><a href="#troubleshooting">Troubleshooting</a></li>
+      </ul>
+    </nav>
+
+    <div class="reading">
+      <p id="search-status" class="visually-hidden" role="status"></p>
+      <section id="search-results" aria-labelledby="search-heading" hidden>
+        <h2 id="search-heading">Search results</h2>
+        <p id="no-results" hidden>No topics match. Try a shorter term, a command such as <code>export</code>, or a function such as <code>GitExtractor</code>.</p>
+        <ul id="result-list"></ul>
+      </section>
+
+      <div id="topics">
+        <section class="chapter start" id="quick-start" aria-labelledby="quick-start-title">
+          <h2 id="quick-start-title">Quick start</h2>
+          <div class="start-routes">
+            <article data-topic id="open-github-change">
+              <h3>Read a GitHub change</h3>
+              <p>Swap <code>github.com</code> for <code>diff.study</code> or paste any repository, pull request, commit, or compare URL into the top bar and choose <strong>Open</strong>.</p>
+              <a class="action hosted-only" href="/facebook/react/pull/31415">Open an example pull request</a>
+              <a class="action local-only" href="#hosted-web">See GitHub URL examples</a>
+            </article>
+            <article data-topic id="open-local-changes">
+              <h3>Inspect changes on your machine</h3>
+              <p>Launch the local web workspace from any Git checkout, or run a non-interactive review of your staged changes.</p>
+              <pre data-copy="Copy the local quick start commands"><code>diffstudy web
+diffstudy review --staged</code></pre>
+              <a class="local-only" href="/">Open the local workspace</a>
+              <a class="hosted-only" href="#install">Install the CLI</a>
+            </article>
+            <article data-topic id="quick-win-agent">
+              <h3>Get an instant AI agent win</h3>
+              <p>Connect Claude Code or Cursor over MCP, or export a Markdown diff with zero API keys and paste a copyable prompt.</p>
+              <pre data-copy="Copy the MCP and export commands"><code>diffstudy serve --mcp
+diffstudy export --staged --format markdown</code></pre>
+              <a href="#agent-prompts">Browse copyable prompts</a>
+            </article>
+          </div>
+        </section>
+
+        <section class="chapter" id="hosted-web" aria-labelledby="hosted-title">
+          <h2 id="hosted-title">Hosted web app</h2>
+          <article data-topic id="github-links">
+            <h3>Supported URL shapes and examples</h3>
+            <p>Paste a full <code>github.com</code> URL or bare <code>owner/repo</code> into the top bar, or swap <code>github.com</code> for <code>diff.study</code> in the browser address bar (for example, <code>https://diff.study/facebook/react/pull/31415</code>). Clone-style <code>.git</code> suffixes are normalized automatically.</p>
+            <dl class="reference">
+              <dt><code>/owner/repo</code></dt>
+              <dd>Repository overview with <strong>Pull requests</strong> (<code>?tab=pulls</code>), <strong>Commits</strong> (<code>?tab=commits</code>), and <strong>Branches</strong> (<code>?tab=branches</code>). Filter PRs by <code>open</code>, <code>closed</code>, or <code>all</code> and search by title, author, or label. Example: <code>/facebook/react</code>.</dd>
+              <dt><code>/owner/repo/pull/:number</code> (or <code>/pulls/:number</code>)</dt>
+              <dd>Full pull request diff, expandable Markdown description, base/head branch refs, and prev/next PR stepping. Example: <code>/facebook/react/pull/31415</code>.</dd>
+              <dt><code>/owner/repo/commit/:sha</code></dt>
+              <dd>Single commit diff using any 7–40 character hex SHA, with parent/sibling commit stepping. Example: <code>/oven-sh/bun/commit/abc1234</code>.</dd>
+              <dt><code>/owner/repo/compare/:base...:head</code></dt>
+              <dd>Three-dot merge-base comparison showing changes since <code>head</code> diverged from <code>base</code>. Works with branches, slashed refs, and dotted version tags. Examples: <code>/vercel/next.js/compare/main...canary</code>, <code>/owner/repo/compare/v1.0.0...v2.0.0</code>.</dd>
+              <dt><code>/owner/repo/compare/:base..:head</code></dt>
+              <dd>Two-dot direct tip-to-tip comparison between two refs. Example: <code>/owner/repo/compare/main..dev</code>.</dd>
+              <dt><code>/owner/repo/compare/:ownerA:refA...:ownerB:refB</code></dt>
+              <dd>Cross-fork comparison using GitHub's fork-qualified ref syntax. Example: <code>/owner/repo/compare/upstream:main...contributor:feature</code>.</dd>
+            </dl>
+          </article>
+          <article data-topic id="reading-route">
+            <h3>Follow the Wayfinding reading route</h3>
+            <p>Every changed file becomes a numbered station in the left rail. Click a station name to scroll directly to that file card, or click the bullet / <strong>Mark read</strong> button to track your progress in the sub-band progress bar.</p>
+            <ul>
+              <li><strong>Hollow cobalt circle</strong> — unread station.</li>
+              <li><strong>Filled cobalt circle</strong> — station marked read.</li>
+              <li><strong>Black ringed circle</strong> — active station you are currently viewing.</li>
+              <li><strong>Yellow dot with ink keyline</strong> — key file surfaced by deterministic importance ranking.</li>
+            </ul>
+            <p>Switch <strong>Order</strong> between <strong>As committed</strong> and <strong>By importance</strong> to read high-impact source and API changes before lockfiles or tests. Files with more than 300 changed lines start collapsed and expand incrementally to keep large diffs responsive.</p>
+          </article>
+          <article data-topic id="hosted-ai">
+            <h3>Change highlights, AI actions, and quick prompt chips</h3>
+            <p>The right-hand <strong>Study</strong> panel pairs deterministic analysis with optional server-backed AI:</p>
+            <ul>
+              <li><strong>Change highlights</strong> always run without an LLM. They rank key files with reason chips (such as public API, security, or error handling) and click straight to each station. When AI is enabled, <strong>Highlight key changes</strong> adds a ranked AI summary.</li>
+              <li><strong>Explain</strong>, <strong>Review</strong>, and <strong>Summarise</strong> run targeted prompts against the diff, with answers cached by exact commit SHA and model so repeat reads cost zero quota.</li>
+              <li><strong>Ask</strong> accepts free-form questions up to 2,000 characters. Click any quick-win prompt chip below the input to prefill a battle-tested prompt before sending.</li>
+            </ul>
+            <p>The panel flags truncated diffs when GitHub or model-budget limits apply and shows your remaining daily AI quota.</p>
+          </article>
+          <article data-topic id="hosted-shortcuts">
+            <h3>Hosted keyboard shortcuts</h3>
+            <p>Navigate diffs and sibling changes without leaving the keyboard. Press <kbd>?</kbd> anywhere outside a text field to open the in-app shortcuts and quick-reference dialog.</p>
+            <dl class="reference">
+              <dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Step to the next or previous file station in the current reading order.</dd>
+              <dt><kbd>Space</kbd></dt><dd>Toggle the active file station between unread and read.</dd>
+              <dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Jump to the previous or next sibling pull request, commit, or branch comparison.</dd>
+              <dt><kbd>?</kbd></dt><dd>Open the keyboard shortcuts and quick-reference dialog.</dd>
+              <dt><kbd>Esc</kbd></dt><dd>Close an open dialog.</dd>
+            </dl>
+          </article>
+          <article data-topic id="private-repositories">
+            <h3>Browse private repositories</h3>
+            <p>When authentication is enabled on a hosted instance, sign in via WorkOS AuthKit and select <strong>Connect GitHub</strong> from your account menu. Authorize the GitHub integration with the <code>repo</code> scope, then paste any private repository, PR, or commit URL. OAuth tokens are managed by WorkOS Pipes and are never stored in a local database.</p>
+          </article>
+        </section>
+
+        <section class="chapter" id="local-web" aria-labelledby="local-title">
+          <h2 id="local-title">Local web app</h2>
+          <article data-topic id="local-diff">
+            <h3>Launch locally and switch views</h3>
+            <p>Run <code>diffstudy web</code> in your repository, or target another checkout without <code>cd</code>:</p>
+            <pre data-copy="Copy local web UI launch examples"><code>diffstudy web
+diffstudy --repo ~/code/my-app web --port 3100</code></pre>
+            <ul>
+              <li><strong>Local Changes</strong> — unstaged edits in tracked files.</li>
+              <li><strong>Staged</strong> — indexed changes ready for your next commit.</li>
+              <li><strong>History</strong> — recent commits. Click any commit to read it, or click <strong>+</strong> next to two commits (older first) and click <strong>Compare</strong> to inspect the range between them.</li>
+              <li><strong>Branches</strong> — compare any two local or remote branches or switch checkouts.</li>
+            </ul>
+            <p>The header displays the active checkout directory, live LLM provider status, a link to this guide, keyboard shortcuts, and the theme toggle. Click refresh (<kbd>↻</kbd>) after editing files or committing.</p>
+          </article>
+          <article data-topic id="compare-branches">
+            <h3>Compare or switch branches</h3>
+            <p>Open the <strong>Branches</strong> tab, pick a <strong>Base</strong> and <strong>Target</strong> branch, and click <strong>Compare Branches</strong>:</p>
+            <ul>
+              <li><strong>merge-base...target</strong> (triple-dot, default) — shows only what changed on Target since it branched off Base.</li>
+              <li><strong>base..target</strong> (double-dot) — compares the two branch tips directly.</li>
+            </ul>
+            <p>Selecting a remote-tracking branch automatically fetches and creates a local tracking branch first. <strong>Switch</strong> checks out the chosen branch and auto-stashes uncommitted edits when needed; watch the branch notice for details.</p>
+          </article>
+          <article data-topic id="local-chat-export">
+            <h3>AI chat, per-hunk Ask, prompt chips, and zero-key Export</h3>
+            <p>With any diff open, use the toolbar for <strong>Explain Changes</strong>, <strong>Code Review</strong>, <strong>Summary</strong>, or <strong>Export</strong>. Export downloads the active diff as a clean Markdown file even when no LLM is configured.</p>
+            <p>In the right-hand <strong>Ask About Changes</strong> panel, click a quick-win prompt chip above the input to prefill a proven question, or click <strong>Ask</strong> on any hunk header in the diff to target that exact file and hunk.</p>
+          </article>
+          <article data-topic id="web-shortcuts">
+            <h3>Local web shortcuts and chat slash commands</h3>
+            <p>Keyboard navigation: <kbd>a</kbd> / <kbd>d</kbd> or <kbd>←</kbd> / <kbd>→</kbd> cycles views; <kbd>w</kbd> / <kbd>s</kbd> or <kbd>↑</kbd> / <kbd>↓</kbd> moves through History; <kbd>Enter</kbd> opens the active item; <kbd>/</kbd> focuses chat; <kbd>Esc</kbd> closes chat or blurs inputs.</p>
+            <p>Type a slash command in the chat input:</p>
+            <dl class="reference">
+              <dt><code>/explain</code>, <code>/review</code>, <code>/summarize</code></dt><dd>Run AI explanation, code review, or summary on the displayed diff.</dd>
+              <dt><code>/export</code></dt><dd>Download the current diff as Markdown.</dd>
+              <dt><code>/local</code>, <code>/staged</code>, <code>/history</code>, <code>/branches</code></dt><dd>Switch the sidebar view from chat.</dd>
+              <dt><code>/prompts</code>, <code>/docs</code></dt><dd>Show copyable quick-win AI prompts in chat or open these docs.</dd>
+              <dt><code>/clear</code>, <code>/</code></dt><dd>Clear the chat thread or list all available slash commands.</dd>
+            </dl>
+          </article>
+        </section>
+
+        <section class="chapter" id="cli" aria-labelledby="cli-title">
+          <h2 id="cli-title">CLI usage &amp; examples</h2>
+          <article data-topic id="install">
+            <h3>Install DiffStudy</h3>
+            <p>Use the one-line installer for prebuilt binaries, or install the Bun workspace from source:</p>
+            <pre data-copy="Copy the one-line installer"><code>curl -fsSL https://raw.githubusercontent.com/lertsoft/DiffStudy/master/install.sh | bash</code></pre>
+            <pre data-copy="Copy the source install commands"><code>git clone https://github.com/lertsoft/DiffStudy.git
+cd DiffStudy
+bun install
+bun link
+diffstudy --version</code></pre>
+          </article>
+          <article data-topic id="cli-multi-repo">
+            <h3>Target any repository without changing directories</h3>
+            <p>Every command accepts the global <code>-C</code> / <code>--repo &lt;path&gt;</code> flag before the subcommand, falling back to <code>$DIFFSTUDY_REPO</code> and then the current working directory. Use <code>diffstudy --help</code> or <code>diffstudy COMMAND --help</code> for full flags.</p>
+            <pre data-copy="Copy multi-repo CLI examples"><code>diffstudy --repo ~/code/api review --staged
+diffstudy -C ~/code/web history -n 15
+export DIFFSTUDY_REPO=~/code/api
+diffstudy explain</code></pre>
+          </article>
+          <article data-topic id="terminal-dashboard">
+            <h3>Interactive terminal dashboard (<code>diffstudy</code>)</h3>
+            <p>Run <code>diffstudy</code> with no arguments to open the unified Ink TUI dashboard combining Local Changes, Staged Changes, History, Branch Comparison, and AI Chat on one screen.</p>
+            <ul>
+              <li><kbd>Tab</kbd> cycles Local, Staged, and History; <kbd>↑</kbd> / <kbd>↓</kbd> navigates commits or scrolls responses; <kbd>Enter</kbd> opens the selected diff; <kbd>b</kbd> compares branches.</li>
+              <li><kbd>/</kbd> or <kbd>i</kbd> enters chat; <kbd>Esc</kbd> returns to navigation; <kbd>c</kbd> clears chat; <kbd>q</kbd> goes back or quits.</li>
+              <li>TUI slash commands: <code>/explain</code>, <code>/review</code>, <code>/summarize</code>, <code>/export</code>, <code>/compare</code>, <code>/local</code>, <code>/staged</code>, <code>/history</code>, <code>/web</code>, <code>/config</code>, and <code>/update</code>.</li>
+            </ul>
+            <p>In the standalone Go TUI, use <kbd>Tab</kbd> to switch views, <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd> to open commits, <kbd>r</kbd> to refresh, and <kbd>q</kbd> to quit.</p>
+          </article>
+          <article data-topic id="cli-local">
+            <h3><code>local</code> — inspect working-tree or staged diffs</h3>
+            <p>Opens uncommitted changes interactively, or prints colorized terminal diffs with <code>--no-interactive</code>. Pass <code>-s</code> / <code>--staged</code> to view only staged changes.</p>
+            <pre data-copy="Copy local diff CLI examples"><code>diffstudy local
+diffstudy local --staged
+diffstudy local -s --no-interactive</code></pre>
+          </article>
+          <article data-topic id="cli-commit">
+            <h3><code>commit &lt;sha&gt;</code> — inspect or compare commits</h3>
+            <p>Reads a single commit, or compares two revisions with <code>-c</code> / <code>--compare &lt;sha2&gt;</code>. Supports <code>--no-interactive</code> for piping or terminal logs.</p>
+            <pre data-copy="Copy commit diff CLI examples"><code>diffstudy commit HEAD
+diffstudy commit abc1234 --compare def5678
+diffstudy commit HEAD~3 -c HEAD --no-interactive</code></pre>
+          </article>
+          <article data-topic id="cli-branch">
+            <h3><code>branch &lt;branch1&gt; &lt;branch2&gt;</code> — compare two branches</h3>
+            <p>Diffs <code>branch1...branch2</code> interactively or prints directly to stdout with <code>--no-interactive</code>.</p>
+            <pre data-copy="Copy branch diff CLI examples"><code>diffstudy branch main feature/new-auth
+diffstudy branch origin/main HEAD --no-interactive</code></pre>
+          </article>
+          <article data-topic id="cli-explain-review-summary">
+            <h3><code>explain</code>, <code>review</code>, and <code>summary</code> — one-shot AI analysis</h3>
+            <p>Streams an AI explanation, severity-ranked code review, or 2–3 sentence summary for local changes (or indexed changes with <code>-s</code> / <code>--staged</code>). <strong>No API key?</strong> DiffStudy automatically outputs the ready-to-paste prompt (or file summary) so you can paste it into any AI chat.</p>
+            <pre data-copy="Copy explain, review, and summary examples"><code>diffstudy explain
+diffstudy review --staged
+diffstudy summary --staged</code></pre>
+          </article>
+          <article data-topic id="cli-export">
+            <h3><code>export</code> — pipe structured diffs to files or AI tools</h3>
+            <p>Outputs local or staged changes in <code>markdown</code> (default), <code>json</code>, or <code>terminal</code> format with <code>-f</code> / <code>--format</code> and <code>-s</code> / <code>--staged</code>.</p>
+            <pre data-copy="Copy export CLI examples"><code>diffstudy export --staged --format markdown &gt; staged-diff.md
+diffstudy export --staged --format json | jq '.summary'
+diffstudy export -s | pbcopy</code></pre>
+          </article>
+          <article data-topic id="cli-history">
+            <h3><code>history</code> — list recent commits</h3>
+            <p>Prints commit SHAs, dates, subjects, and authors. Control count with <code>-n</code> / <code>--number</code> (default <code>10</code>).</p>
+            <pre data-copy="Copy history CLI examples"><code>diffstudy history
+diffstudy history -n 20</code></pre>
+          </article>
+          <article data-topic id="cli-web">
+            <h3><code>web</code> — start the local web workspace</h3>
+            <p>Starts the loopback REST + Web UI server (default port <code>3000</code>, auto-retries up to 10 consecutive ports if busy) and opens your browser. Override with <code>-p</code> / <code>--port</code>.</p>
+            <pre data-copy="Copy web launch examples"><code>diffstudy web
+diffstudy web -p 3100</code></pre>
+          </article>
+          <article data-topic id="cli-config">
+            <h3><code>config</code> — configure providers and check status</h3>
+            <p>Run <code>diffstudy config</code> for the interactive setup wizard (detects installed CLIs, Ollama/LM Studio models, and migrates <code>~/.difflearn</code> to <code>~/.diffstudy</code>). Pass <code>--status</code> for a non-interactive check.</p>
+            <pre data-copy="Copy config CLI examples"><code>diffstudy config
+diffstudy config --status</code></pre>
+          </article>
+          <article data-topic id="cli-serve">
+            <h3><code>serve</code> — run MCP (stdio or HTTP) and headless API servers</h3>
+            <p>In the Bun edition, <code>serve</code> runs headless integrations on loopback (<code>127.0.0.1</code> by default). In the Go edition, use <code>diffstudy serve-mcp</code> for stdio MCP, <code>diffstudy update</code> for release checks, and <code>diffstudy completion --help</code> for shell completions.</p>
+            <pre data-copy="Copy serve CLI examples"><code>diffstudy serve --mcp
+diffstudy serve --mcp-http -p 3333
+diffstudy serve --api -p 3000</code></pre>
+          </article>
+        </section>
+
+        <section class="chapter" id="agent-prompts" aria-labelledby="agent-prompts-title">
+          <h2 id="agent-prompts-title">AI agent prompts &amp; quick wins</h2>
+          <p>Paste any prompt into DiffStudy’s <strong>Ask</strong> field, pair it with <code>diffstudy export --staged</code>, or send it directly to an MCP-connected coding agent (Claude Code, Cursor, Codex, Gemini CLI). Every prompt demands file/hunk citations so answers stay verifiable.</p>
+          <div class="prompt-filters" role="toolbar" aria-label="Filter prompts by goal">
+            <button type="button" data-prompt-filter="all" aria-pressed="true">All (11)</button>
+            <button type="button" data-prompt-filter="understand" aria-pressed="false">Understand</button>
+            <button type="button" data-prompt-filter="review" aria-pressed="false">Review &amp; Security</button>
+            <button type="button" data-prompt-filter="ship" aria-pressed="false">Ship &amp; Docs</button>
+            <button type="button" data-prompt-filter="mcp" aria-pressed="false">MCP Agents</button>
+          </div>
+
+          <article data-topic data-prompt-category="understand" id="prompt-orientation">
+            <h3>Get oriented in 60 seconds</h3>
+            <p><strong>When to use:</strong> First glance at an unfamiliar pull request or large commit.</p>
+            <blockquote data-copy="Copy the 60-second orientation prompt">Explain this diff in plain language. Give me the goal in one sentence, the top three files I should read first in order, and every user-visible behavior change. Cite exact file paths and hunks, and explicitly mark any inferred intent as an inference.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="understand" id="prompt-architecture">
+            <h3>Trace data flow and architecture impact</h3>
+            <p><strong>When to use:</strong> Understanding how a change crosses module boundaries, state, or public contracts.</p>
+            <blockquote data-copy="Copy the architecture walkthrough prompt">Trace the end-to-end data flow introduced or modified by this diff: inputs, validation, state mutations, side effects, and outputs. List which callers or downstream modules could be affected and call out any invariants that changed, citing specific files and hunks.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="review" id="prompt-bug-hunt">
+            <h3>Hunt bugs, edge cases, and regressions</h3>
+            <p><strong>When to use:</strong> Pre-merge review focused on real defects instead of formatting nitpicks.</p>
+            <blockquote data-copy="Copy the bug-hunt prompt">Review this diff strictly for concrete bugs, regressions, and edge cases: null or empty inputs, async race conditions, partial failure handling, off-by-one errors, stale state, or resource leaks. Skip style nitpicks. Rank findings by severity (Critical, Important, Minor) and cite the exact file and hunk for each.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="review" id="prompt-security">
+            <h3>Audit security and trust boundaries</h3>
+            <p><strong>When to use:</strong> Any diff touching auth, cookies, HTTP routes, filesystem paths, shell execution, or user input.</p>
+            <blockquote data-copy="Copy the security audit prompt">Audit this diff for security and trust-boundary issues: authentication and authorization checks, injection or XSS risks, path traversal, SSRF, CORS/Origin validation, secret exposure, and rate-limit or quota bypasses. For each concern, cite the exact file and hunk, describe the attack vector, and propose the minimal fix.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="review" id="prompt-test-plan">
+            <h3>Build the smallest high-signal test plan</h3>
+            <p><strong>When to use:</strong> Checking what still needs test coverage before opening or approving a PR.</p>
+            <blockquote data-copy="Copy the test-plan prompt">Using this diff, propose up to four high-signal tests for changed behavior and failure paths. For each test, state the setup, action, and expected assertion, cite the motivating file and hunk, and note whether an equivalent test is already present in the diff.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="ship" id="prompt-pr-description">
+            <h3>Draft a crisp pull request description</h3>
+            <p><strong>When to use:</strong> Turning staged changes or a branch comparison into a review-ready PR description.</p>
+            <blockquote data-copy="Copy the PR description prompt">Draft a clear PR title and a concise Markdown description with Summary, Key Changes, Breaking or Migration Notes, and Verification sections. Ground every bullet strictly in this diff. For checks you cannot confirm were executed, list them under Verification as “To verify”.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="ship" id="prompt-commit-message">
+            <h3>Write a Conventional Commit message</h3>
+            <p><strong>When to use:</strong> Summarizing staged work right before running <code>git commit</code>.</p>
+            <blockquote data-copy="Copy the commit message prompt">Write a Conventional Commit message for this diff: a subject line under 72 characters in type(scope): description format, followed by a blank line and 2–4 concise bullets explaining what changed and why. Base every detail strictly on the diff.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="ship" id="prompt-breaking-changes">
+            <h3>Identify breaking changes and migration steps</h3>
+            <p><strong>When to use:</strong> Before releasing a package update, API change, or CLI flag rename.</p>
+            <blockquote data-copy="Copy the breaking changes prompt">Inspect this diff for any breaking changes to exported functions, REST endpoints, CLI flags, environment variables, or config files. If any exist, list each one with a short before/after migration snippet. If none exist, explicitly confirm the diff appears backward compatible.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="ship" id="prompt-release-note">
+            <h3>Write a user-facing release note</h3>
+            <p><strong>When to use:</strong> Drafting changelog entries for release tags or stakeholder updates.</p>
+            <blockquote data-copy="Copy the release-note prompt">Write a two-sentence release note describing what a user will notice from this change. Mention required user action only if the diff clearly demands it. If the change is purely internal, write a one-sentence engineering changelog entry instead.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="mcp" id="prompt-mcp-staged">
+            <h3>MCP agent: pre-commit staged gatekeeper</h3>
+            <p><strong>When to use:</strong> In Claude Code, Cursor, or Codex with the DiffStudy MCP server connected before committing.</p>
+            <blockquote data-copy="Copy the MCP staged gatekeeper prompt">Call DiffStudy’s get_local_diff tool with staged set to true and format set to markdown (pass the repo absolute path if needed). Check the staged diff for accidental debug logs, hardcoded secrets, broken imports, unintended edits, and missing tests. Report a short summary and up to five concrete findings with file paths and hunks. Do not modify any files or git state.</blockquote>
+          </article>
+
+          <article data-topic data-prompt-category="mcp" id="prompt-mcp-branch">
+            <h3>MCP agent: branch-to-main merge readiness review</h3>
+            <p><strong>When to use:</strong> Asking your coding agent to review an entire feature branch before opening a PR.</p>
+            <blockquote data-copy="Copy the MCP branch readiness prompt">Call DiffStudy’s get_branch_diff tool comparing main to my current branch in markdown format, and call get_commit_history with limit 15. Give me: (1) a concise narrative of the branch, (2) the riskiest hunks to double-check, (3) any missing tests or docs, and (4) a ready-to-paste PR summary. Leave the repository untouched.</blockquote>
+          </article>
+        </section>
+
+        <section class="chapter" id="integrations" aria-labelledby="integrations-title">
+          <h2 id="integrations-title">MCP &amp; REST APIs</h2>
+          <article data-topic id="mcp-setup">
+            <h3>Connect an MCP client (stdio or stateless Streamable HTTP)</h3>
+            <p>Add DiffStudy to Claude Code, Cursor, or any MCP host using the stdio transport (use <code>["serve-mcp"]</code> for the Go binary, or the absolute binary path if <code>diffstudy</code> is not on the client's <code>PATH</code>):</p>
+            <pre data-copy="Copy stdio MCP configuration"><code>{
+  "mcpServers": {
+    "diffstudy": {
+      "command": "diffstudy",
+      "args": ["serve", "--mcp"]
+    }
+  }
+}</code></pre>
+            <p>DiffStudy also ships a <strong>stateless Streamable HTTP MCP server</strong> implementing spec <code>2026-07-28</code> (no session handshake, header routing via <code>MCP-Protocol-Version</code>, <code>Mcp-Method</code>, and <code>Mcp-Name</code>):</p>
+            <pre data-copy="Copy stateless HTTP MCP examples"><code>diffstudy serve --mcp-http -p 3333
+
+curl -s http://127.0.0.1:3333/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: server/discover' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"server/discover"}'
+
+curl -s http://127.0.0.1:3333/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: tools/call' \
+  -H 'Mcp-Name: get_local_diff' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_local_diff","arguments":{"staged":true,"format":"markdown"}}}'</code></pre>
+          </article>
+
+          <article data-topic id="mcp-tools">
+            <h3>MCP tools and resources</h3>
+            <p>Every tool accepts an optional absolute <code>repo</code> path so one server can inspect multiple checkouts. Diff-reading tools accept <code>format</code>: <code>"markdown"</code> (default), <code>"json"</code>, or <code>"raw"</code>.</p>
+            <dl class="reference">
+              <dt><code>get_local_diff({ staged?, format?, repo? })</code></dt><dd>Return uncommitted working-tree or staged changes.</dd>
+              <dt><code>get_commit_diff({ commit1, commit2?, format?, repo? })</code></dt><dd>Return the diff for <code>commit1</code> or the range <code>commit1..commit2</code>.</dd>
+              <dt><code>get_branch_diff({ branch1, branch2, format?, repo? })</code></dt><dd>Compare two branches (<code>branch1...branch2</code>).</dd>
+              <dt><code>get_commit_history({ limit?, repo? })</code></dt><dd>List recent commits (default <code>limit: 10</code>).</dd>
+              <dt><code>explain_diff({ staged?, repo? })</code></dt><dd>Explain local/staged changes using the configured LLM (returns the prompt if no LLM is configured).</dd>
+              <dt><code>review_diff({ staged?, repo? })</code></dt><dd>Run a severity-ranked AI code review of local/staged changes.</dd>
+              <dt><code>ask_about_diff({ question, staged?, repo? })</code></dt><dd>Answer a specific <code>question</code> grounded in the current diff.</dd>
+              <dt>Resource <code>diff://local</code></dt><dd>Current unstaged working-directory changes as <code>text/markdown</code>.</dd>
+              <dt>Resource <code>diff://staged</code></dt><dd>Current staged index changes as <code>text/markdown</code>.</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="local-rest">
+            <h3>Local REST API</h3>
+            <p>Start with <code>diffstudy serve --api -p 3000</code> (or <code>diffstudy web</code>). Loopback-only by default. Pass <code>?repo=/abs/path</code> on GET requests or <code>"repo": "/abs/path"</code> in POST JSON bodies to target any repo under allowed roots.</p>
+            <pre data-copy="Copy local REST API examples"><code>curl 'http://127.0.0.1:3000/diff/local?staged=true&amp;format=markdown'
+curl 'http://127.0.0.1:3000/diff/branch?base=main&amp;target=feature/auth&amp;mode=triple'
+curl -X POST http://127.0.0.1:3000/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"staged":true,"question":"What edge cases could break here?"}'</code></pre>
+            <dl class="reference">
+              <dt><code>GET /</code></dt><dd>Returns JSON server status, version, <code>llmAvailable</code>, <code>llmProvider</code>, and <code>cwd</code> (serves the web UI when <code>Accept</code> includes <code>text/html</code>).</dd>
+              <dt><code>GET /docs</code></dt><dd>Serves this documentation guide offline.</dd>
+              <dt><code>GET /branches</code></dt><dd>Lists local and remote branches plus <code>currentBranch</code>.</dd>
+              <dt><code>GET /history?limit=10</code></dt><dd>Returns recent commit metadata and changed file lists.</dd>
+              <dt><code>GET /diff/local?staged=false&amp;format=json|markdown|raw</code></dt><dd>Returns working-tree or staged diff.</dd>
+              <dt><code>GET /diff/commit/:sha?compare=:sha2&amp;format=json|markdown</code></dt><dd>Returns a single commit diff or comparison range.</dd>
+              <dt><code>GET /diff/branch?base=A&amp;target=B&amp;mode=triple|double</code></dt><dd>Compares two branches (alias: <code>GET /diff/branch/:b1/:b2</code>). Localizes remote refs automatically under a repo lock.</dd>
+              <dt><code>POST /branch/switch</code></dt><dd>Body: <code>{ branch, autoStash?: true, repo? }</code>. Checks out a branch safely with optional auto-stashing.</dd>
+              <dt><code>POST /explain</code>, <code>/review</code>, <code>/summary</code>, <code>/ask</code></dt><dd>Body supports <code>staged</code>, <code>commit</code> (or <code>sha1..sha2</code>), <code>branchBase</code> + <code>branchTarget</code> + <code>branchMode</code>, <code>repo</code>, and <code>question</code> (required on <code>/ask</code>).</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="hosted-rest">
+            <h3>Hosted REST API (<code>/api/v1/*</code>)</h3>
+            <p>Read-only GitHub-backed endpoints with strict validation, caching, rate limits, and bounded AI spend. Same-origin CORS and strict CSP apply.</p>
+            <pre data-copy="Copy hosted REST API examples"><code>curl 'https://diff.study/api/v1/resolve?url=https://github.com/facebook/react/pull/31415'
+curl 'https://diff.study/api/v1/repos/facebook/react/pulls/31415/diff'
+curl -X POST https://diff.study/api/v1/ai \
+  -H 'Content-Type: application/json' \
+  -d '{"action":"summary","target":{"kind":"pull","owner":"facebook","repo":"react","number":31415}}'</code></pre>
+            <dl class="reference">
+              <dt><code>GET /healthz</code>, <code>GET /metrics</code></dt><dd>Health/rate-limit probe and optional JSON telemetry snapshot (when <code>DIFFSTUDY_METRICS_ENABLED=true</code>).</dd>
+              <dt><code>GET /api/v1/meta</code>, <code>/session</code>, <code>/me/repos</code></dt><dd>Server limits and AI quota, authenticated viewer + GitHub connection status, and accessible repositories for a connected user.</dd>
+              <dt><code>GET /api/v1/resolve?url=…</code></dt><dd>Validates a pasted GitHub URL or <code>owner/repo</code> and returns its canonical hosted path.</dd>
+              <dt><code>GET /api/v1/repos/:owner/:repo</code></dt><dd>Repository metadata. Sub-resources: <code>/commits?ref=&amp;limit=</code>, <code>/branches?limit=</code>, <code>/pulls?state=open|closed|all&amp;limit=</code>, <code>/pulls/:number</code>.</dd>
+              <dt><code>GET /api/v1/repos/:owner/:repo/pulls/:number/diff</code></dt><dd>Parsed PR diff plus deterministic <code>highlights</code> and truncation metadata.</dd>
+              <dt><code>GET /api/v1/repos/:owner/:repo/commit/:sha/diff</code></dt><dd>Parsed commit diff plus <code>highlights</code>.</dd>
+              <dt><code>GET /api/v1/repos/:owner/:repo/compare?base=&amp;head=&amp;separator=...</code></dt><dd>Parsed two-dot or three-dot comparison diff (supports cross-fork refs).</dd>
+              <dt><code>GET /api/v1/repos/:owner/:repo/neighbors?kind=pull|commit|branch</code></dt><dd>Prev/next navigation links for sibling PRs, commits, or branches.</dd>
+              <dt><code>POST /api/v1/ai</code></dt><dd>Body: <code>{ action: "explain"|"review"|"summary"|"ask"|"highlights", target, question? }</code>. Re-fetches the diff server-side and caches responses by content key.</dd>
+            </dl>
+          </article>
+        </section>
+
+        <section class="chapter" id="functions-reference" aria-labelledby="functions-title">
+          <h2 id="functions-title">Functions reference</h2>
+          <p>DiffStudy is structured as three TypeScript workspace packages — <code>@diffstudy/shared</code>, <code>@diffstudy/local</code>, and <code>@diffstudy/hosted</code> — so you can call git extraction, diff parsing, prompt generation, LLM streaming, route validation, and file ranking programmatically.</p>
+          <pre data-copy="Copy programmatic TypeScript usage example"><code>import { GitExtractor, DiffFormatter } from '@diffstudy/shared/git';
+import { loadConfig } from '@diffstudy/shared/config';
+import { LLMClient, SYSTEM_PROMPT, createReviewPrompt } from '@diffstudy/shared/llm';
+
+const git = new GitExtractor(process.cwd());
+const diffs = await git.getLocalDiff({ staged: true });
+const llm = new LLMClient(loadConfig());
+const reply = await llm.chat([
+  { role: 'system', content: SYSTEM_PROMPT },
+  { role: 'user', content: createReviewPrompt(diffs) },
+]);
+console.log(reply.content);</code></pre>
+
+          <article data-topic id="fn-git-extractor">
+            <h3><code>@diffstudy/shared/git</code> — <code>GitExtractor</code></h3>
+            <p>Wraps <code>simple-git</code> with bounded concurrency (<code>maxConcurrentProcesses: 6</code>) and returns structured <code>ParsedDiff[]</code> objects.</p>
+            <dl class="reference fn-reference">
+              <dt><code>new GitExtractor(repoPath?: string)</code></dt><dd>Create an extractor bound to <code>repoPath</code> (defaults to <code>process.cwd()</code>).</dd>
+              <dt><code>getLocalDiff(options?: DiffOptions): Promise&lt;ParsedDiff[]&gt;</code></dt><dd>Extract unstaged or staged (<code>{ staged: true, context?: 3 }</code>) working-tree diffs.</dd>
+              <dt><code>getAllLocalChanges(): Promise&lt;{ staged: ParsedDiff[]; unstaged: ParsedDiff[] }&gt;</code></dt><dd>Fetch both staged and unstaged diffs in parallel.</dd>
+              <dt><code>getCommitDiff(commit1: string, commit2?: string): Promise&lt;ParsedDiff[]&gt;</code></dt><dd>Diff a single commit (<code>commit1^..commit1</code>) or a commit range (<code>commit1..commit2</code>).</dd>
+              <dt><code>getBranchDiff(base: string, target: string, mode?: 'triple' | 'double'): Promise&lt;ParsedDiff[]&gt;</code></dt><dd>Diff two branches using merge-base (<code>base...target</code>) or direct tip comparison (<code>base..target</code>).</dd>
+              <dt><code>getFileDiff(filePath: string, commit?: string): Promise&lt;ParsedDiff[]&gt;</code></dt><dd>Extract the diff for a single file path in the working tree or a specific commit.</dd>
+              <dt><code>getCommitHistory(limit?: number): Promise&lt;CommitInfo[]&gt;</code></dt><dd>Return recent commits (default <code>20</code>) with hash, date, message, author, and touched files.</dd>
+              <dt><code>getBranches(): Promise&lt;BranchInfo[]&gt;</code> &amp; <code>getBranchesDetailed(): Promise&lt;BranchEntry[]&gt;</code></dt><dd>List branches; the detailed form includes local/remote kind, tracking ref, commit SHA, and <code>needsLocalization</code>.</dd>
+              <dt><code>getCurrentBranch(): Promise&lt;string&gt;</code></dt><dd>Return the active branch name.</dd>
+              <dt><code>resolveLocalBranches(branchRefs: string[]): Promise&lt;Array&lt;EnsureBranchResult | null&gt;&gt;</code></dt><dd>Resolve already-local refs without mutating git state or fetching remotes.</dd>
+              <dt><code>ensureLocalBranch(branchRef: string): Promise&lt;EnsureBranchResult&gt;</code></dt><dd>Fetch and create a local tracking branch when a remote ref has no local counterpart.</dd>
+              <dt><code>switchBranch(branchRef: string, options?: SwitchBranchOptions): Promise&lt;SwitchBranchResult&gt;</code></dt><dd>Check out a local or remote branch with optional <code>{ autoStash: true }</code> protection.</dd>
+              <dt><code>getRawDiff(mode: 'local' | 'staged' | 'commit' | 'branch', options?): Promise&lt;string&gt;</code></dt><dd>Return the raw unified diff text directly from git.</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="fn-parser-formatter">
+            <h3><code>@diffstudy/shared/git</code> — <code>DiffParser</code> &amp; <code>DiffFormatter</code></h3>
+            <p>Pure parsing and rendering utilities exported from <code>@diffstudy/shared/git</code>, <code>./git/parser</code>, and <code>./git/formatter</code>.</p>
+            <dl class="reference fn-reference">
+              <dt><code>DiffParser.parse(rawDiff: string): ParsedDiff[]</code></dt><dd>Parse unified <code>git diff</code> text into files, hunks, typed lines (<code>add</code> / <code>delete</code> / <code>context</code>), line numbers, binary/rename flags, and addition/deletion counts.</dd>
+              <dt><code>DiffParser.getStats(diffs: ParsedDiff[]): DiffStats</code></dt><dd>Aggregate total file count, additions, and deletions.</dd>
+              <dt><code>DiffParser.toUnifiedFormat(diff: ParsedDiff): string</code></dt><dd>Serialize a single <code>ParsedDiff</code> back into unified diff format.</dd>
+              <dt><code>DiffFormatter.toTerminal(diffs, options?: FormatterOptions): string</code></dt><dd>Render ANSI-colored terminal output with optional line numbers and file stats.</dd>
+              <dt><code>DiffFormatter.toMarkdown(diffs, options?: FormatterOptions): string</code></dt><dd>Render structured Markdown with fenced <code>diff</code> blocks for LLM prompts and exports.</dd>
+              <dt><code>DiffFormatter.toObject(diffs): { summary: DiffSummary; files: ParsedDiff[] }</code></dt><dd>Build the API JSON payload directly without double serialization.</dd>
+              <dt><code>DiffFormatter.toJSON(diffs): string</code></dt><dd>Serialize <code>toObject(diffs)</code> as pretty-printed JSON.</dd>
+              <dt><code>DiffFormatter.toSummary(diffs): string</code></dt><dd>Render a compact plain-text file list and <code>+add -del</code> count.</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="fn-repo-helpers">
+            <h3><code>@diffstudy/shared/git</code> — Multi-repo &amp; lock helpers</h3>
+            <dl class="reference fn-reference">
+              <dt><code>resolveRepoDir(input?: string): string</code></dt><dd>Resolve an explicit path, <code>DIFFSTUDY_REPO</code>, or <code>process.cwd()</code> and verify the directory exists.</dd>
+              <dt><code>resolveAllowedRepoDir(input?, defaultRepo?, allowedRoots?): string</code></dt><dd>Resolve real paths and enforce that HTTP callers stay inside the default repo or <code>DIFFSTUDY_ALLOWED_REPO_ROOTS</code>.</dd>
+              <dt><code>findGitRoot(dir: string): string | null</code> &amp; <code>assertGitRepository(dir: string): void</code></dt><dd>Walk parent directories for <code>.git</code> (supports normal clones, submodules, and linked worktrees).</dd>
+              <dt><code>getGitExtractor(repo?: string): GitExtractor</code></dt><dd>Return a cached LRU extractor (capped at <code>MAX_CACHED_EXTRACTORS = 32</code>). Paired with <code>gitExtractorCacheSize()</code> and <code>clearGitExtractorCache()</code>.</dd>
+              <dt><code>resolveGitRepoIdentity(repoDir: string): string</code></dt><dd>Canonicalize subdirectories, symlinks, and linked worktrees to one shared git common-dir key.</dd>
+              <dt><code>withRepoMutationLock&lt;T&gt;(repoDir: string, fn: () =&gt; Promise&lt;T&gt;): Promise&lt;T&gt;</code></dt><dd>Serialize mutating git operations (branch switches, auto-stashing, tracking branch creation) per canonical repo identity.</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="fn-llm">
+            <h3><code>@diffstudy/shared/llm</code> — <code>LLMClient</code> &amp; prompt builders</h3>
+            <dl class="reference fn-reference">
+              <dt><code>new LLMClient(config: Config)</code></dt><dd>Unified client supporting OpenAI, Anthropic, Google AI, Ollama, LM Studio, Gemini CLI, Claude Code, Codex, and Cursor CLI.</dd>
+              <dt><code>llm.chat(messages: ChatMessage[], options?: ChatOptions): Promise&lt;LLMResponse&gt;</code></dt><dd>Send a chat completion request with optional <code>AbortSignal</code> cancellation and token usage reporting.</dd>
+              <dt><code>llm.streamChat(messages: ChatMessage[]): AsyncGenerator&lt;string&gt;</code></dt><dd>Stream response chunks for terminal CLI commands and interactive TUI views.</dd>
+              <dt><code>SYSTEM_PROMPT</code></dt><dd>Default DiffStudy system instruction defining code-reviewer tone and Markdown output rules.</dd>
+              <dt><code>createExplainPrompt(diffs: ParsedDiff[]): string</code></dt><dd>Build a structured explanation prompt from parsed diffs.</dd>
+              <dt><code>createReviewPrompt(diffs: ParsedDiff[]): string</code></dt><dd>Build a severity-grouped code review prompt (critical, important, minor).</dd>
+              <dt><code>createSummaryPrompt(diffs: ParsedDiff[]): string</code></dt><dd>Build a 2–3 sentence summary prompt.</dd>
+              <dt><code>createQuestionPrompt(diffs: ParsedDiff[], question: string): string</code></dt><dd>Attach full diff Markdown context to a user question.</dd>
+              <dt><code>createLineQuestionPrompt(diff: ParsedDiff, hunkIndex: number, question: string): string</code></dt><dd>Scope a question to a single file and hunk index.</dd>
+              <dt><code>createImpactPrompt(diffs: ParsedDiff[]): string</code></dt><dd>Build an impact-analysis prompt checking affected functionality, breaking changes, tests, and dependencies.</dd>
+              <dt><code>createHighlightsPrompt(diffs: ParsedDiff[]): string</code></dt><dd>Build a strict-JSON key-file highlights prompt ordered by behavioral, API, and security importance.</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="fn-config-env-net">
+            <h3><code>@diffstudy/shared/config</code>, <code>./env</code>, &amp; <code>./net</code></h3>
+            <dl class="reference fn-reference">
+              <dt><code>loadConfig(options?: LoadConfigOptions): Config</code></dt><dd>Merge <code>~/.diffstudy</code> (with per-key fallback to <code>~/.difflearn</code>) and environment variables. Options: <code>quiet</code> and <code>skipConfigFile</code> (used by hosted mode).</dd>
+              <dt><code>isLLMAvailable(config: Config): boolean</code></dt><dd>Return <code>true</code> when a CLI provider, Ollama/LM Studio, or non-empty API key is ready.</dd>
+              <dt><code>detectProvider(): LLMProvider | null</code> &amp; <code>detectCLIProvider(): Promise&lt;LLMProvider | null&gt;</code></dt><dd>Auto-detect configured API keys or installed CLI tools (<code>gemini</code>, <code>claude</code>, <code>codex</code>, Cursor <code>agent</code>).</dd>
+              <dt><code>isCLIAvailable(command)</code>, <code>isCursorAgentAvailable()</code>, <code>isLocalProvider(provider)</code>, <code>providerDefaultBaseUrl(provider)</code></dt><dd>Provider capability checks and default local endpoint resolution.</dd>
+              <dt><code>getCLICommand</code>, <code>getCLIAuthCommand</code>, <code>getCLIAuthHint</code>, <code>getCLIAuthStatusCommand</code></dt><dd>Inspect binary names, login commands, and auth hints per CLI provider.</dd>
+              <dt><code>configFilePaths()</code>, <code>setConfigFileSource(source)</code>, <code>migrateLegacyConfigFile()</code>, <code>needsConfigMigration()</code></dt><dd>Inspect and migrate <code>~/.difflearn</code> to <code>~/.diffstudy</code> while preserving file permissions.</dd>
+              <dt><code>readEnv(name, env?)</code>, <code>legacyEnvName(name)</code>, <code>noteLegacySetting(name)</code>, <code>legacySettingsUsed()</code>, <code>setLegacyNoticeSuppressed(bool)</code>, <code>resetLegacyEnvState()</code></dt><dd>Read <code>DIFFSTUDY_*</code> environment variables with automatic <code>DIFFLEARN_*</code> fallback and once-per-run deprecation warnings.</dd>
+              <dt><code>resolveBindHost(explicit?)</code>, <code>parseAllowedOrigins(raw?)</code>, <code>defaultAllowedOrigins()</code>, <code>isOriginAllowed(origin, allowed?)</code>, <code>isLoopbackHostname(host)</code>, <code>parsePort(value, fallback)</code></dt><dd>Loopback binding, DNS-rebinding origin protection, and strict TCP port validation.</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="fn-local-package">
+            <h3><code>@diffstudy/local</code> — API, MCP &amp; update functions</h3>
+            <dl class="reference fn-reference">
+              <dt><code>createAPIApp(options?: APIServerOptions)</code> &amp; <code>startAPIServer(port?, options?)</code></dt><dd>Construct the Hono REST/Web UI app (with origin guard and embedded assets) or start listening on loopback with port retry.</dd>
+              <dt><code>createMCPHandlers(deps?)</code> &amp; <code>startMCPServer(options?)</code></dt><dd>Build reusable MCP handlers (<code>listTools</code>, <code>callTool</code>, <code>listResources</code>, <code>readResource</code>) or run the stdio MCP server.</dd>
+              <dt><code>createMCPHttpApp(options?: MCPHttpOptions)</code> &amp; <code>startMCPHttpServer(port?, options?)</code></dt><dd>Build or serve the stateless Streamable HTTP MCP transport (protocol <code>2026-07-28</code>).</dd>
+              <dt><code>getCurrentVersion()</code>, <code>getLatestRelease()</code>, <code>checkForUpdates()</code>, <code>getInstallationType()</code>, <code>getUpdateCommand()</code>, <code>formatUpdateMessage(info)</code></dt><dd>Check GitHub Releases and format binary vs. source update instructions.</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="fn-hosted-package">
+            <h3><code>@diffstudy/hosted</code> — Hosted server, routing, ranking &amp; quota</h3>
+            <dl class="reference fn-reference">
+              <dt><code>createHostedApp(deps?: HostedServerDeps)</code> &amp; <code>startHostedServer(deps?)</code></dt><dd>Create the Hono hosted service (with CSP, versioned assets, GitHub client, AI service, and optional WorkOS AuthKit) or start serving.</dd>
+              <dt><code>loadHostedConfig(env?)</code> &amp; <code>publicOrigin(config)</code></dt><dd>Strictly validate all hosted environment variables at startup and compute canonical origin URLs.</dd>
+              <dt><code>parseHostedPath(pathname)</code>, <code>resolveUserInput(input)</code>, <code>routeToPath(route)</code>, <code>parseCompareSpec(spec)</code>, <code>splitQualifiedRef(value)</code></dt><dd>Strict URL grammar parsing and canonical path rendering for repos, PRs, commits, and compares (with <code>docs</code> and app paths reserved).</dd>
+              <dt><code>isValidOwner</code>, <code>isValidRepoName</code>, <code>isValidSha</code>, <code>isValidRef</code>, <code>describeUnsupported(reason)</code></dt><dd>Input validators protecting upstream GitHub calls and cache keys.</dd>
+              <dt><code>rankFiles(files: ParsedDiff[]): Highlights</code></dt><dd>Deterministically score and rank changed files into categories (<code>source</code>, <code>config</code>, <code>ci</code>, <code>test</code>, <code>docs</code>, <code>deps</code>, <code>generated</code>, <code>asset</code>) with human-readable reason chips.</dd>
+              <dt><code>resolvePullNeighbors</code>, <code>resolveCommitNeighbors</code>, <code>resolveBranchNeighbors</code>, <code>defaultPullListState</code></dt><dd>Compute prev/next change stepper metadata from sibling GitHub listings.</dd>
+              <dt><code>selectDiffForModel(diffs, maxBytes, options?): DiffBudget</code></dt><dd>Trim diffs into a strict byte budget (capping any single file at 25% of the budget so lockfiles never crowd out code).</dd>
+              <dt><code>AiService</code>, <code>GitHubClient</code>, <code>MemoryCache</code>, <code>RateLimiter</code>, <code>ConcurrencyLimiter</code>, <code>SpendTracker</code>, <code>clientKey</code>, <code>createAuthService</code></dt><dd>Core hosted services for cached GitHub fetches, bounded AI execution, proxy-aware client identity, and WorkOS AuthKit + Pipes sessions.</dd>
+            </dl>
+          </article>
+        </section>
+
+        <section class="chapter" id="ai-config" aria-labelledby="ai-config-title">
+          <h2 id="ai-config-title">AI &amp; configuration</h2>
+          <article data-topic id="local-providers">
+            <h3>Connect a local AI provider</h3>
+            <p>Run <code>diffstudy config</code> in the Bun edition to pick a provider and save settings to <code>~/.diffstudy</code> (environment variables always override the file):</p>
+            <ul>
+              <li><strong>Existing subscriptions (CLI providers, no API billing):</strong> <code>gemini-cli</code> (<code>gemini</code>), <code>claude-code</code> (<code>claude</code>), <code>codex</code> (<code>codex login</code>), and <code>cursor-cli</code> (<code>agent login</code>).</li>
+              <li><strong>Local &amp; private models:</strong> <code>ollama</code> (default <code>http://localhost:11434/v1</code>) and <code>lmstudio</code> (default <code>http://localhost:1234/v1</code>).</li>
+              <li><strong>Cloud API keys:</strong> <code>openai</code> (<code>OPENAI_API_KEY</code>), <code>anthropic</code> (<code>ANTHROPIC_API_KEY</code>), and <code>google</code> (<code>GOOGLE_AI_API_KEY</code>).</li>
+            </ul>
+            <p>Run <code>diffstudy config --status</code> to confirm the resolved provider, model, and availability. When AI is invoked, DiffStudy sends the selected diff to that provider — pick Ollama or LM Studio to keep code strictly on your machine.</p>
+          </article>
+
+          <article data-topic id="env-reference">
+            <h3>Environment variables reference</h3>
+            <p>Every <code>DIFFSTUDY_*</code> variable falls back to its legacy <code>DIFFLEARN_*</code> name (and <code>~/.diffstudy</code> falls back per key to <code>~/.difflearn</code>).</p>
+            <dl class="reference">
+              <dt><code>DIFFSTUDY_LLM_PROVIDER</code>, <code>DIFFSTUDY_MODEL</code>, <code>DIFFSTUDY_BASE_URL</code></dt><dd>Select the LLM provider, model override, and custom OpenAI-compatible endpoint.</dd>
+              <dt><code>DIFFSTUDY_TEMPERATURE</code>, <code>DIFFSTUDY_MAX_TOKENS</code></dt><dd>Model sampling temperature (default <code>0.3</code>) and max output tokens (default <code>4096</code>).</dd>
+              <dt><code>DIFFSTUDY_REPO</code></dt><dd>Default local repository path for CLI, API, and MCP commands.</dd>
+              <dt><code>DIFFSTUDY_HOST</code>, <code>DIFFSTUDY_ALLOWED_ORIGINS</code>, <code>DIFFSTUDY_ALLOWED_REPO_ROOTS</code></dt><dd>Local API / HTTP MCP bind address (default <code>127.0.0.1</code>), extra allowed browser origins, and extra directory roots permitted for <code>?repo=</code> requests.</dd>
+              <dt><code>PORT</code>, <code>GITHUB_TOKEN</code>, <code>DIFFSTUDY_PUBLIC_HOST</code></dt><dd>Hosted server port (default <code>8080</code>), GitHub API token (raises quota from 60 to 5,000 req/hr), and public canonical domain.</dd>
+              <dt><code>DIFFSTUDY_AI_ENABLED</code>, <code>DIFFSTUDY_HOSTED_PROVIDER</code>, <code>DIFFSTUDY_HOSTED_MODEL</code></dt><dd>Toggle hosted AI and pin provider/model server-side (CLI subscription providers are disabled in hosted mode).</dd>
+              <dt><code>DIFFSTUDY_AI_PER_DAY_PER_IP</code>, <code>DIFFSTUDY_DAILY_AI_SPEND_USD</code>, <code>DIFFSTUDY_RPM_PER_IP</code></dt><dd>Hosted per-client daily AI quota (default <code>5</code>), global daily spend cap (default <code>$5</code>), and API rate limit (default <code>120/min</code>).</dd>
+              <dt><code>DIFFSTUDY_AUTH_ENABLED</code>, <code>WORKOS_API_KEY</code>, <code>WORKOS_CLIENT_ID</code>, <code>WORKOS_COOKIE_PASSWORD</code></dt><dd>Enable WorkOS AuthKit sign-in and GitHub Pipes for private repository browsing.</dd>
+              <dt><code>DIFFSTUDY_TRUST_PROXY</code>, <code>DIFFSTUDY_TRUSTED_PROXY_HOPS</code></dt><dd>Extract real client IPs safely behind Render, Fly.io, or reverse proxies.</dd>
+            </dl>
+          </article>
+
+          <article data-topic id="hosted-providers">
+            <h3>Hosted AI availability and quotas</h3>
+            <p>The hosted operator configures the provider, pinned model, per-client daily quota, and daily spend cap. Failed or timed-out requests refund quota, and repeated requests on the same commit serve from cache. Even when hosted AI is off or exhausted, the Wayfinding route, deterministic Change highlights, and copyable prompts stay available.</p>
+          </article>
+        </section>
+
+        <section class="chapter" id="troubleshooting" aria-labelledby="troubleshooting-title">
+          <h2 id="troubleshooting-title">Troubleshooting</h2>
+          <article data-topic id="no-changes">
+            <h3>No changes to display</h3>
+            <p>Check the active repository path and run <code>git status --short</code>. Switch to <strong>Staged</strong> for indexed files, <strong>Local Changes</strong> for unstaged edits in tracked files, or <strong>History</strong> for committed work. Untracked new files appear once staged with <code>git add</code>.</p>
+          </article>
+          <article data-topic id="ai-unavailable">
+            <h3>AI is unavailable or a request failed</h3>
+            <p>Locally, run <code>diffstudy config --status</code> and confirm your CLI is signed in, your API key is exported, or Ollama / LM Studio is running. In the hosted app, check the remaining quota line in the Study panel — you can still copy any prompt from <a href="#agent-prompts">AI agent prompts</a> to use externally.</p>
+          </article>
+          <article data-topic id="open-local-server">
+            <h3>Browser did not open or port 3000 is busy</h3>
+            <p>Open the URL printed in the terminal, or launch on a custom port with <code>diffstudy web --port 3100</code>. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in that terminal to stop the server.</p>
+          </article>
+          <article data-topic id="origin-repo-errors">
+            <h3>403 Forbidden origin or “Repository path is not allowed”</h3>
+            <p>Local REST and HTTP MCP servers lock down browser origins to loopback and restrict <code>?repo=</code> paths to the launch directory by default. If you intentionally call them from another origin or serve sibling clones, configure <code>DIFFSTUDY_ALLOWED_ORIGINS</code> or <code>DIFFSTUDY_ALLOWED_REPO_ROOTS</code>.</p>
+          </article>
+          <article data-topic id="repo-unavailable">
+            <h3>GitHub repository or ref was not found</h3>
+            <p>Verify the repository name, PR number, commit SHA, or branch ref exists on GitHub. For private repositories, <a href="#private-repositories">sign in and connect GitHub</a> with the account that holds access.</p>
+          </article>
+        </section>
+      </div>
+      <footer class="guide-footer"><a href="#main">Back to top</a></footer>
+    </div>
+  </main>
+</body>
+</html>

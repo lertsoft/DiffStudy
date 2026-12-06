@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, webapp]
+  pull_request:
+  workflow_dispatch:
+
+# A superseded run on the same ref is never interesting.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Split from the test job so a formatting failure and a behavioural failure are
+  # reported independently instead of masking each other.
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The git extractor tests operate on real history.
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      # simple-git refuses to run without an identity configured.
+      - name: Configure git identity
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+      - run: bun test
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Check for whitespace errors
+        run: git diff --check
+
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache-dependency-path: go-source/go.sum
+      - name: Build
+        working-directory: go-source
+        run: go build ./...
+      - name: Test
+        working-directory: go-source
+        run: go test ./...
+
+  # The image could not be built locally during review because Docker's
+  # credential helper was unavailable, so the build and a real health probe run
+  # here instead of being taken on trust.
+  docker:
+    name: Hosted image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./packages/hosted/Dockerfile
+          push: false
+          load: true
+          tags: diffstudy-hosted:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start container
+        run: |
+          docker run -d --name diffstudy-hosted -p 8080:8080 \
+            -e PORT=8080 \
+            -e DIFFSTUDY_PUBLIC_HOST=localhost:8080 \
+            diffstudy-hosted:ci
+      - name: Probe /healthz
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/healthz > /tmp/healthz.json; then
+              cat /tmp/healthz.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Container never became healthy. Logs:"
+          docker logs diffstudy-hosted
+          exit 1
+      - name: Container logs
+        if: always()
+        run: docker logs diffstudy-hosted || true
+
+  # Documentation is executable here: a stale path or a broken installer URL is a
+  # failing check rather than a bad first experience for a new user.
+  docs:
+    name: Docs and installer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - name: Installer syntax
+        run: bash -n install.sh scripts/release-smoke-test.sh scripts/install-smoke-test.sh
+      - name: Paths referenced by the README exist
+        run: bun run scripts/check-docs.ts
+      - name: Manual installation instructions work
+        run: bun run smoke:install
+      - name: Release assets referenced by the installer exist
+        # Only meaningful once a release exists; a fork without releases should
+        # not fail on it.
+        continue-on-error: true
+        run: bun run smoke:release

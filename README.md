@@ -21,9 +21,9 @@ DiffStudy turns a git diff, or a whole project, into understanding. Use it from 
 
 ## See How It Works
 
-![From a git diff to understanding](src/web/guide/visuals/01-architecture-isometric.svg)
+![From a git diff to understanding](packages/local/src/web/guide/visuals/01-architecture-isometric.svg)
 
-![DiffStudy Web workspace anatomy](src/web/guide/visuals/02-workspace-anatomy.svg)
+![DiffStudy Web workspace anatomy](packages/local/src/web/guide/visuals/02-workspace-anatomy.svg)
 
 <details>
 <summary><strong>Feature visuals &amp; screenshots</strong> — Reading route, Branch compare, Live Check, Study guide, Visual diagram, Library &amp; AI apps</summary>
@@ -31,37 +31,37 @@ DiffStudy turns a git diff, or a whole project, into understanding. Use it from 
 ### 1. Three-column Web workspace &amp; Reading route
 Files are ordered **Source → Tests → Docs &amp; config** with lockfiles and generated code placed under **Left out**. Move with `j`/`k` and mark stations read with `Space`.
 
-![Three-column Web workspace](src/web/guide/screenshots/01-workspace-overview.png)
-![How the reading route works](src/web/guide/visuals/07-reading-route-stations.svg)
+![Three-column Web workspace](packages/local/src/web/guide/screenshots/01-workspace-overview.png)
+![How the reading route works](packages/local/src/web/guide/visuals/07-reading-route-stations.svg)
 
 ### 2. Branch comparison (`base...head` vs `base..head`)
 Compare a branch like a pull request from its merge base, or compare two branch tips directly, without touching your working tree.
 
-![Branch comparison picker](src/web/guide/screenshots/02-branch-compare.png)
-![Two ways to compare branches](src/web/guide/visuals/03-branch-compare-modes.svg)
+![Branch comparison picker](packages/local/src/web/guide/screenshots/02-branch-compare.png)
+![Two ways to compare branches](packages/local/src/web/guide/visuals/03-branch-compare-modes.svg)
 
 ### 3. Live streaming Check &amp; verdict
 Check fans out to **Code review** plus whichever of **Security check** and **State &amp; workflow check** the diff calls for. Each part settles as soon as it finishes, marks affected stations with yellow dots on the route, and sets one verdict at the top.
 
-![Check live streaming](src/web/guide/screenshots/04-check-streaming.png)
-![Completed Check verdict and findings](src/web/guide/screenshots/05-check-verdict.png)
-![Check flow diagram](src/web/guide/visuals/05-premerge-check.svg)
+![Check live streaming](packages/local/src/web/guide/screenshots/04-check-streaming.png)
+![Completed Check verdict and findings](packages/local/src/web/guide/screenshots/05-check-verdict.png)
+![Check flow diagram](packages/local/src/web/guide/visuals/05-premerge-check.svg)
 
 ### 4. Understand, Ask routing, Study guide &amp; Visual diagram
 Start with **Understand** or ask in plain English (`"Is this safe?"`, `"Can this race?"`, `"Draw how this works"`), then open standalone HTML Study guides and interactive Visual diagrams (the real files and symbols, Before / After, and scenarios you step through) in the sandboxed viewer.
 
-![Understand and routed Ask](src/web/guide/screenshots/03-understand-and-ask.png)
-![Study guide viewer](src/web/guide/screenshots/06-study-guide-viewer.png)
-![Visual diagram viewer](src/web/guide/screenshots/07-visual-diagram-viewer.png)
-![Ask in your own words](src/web/guide/visuals/04-skill-routing-flow.svg)
+![Understand and routed Ask](packages/local/src/web/guide/screenshots/03-understand-and-ask.png)
+![Study guide viewer](packages/local/src/web/guide/screenshots/06-study-guide-viewer.png)
+![Visual diagram viewer](packages/local/src/web/guide/screenshots/07-visual-diagram-viewer.png)
+![Ask in your own words](packages/local/src/web/guide/visuals/04-skill-routing-flow.svg)
 
 ### 5. Shared Library, Terminal CLI &amp; AI app briefs
 Every saved result lands in `~/.diffstudy/artifacts` and opens from the Web UI (`l` / `o`), CLI (`diffstudy library`), or MCP. Or let Claude Code, Codex, Cursor, or Claude Desktop do the work from a brief with zero extra API cost.
 
-![Library drawer](src/web/guide/screenshots/08-library-drawer.png)
-![CLI Check output](src/web/guide/screenshots/09-cli-tui.png)
-![One Library across every door](src/web/guide/visuals/08-library-and-artifacts.svg)
-![Use DiffStudy from your AI app](src/web/guide/visuals/09-ai-app-brief-loop.svg)
+![Library drawer](packages/local/src/web/guide/screenshots/08-library-drawer.png)
+![CLI Check output](packages/local/src/web/guide/screenshots/09-cli-tui.png)
+![One Library across every door](packages/local/src/web/guide/visuals/08-library-and-artifacts.svg)
+![Use DiffStudy from your AI app](packages/local/src/web/guide/visuals/09-ai-app-brief-loop.svg)
 
 </details>
 
@@ -339,6 +339,114 @@ Servers refuse to bind beyond loopback while a subscription CLI provider
 configured. Those plans are for your own use, and serving them on a network
 would let other people's requests spend your subscription.
 
+## Hosted Mode (public web service)
+
+Hosted mode is a **separate server** (`@diffstudy/hosted`) for running DiffStudy as a public website,
+where visitors browse repositories straight from GitHub by swapping `github.com`
+for your host:
+
+```
+https://github.com/oven-sh/bun/pull/38237
+https://diff.study/oven-sh/bun/pull/38237
+```
+
+```bash
+# Run it locally
+GITHUB_TOKEN=ghp_... PORT=8080 bun run hosted
+
+# Or with reload on change
+GITHUB_TOKEN=ghp_... bun run hosted:dev
+```
+
+It reads commits, pull requests, and comparisons through the GitHub REST API —
+nothing is cloned — and it deliberately shares no handlers with the local server
+above. There is no working-tree diff, no branch switching, and no `repo`
+filesystem parameter, because none of those are safe to expose to strangers.
+
+Supported URL shapes: `/:owner/:repo`, `/:owner/:repo/pull/:number`,
+`/:owner/:repo/commit/:sha`, and `/:owner/:repo/compare/:base...:head`.
+The JSON API lives under `/api/v1/*`, health at `/healthz`.
+
+### Deploying on Cloudflare Workers
+
+The repository ships a root [`wrangler.jsonc`](wrangler.jsonc) and Worker entrypoint at
+[`packages/hosted/src/worker.ts`](packages/hosted/src/worker.ts):
+
+```bash
+bun run hosted:build
+npx wrangler deploy
+```
+
+Set secrets in the Cloudflare dashboard (**Workers & Pages → Settings → Variables and Secrets**) or with `npx wrangler secret put`:
+- `GITHUB_TOKEN` — raises GitHub API quota from 60/hr to 5000/hr
+- One of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GOOGLE_AI_API_KEY` for AI features
+- Optional WorkOS AuthKit + Pipes secrets: `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_COOKIE_PASSWORD` (plus `DIFFSTUDY_AUTH_ENABLED=true`)
+- Optional `DIFFSTUDY_PUBLIC_HOST` if you attach a custom domain (otherwise derived from the incoming request URL)
+
+### Deploying on Render or Fly.io
+
+A multi-stage Docker image at [`packages/hosted/Dockerfile`](packages/hosted/Dockerfile), a [`render.yaml`](render.yaml) blueprint, and [`fly.toml`](fly.toml) are also included.
+
+### Configuration
+
+Everything is read from the environment at startup. An invalid value fails the
+boot rather than falling back silently, so a limit you thought you set is never
+quietly ignored.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Port to listen on. |
+| `DIFFSTUDY_BIND_HOST` | `0.0.0.0` | Bind address. Containers need all interfaces. |
+| `DIFFSTUDY_PUBLIC_HOST` | `localhost:8080` | Public host used for canonical URLs and same-origin checks. |
+| `DIFFSTUDY_PUBLIC_SCHEME` | `https` in production | Scheme for canonical URLs. |
+| `DIFFSTUDY_TRUST_PROXY` | `false` | Trust forwarded client-address headers. Enable **only** when every request arrives through your proxy. |
+| `DIFFSTUDY_CLIENT_IP_HEADERS` | `fly-client-ip,cf-connecting-ip,true-client-ip` | Platform headers holding a verified client address, tried before the forwarded chain. |
+| `DIFFSTUDY_TRUSTED_PROXY_HOPS` | `1` | Number of proxies in front of the server. `x-forwarded-for` is read this many entries from the right. |
+| `GITHUB_TOKEN` | — | GitHub token. Without one you get 60 requests/hour, which is unusable in public. |
+| `DIFFSTUDY_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, or `error`. |
+| `DIFFSTUDY_METRICS_ENABLED` | `false` | Serve counters and timings at `/metrics`. |
+| `DIFFSTUDY_AUTH_ENABLED` | `false` | Enable WorkOS AuthKit sign-in and private-repo browsing. |
+| `WORKOS_API_KEY` | — | WorkOS API key (required when auth is enabled). |
+| `WORKOS_CLIENT_ID` | — | WorkOS AuthKit client ID (required when auth is enabled). |
+| `WORKOS_COOKIE_PASSWORD` | — | Seals session cookies; must be at least 32 characters. |
+| `DIFFSTUDY_GITHUB_PIPE_SLUG` | `github` | WorkOS Pipes slug for the GitHub data integration. |
+
+Limits, all overridable:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DIFFSTUDY_MAX_DIFF_BYTES` | 1 MiB | Largest diff body read from GitHub, which caps its own raw diffs at 1 MB anyway. |
+| `DIFFSTUDY_MAX_JSON_BYTES` | 8 MiB | Largest metadata or listing response read from GitHub. |
+| `DIFFSTUDY_MAX_FILES` | 300 | Largest number of files in one response. |
+| `DIFFSTUDY_MAX_DIFF_LINES` | 20000 | Largest number of diff lines in one response. |
+| `DIFFSTUDY_MAX_FILE_DIFF_BYTES` | 512 KiB | Per-file cap, so one generated file cannot crowd out the rest. |
+| `DIFFSTUDY_MAX_MODEL_INPUT_BYTES` | 200 KiB | Prompt budget handed to the model. |
+| `DIFFSTUDY_MAX_REQUEST_BYTES` | 64 KiB | Largest accepted request body. |
+| `DIFFSTUDY_MAX_QUESTION_CHARS` | 2000 | Largest accepted free-text question. |
+| `DIFFSTUDY_MAX_LIST_LIMIT` | 100 | Ceiling for the `limit` query on list endpoints. |
+| `DIFFSTUDY_MAX_NEIGHBOR_SCAN` | 100 | Maximum sibling items scanned for previous/next navigation. |
+| `DIFFSTUDY_RPM_PER_IP` | 120 | Requests per minute per client. |
+| `DIFFSTUDY_GITHUB_TIMEOUT_MS` | 60000 | GitHub request timeout. |
+| `DIFFSTUDY_LLM_TIMEOUT_MS` | 90000 | Model call timeout. |
+
+### AI in hosted mode
+
+AI is optional and off unless a provider is configured. Because a public
+endpoint spends the operator's money, the server pins the model, re-fetches the
+diff itself instead of trusting text from the request, and enforces a per-IP
+daily quota, a concurrency cap, and a hard daily spend ceiling.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DIFFSTUDY_AI_ENABLED` | `true` | Set `false` to disable AI without removing keys. |
+| `DIFFSTUDY_HOSTED_PROVIDER` | detected | `openai`, `anthropic`, `google`, `ollama`, or `lmstudio`. |
+| `DIFFSTUDY_HOSTED_MODEL` | cheap default per provider | Model to pin. |
+| `DIFFSTUDY_BASE_URL` | provider default | Endpoint for a local provider. |
+| `DIFFSTUDY_AI_PER_DAY_PER_IP` | 5 | Daily AI requests per client. `0` disables AI. |
+| `DIFFSTUDY_AI_CONCURRENCY` | 8 | Server-wide concurrent model calls. |
+| `DIFFSTUDY_AI_CONCURRENCY_PER_IP` | 2 | Concurrent model calls per client. |
+| `DIFFSTUDY_DAILY_AI_SPEND_USD` | 5 | Hard daily spend ceiling. `0` refuses every call. |
+
 ## Web UI
 
 `diffstudy web` opens the Web UI in your browser on port 3433 (`-p` picks another port).
@@ -417,7 +525,7 @@ Shortcuts for power users; asking in your own words reaches the same skills. The
 
 ## LLM Configuration
 
-![Where the model comes from](src/web/guide/visuals/06-providers-mcp.svg)
+![Where the model comes from](packages/local/src/web/guide/visuals/06-providers-mcp.svg)
 
 ### Quick Setup (Recommended)
 
@@ -797,43 +905,68 @@ take `--print-prompt`.
 ## Architecture
 
 ```
-src/
-├── cli/
-│   ├── index.tsx              # CLI entry point
-│   ├── slashCommands.ts       # Slash commands shared with the dashboard
-│   └── components/
-│       ├── UnifiedDashboard.tsx  # Terminal dashboard (views, chat, library)
-│       └── ConfigWizard.tsx      # Provider setup wizard
-├── git/
-│   ├── extractor.ts           # Git operations
-│   ├── target.ts              # One target vocabulary, validator and error messages
-│   ├── budget.ts              # Diff line budget and "Left out" lists
-│   ├── parser.ts              # Diff parsing
-│   ├── formatter.ts           # Output formatting
-│   └── repo.ts                # Multi-repo path resolution + cached extractors
-├── skills/
-│   ├── registry.ts            # Skill ids, labels and commands
-│   ├── router.ts              # Routes free-form questions to skills
-│   ├── signals.ts             # Model-free skill suggestions
-│   ├── runner.ts              # Runs skills with DiffStudy's model
-│   └── artifacts.ts           # The library of saved results
-├── llm/
-│   ├── client.ts              # LLM providers
-│   ├── prompts.ts             # Prompt templates
-│   ├── provenance.ts          # provider/model · time · tokens footer
-│   └── unavailable.ts         # The no-provider notice
-├── harness/
-│   ├── brief.ts               # Skill briefs other AI apps execute with their own model
-│   ├── install.ts             # Installs the diffstudy skill + MCP server into AI apps
-│   └── registry.ts            # Coding-agent CLI detection and status
-├── mcp/
-│   ├── tools.ts               # The MCP tool catalog
-│   ├── server.ts              # MCP server (stdio, official SDK)
-│   └── http.ts                # Stateless Streamable-HTTP MCP server (spec 2026-07-28)
-├── api/
-│   └── server.ts              # REST API and Web UI server
-└── web/                       # Web UI (plain HTML, CSS and JavaScript; no build step)
+packages/
+├── shared/src/                # @diffstudy/shared — shared library (no runtime entrypoint)
+│   ├── config.ts              # Provider/model resolution, ~/.diffstudy/config loading
+│   ├── env.ts                 # DIFFSTUDY_* reads with DIFFLEARN_* fallback
+│   ├── net.ts                 # Bind host, origin allowlist, port parsing
+│   ├── docs.ts                # Embedded offline guide assets
+│   ├── version.ts             # Single source of the version string
+│   ├── git/
+│   │   ├── extractor.ts       # Git operations
+│   │   ├── target.ts          # One target vocabulary, validator and error messages
+│   │   ├── budget.ts          # Diff line budget and "Left out" lists
+│   │   ├── parser.ts          # Diff parsing
+│   │   ├── formatter.ts       # Output formatting
+│   │   └── repo.ts            # Multi-repo path resolution, cached extractors, mutation lock
+│   ├── skills/
+│   │   ├── registry.ts        # Skill ids, labels and commands
+│   │   ├── router.ts          # Routes free-form questions to skills
+│   │   ├── signals.ts         # Model-free skill suggestions
+│   │   ├── runner.ts          # Runs skills with DiffStudy's model
+│   │   └── artifacts.ts       # The library of saved results
+│   ├── llm/
+│   │   ├── client.ts          # LLM providers
+│   │   ├── prompts.ts         # Prompt templates
+│   │   ├── provenance.ts      # provider/model · time · tokens footer
+│   │   └── unavailable.ts     # The no-provider notice
+│   └── harness/
+│       ├── brief.ts           # Skill briefs other AI apps execute with their own model
+│       ├── install.ts         # Installs the diffstudy skill + MCP server into AI apps
+│       └── registry.ts        # Coding-agent CLI detection and status
+│
+├── local/src/                 # @diffstudy/local — your machine
+│   ├── cli/
+│   │   ├── index.tsx          # ENTRYPOINT: the `diffstudy` command
+│   │   ├── slashCommands.ts   # Slash commands shared with the dashboard
+│   │   └── components/
+│   │       ├── UnifiedDashboard.tsx  # Terminal dashboard (views, chat, library)
+│   │       └── ConfigWizard.tsx      # Provider setup wizard
+│   ├── mcp/
+│   │   ├── tools.ts           # The MCP tool catalog
+│   │   ├── server.ts          # ENTRYPOINT: MCP server (stdio, official SDK)
+│   │   └── http.ts            # ENTRYPOINT: stateless Streamable-HTTP MCP server
+│   ├── api/
+│   │   └── server.ts          # ENTRYPOINT: REST API and Web UI server (loopback)
+│   ├── update.ts              # GitHub release check
+│   └── web/                   # Local Web UI (plain HTML, CSS and JS; no build step)
+│
+└── hosted/src/                # @diffstudy/hosted — public web service
+    ├── index.ts               # ENTRYPOINT: Bun hosted server
+    ├── worker.ts              # ENTRYPOINT: Cloudflare Workers handler
+    ├── server.ts              # Routes, middleware, SPA shell
+    ├── routes.ts              # URL parsing and ref/owner validation
+    ├── github.ts              # Bounded GitHub REST client
+    ├── auth.ts                # WorkOS AuthKit sessions & Pipes GitHub access
+    ├── ai.ts                  # Pinned-model AI with caching and budgets
+    ├── quota.ts               # Rate, concurrency, spend, client identity
+    ├── highlights.ts          # Deterministic file ranking
+    ├── neighbors.ts           # Prev/next navigation
+    ├── cache.ts               # TTL cache with scoped keys
+    └── web/                   # Hosted client (no innerHTML, CSP-strict)
 ```
+
+The Go port lives in [`go-source/`](go-source) and mirrors the local CLI, API, MCP server, and Web UI.
 
 ## License
 

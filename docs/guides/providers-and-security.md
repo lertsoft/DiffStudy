@@ -2,7 +2,7 @@
 
 DiffStudy supports three ways to run models—your existing coding-agent CLI subscriptions, local models (Ollama / LM Studio), or direct API keys—plus a fourth zero-config option where your AI app executes DiffStudy briefs with its own model.
 
-![Where the model comes from](../../src/web/guide/visuals/06-providers-mcp.svg)
+![Where the model comes from](../../packages/local/src/web/guide/visuals/06-providers-mcp.svg)
 
 ## 1. Quick Setup & Diagnostics
 

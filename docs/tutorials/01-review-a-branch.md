@@ -4,7 +4,7 @@
 
 In this tutorial you compare a feature branch the way a pull request shows it, walk through changed files in reading order, inspect local risk signals before spending any tokens, and run a live streaming **Check** that ends with a verdict.
 
-![Two ways to compare branches](../../src/web/guide/visuals/03-branch-compare-modes.svg)
+![Two ways to compare branches](../../packages/local/src/web/guide/visuals/03-branch-compare-modes.svg)
 
 ## Step 1: Open the branch target
 
@@ -17,7 +17,7 @@ Compare what your feature branch added since it split from `main` (`base...head`
   ```
   Add `--direct` if you want a tip-to-tip comparison (`base..head`) that also shows changes made on `main` after the split.
 
-![Branch comparison picker](../../src/web/guide/screenshots/02-branch-compare.png)
+![Branch comparison picker](../../packages/local/src/web/guide/screenshots/02-branch-compare.png)
 
 > **No branch handy?** Click **Guide** in the top bar and choose **Try the demo** (or start the interactive **Run a live Check & trace findings** tutorial). It loads a 5-file Demo PR with prepared answers and spends zero tokens.
 
@@ -25,7 +25,7 @@ Compare what your feature branch added since it split from `main` (`base...head`
 
 DiffStudy orders changed files into numbered stations so you read application logic before boilerplate: **Source**, then **Tests**, then **Docs & config**. Lockfiles, generated, minified, vendored, and binary files are placed under **Left out** without a station number and excluded from model prompts and briefs.
 
-![How the reading route works](../../src/web/guide/visuals/07-reading-route-stations.svg)
+![How the reading route works](../../packages/local/src/web/guide/visuals/07-reading-route-stations.svg)
 
 Move through the route with the keyboard:
 - `j` / `k` (or `↓` / `↑`): next or previous station
@@ -50,15 +50,15 @@ diffstudy suggest --base main
 
 Click **Check** in the Study panel (or type `/check` in the ask box). DiffStudy runs **Code review** plus whichever audits the diff calls for in parallel:
 
-![Check: is this ready to merge?](../../src/web/guide/visuals/05-premerge-check.svg)
+![Check: is this ready to merge?](../../packages/local/src/web/guide/visuals/05-premerge-check.svg)
 
 As each part finishes, its row updates in place to **Done** and marks affected stations in the Reading route with a small yellow transfer dot—you do not have to wait for the slowest audit to start reading findings.
 
-![Live Check streaming progress](../../src/web/guide/screenshots/04-check-streaming.png)
+![Live Check streaming progress](../../packages/local/src/web/guide/screenshots/04-check-streaming.png)
 
 When every part completes, the most severe part sets the one-line **Verdict** at the top of the report. Skipped audits are listed explicitly with the reason they were skipped.
 
-![Completed Check report with verdict](../../src/web/guide/screenshots/05-check-verdict.png)
+![Completed Check report with verdict](../../packages/local/src/web/guide/screenshots/05-check-verdict.png)
 
 Expand any row to inspect its `path:line` evidence, smallest recommended fix, and regression test suggestion, then follow the yellow dots in the Reading route to verify each station.
 

@@ -4,7 +4,7 @@
 
 If you already work inside **Claude Code**, **Codex**, **Cursor**, **Gemini CLI**, **OpenCode**, or **Claude Desktop**, you do not need to configure a separate LLM provider inside DiffStudy. One command installs the `diffstudy` Agent Skill and MCP server so your AI app fetches DiffStudy's briefs, builds Study guides, Visual diagrams, and Checks with its own model, and saves the results into the same Library (`~/.diffstudy/artifacts`).
 
-![Use DiffStudy from your AI app](../../src/web/guide/visuals/09-ai-app-brief-loop.svg)
+![Use DiffStudy from your AI app](../../packages/local/src/web/guide/visuals/09-ai-app-brief-loop.svg)
 
 ## Step 1: Install the skill and MCP server
 

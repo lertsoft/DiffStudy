@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: diffstudy
+    runtime: docker
+    dockerfilePath: ./packages/hosted/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DIFFSTUDY_BIND_HOST
+        value: 0.0.0.0
+      - key: DIFFSTUDY_PUBLIC_SCHEME
+        value: https
+      - key: DIFFSTUDY_PUBLIC_HOST
+        sync: false
+      - key: DIFFSTUDY_TRUST_PROXY
+        value: "true"
+      - key: DIFFSTUDY_LOG_LEVEL
+        value: info
+      - key: DIFFSTUDY_DAILY_AI_SPEND_USD
+        value: "5"
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_AI_API_KEY
+        sync: false
+      - key: DIFFSTUDY_AUTH_ENABLED
+        sync: false
+      - key: WORKOS_API_KEY
+        sync: false
+      - key: WORKOS_CLIENT_ID
+        sync: false
+      - key: WORKOS_COOKIE_PASSWORD
+        sync: false
+      - key: DIFFSTUDY_GITHUB_PIPE_SLUG
+        sync: false

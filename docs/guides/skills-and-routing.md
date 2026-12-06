@@ -26,7 +26,7 @@ diffstudy skills study --raw  # print the full SKILL.md instructions
 
 In the Web UI ask box, terminal dashboard chat, `diffstudy ask`, and MCP `ask_about_diff`, plain-English questions are matched locally before any model call:
 
-![Ask in your own words](../../src/web/guide/visuals/04-skill-routing-flow.svg)
+![Ask in your own words](../../packages/local/src/web/guide/visuals/04-skill-routing-flow.svg)
 
 | Phrase examples | Routed to |
 | --- | --- |

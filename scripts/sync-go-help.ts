@@ -16,7 +16,7 @@ export const HELP_FILE = 'go-source/internal/cli/testdata/help.json';
 export const HOME_PLACEHOLDER = '<HOME>';
 
 const ROOT = path.resolve(import.meta.dir, '..');
-const CLI = path.join(ROOT, 'src/cli/index.tsx');
+const CLI = path.join(ROOT, 'packages/local/src/cli/index.tsx');
 
 /** Parse errors every command can hit; each prints commander's message and a hint. */
 export const ERROR_CASES: string[][] = [

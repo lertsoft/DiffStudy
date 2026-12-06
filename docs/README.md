@@ -2,7 +2,7 @@
 
 DiffStudy turns a git diff, or a whole project, into understanding: plain explanations, HTML study guides, interactive visual diagrams, one-question-at-a-time quizzes, and a streaming pre-merge check that ends with a verdict.
 
-![From a git diff to understanding](../src/web/guide/visuals/01-architecture-isometric.svg)
+![From a git diff to understanding](../packages/local/src/web/guide/visuals/01-architecture-isometric.svg)
 
 Every surface—CLI & terminal dashboard, Web UI (`diffstudy web`), MCP server, and the Agent Skill—uses the same names, target flags, and shared Library (`~/.diffstudy/artifacts`).
 

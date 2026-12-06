@@ -1,0 +1,32 @@
+// Cloudflare Workers configuration for the hosted DiffStudy web service.
+//
+// Secrets are never listed here. Set them in the Cloudflare dashboard
+// (Workers & Pages -> diffstudy -> Settings -> Variables and Secrets) or via:
+//
+//   npx wrangler secret put GITHUB_TOKEN           # raises GitHub API quota from 60/hr to 5000/hr
+//   npx wrangler secret put OPENAI_API_KEY         # or ANTHROPIC_API_KEY / GOOGLE_AI_API_KEY
+//   npx wrangler secret put WORKOS_API_KEY         # optional: WorkOS AuthKit
+//   npx wrangler secret put WORKOS_CLIENT_ID       # optional: WorkOS AuthKit
+//   npx wrangler secret put WORKOS_COOKIE_PASSWORD # optional: at least 32 characters
+//
+// Set DIFFSTUDY_PUBLIC_HOST in Cloudflare Variables if you attach a custom
+// domain; otherwise the Worker derives it from the incoming request URL.
+{
+  "name": "diffstudy",
+  "main": "packages/hosted/dist/worker.js",
+  "compatibility_date": "2025-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true
+  },
+  "build": {
+    "command": "bun run --filter @diffstudy/hosted build:worker"
+  },
+  "vars": {
+    "NODE_ENV": "production",
+    "DIFFSTUDY_TRUST_PROXY": "true",
+    "DIFFSTUDY_CLIENT_IP_HEADERS": "cf-connecting-ip",
+    "DIFFSTUDY_LOG_LEVEL": "info",
+    "DIFFSTUDY_DAILY_AI_SPEND_USD": "5"
+  }
+}

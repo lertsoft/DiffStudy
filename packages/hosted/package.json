@@ -1,0 +1,19 @@
+{
+  "name": "@diffstudy/hosted",
+  "version": "0.5.0",
+  "description": "DiffStudy hosted web service",
+  "type": "module",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "dev": "bun --watch run src/index.ts",
+    "build:worker": "bun build src/worker.ts --outfile dist/worker.js --target node --format esm --conditions=workerd --conditions=worker",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@diffstudy/shared": "workspace:*",
+    "@workos-inc/node": "^10.10.0",
+    "hono": "^4.6.0"
+  },
+  "license": "MIT"
+}
