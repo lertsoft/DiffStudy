@@ -25,7 +25,7 @@ describe('branch comparison and mutation lock coordination', () => {
         clearGitExtractorCache();
     });
 
-    test('local-only branch comparison does not wait behind an active repo mutation lock, while subdirectory switch waits', async () => {
+    test('local-only branch comparison does not wait behind an active repo mutation lock, while confirmed subdirectory switch waits', async () => {
         const scratch = mkdtempSync(join(tmpdir(), 'diffstudy-local-compare-'));
         const repoDir = join(scratch, 'repo');
         const subDir = join(repoDir, 'nested', 'dir');
@@ -44,7 +44,17 @@ describe('branch comparison and mutation lock coordination', () => {
             runGit(repoDir, ['checkout', 'main']);
 
             process.env.DIFFSTUDY_ALLOWED_REPO_ROOTS = scratch;
-            const app = createAPIApp();
+            const app = createAPIApp({ harnesses: async () => [] });
+
+            // Fetch preview token before locking so we can confirm the switch under contention.
+            const previewRes = await app.request(new Request('http://localhost/branches/switch', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ branch: 'feature', repo: subDir, autoStash: false }),
+            }));
+            expect(previewRes.status).toBe(409);
+            const previewJson = await previewRes.json() as { preview: { token: string } };
+            const token = previewJson.preview.token;
 
             let releaseLock!: () => void;
             let lockAcquired!: () => void;
@@ -58,27 +68,24 @@ describe('branch comparison and mutation lock coordination', () => {
             await lockReady;
 
             // Local-only branch comparison must complete while the repository lock is still held
-            const compareUrl = `http://localhost/diff/branch?base=main&target=feature&repo=${encodeURIComponent(repoDir)}`;
+            const compareUrl = `http://localhost/diff?base=main&head=feature&repo=${encodeURIComponent(repoDir)}`;
             const compareRes = await app.request(new Request(compareUrl));
             expect(compareRes.status).toBe(200);
             const compareJson = await compareRes.json() as {
                 success: boolean;
                 data: {
                     files: Array<{ newFile: string }>;
-                    comparison: { baseResolved: string; targetResolved: string };
                 };
             };
             expect(compareJson.success).toBe(true);
-            expect(compareJson.data.comparison.baseResolved).toBe('main');
-            expect(compareJson.data.comparison.targetResolved).toBe('feature');
             expect(compareJson.data.files.some((f) => f.newFile === 'file.txt')).toBe(true);
 
             // A mutating branch switch targeting a subdirectory of the same repo must wait for the lock
             let switchCompleted = false;
-            const switchPromise = app.request(new Request('http://localhost/branch/switch', {
+            const switchPromise = app.request(new Request('http://localhost/branches/switch', {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ branch: 'feature', repo: subDir, autoStash: false }),
+                body: JSON.stringify({ branch: 'feature', repo: subDir, autoStash: false, confirm: true, expect: token }),
             })).then((res) => {
                 switchCompleted = true;
                 return res;

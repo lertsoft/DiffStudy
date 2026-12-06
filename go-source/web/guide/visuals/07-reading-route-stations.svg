@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" width="960" height="390" role="img" aria-label="The reading route groups changed files into Source, Tests, Docs and config, and Left out, with numbered stations, unread hollow bullets, ringed current station, filled read bullets, and yellow Check finding dots">
+  <rect width="960" height="390" rx="8" fill="#ffffff" stroke="#e2e0da"/>
+  <path d="M8,0 H952 A8,8 0 0 1 960,8 V56 H0 V8 A8,8 0 0 1 8,0 Z" fill="#141414"/>
+  <text x="28" y="36" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#ffffff">How the reading route works</text>
+
+  <!-- Left: Group ordering -->
+  <text x="28" y="90" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#5d5b56">1. Files are grouped in reading order</text>
+
+  <!-- Route line vertical -->
+  <line x1="60" y1="126" x2="60" y2="278" stroke="#0b4fa8" stroke-width="3"/>
+  <line x1="60" y1="278" x2="60" y2="332" stroke="#c9c6bd" stroke-width="2" stroke-dasharray="4 4"/>
+
+  <rect x="84" y="106" width="356" height="44" rx="6" fill="#ffffff" stroke="#c4c1b8"/>
+  <circle cx="60" cy="128" r="8" fill="#0b4fa8"/>
+  <text x="100" y="125" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#141414">Source</text>
+  <text x="100" y="142" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#5d5b56">Application code, ranked by diff impact</text>
+
+  <rect x="84" y="162" width="356" height="44" rx="6" fill="#ffffff" stroke="#c4c1b8"/>
+  <circle cx="60" cy="184" r="9" fill="#ffffff" stroke="#141414" stroke-width="2.5"/>
+  <circle cx="60" cy="184" r="3" fill="#141414"/>
+  <text x="100" y="181" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#141414">Tests</text>
+  <text x="100" y="198" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#5d5b56">Specs and fixtures verifying the change</text>
+
+  <rect x="84" y="218" width="356" height="44" rx="6" fill="#ffffff" stroke="#c4c1b8"/>
+  <circle cx="60" cy="240" r="9" fill="#ffffff" stroke="#0b4fa8" stroke-width="2.5"/>
+  <text x="100" y="237" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#141414">Docs &amp; config</text>
+  <text x="100" y="254" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#5d5b56">README, specs, build and config files</text>
+
+  <rect x="84" y="294" width="356" height="44" rx="6" fill="#f4f3ef" stroke="#e2e0da"/>
+  <circle cx="60" cy="316" r="6" fill="#c9c6bd"/>
+  <text x="100" y="313" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#5d5b56">Left out (unnumbered)</text>
+  <text x="100" y="330" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" fill="#6b6862">Lockfiles, generated, vendored, binary</text>
+
+  <!-- Right: Station markers & keyboard flow -->
+  <text x="480" y="90" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#5d5b56">2. What each station mark means</text>
+
+  <rect x="480" y="106" width="452" height="172" rx="6" fill="#f4f3ef" stroke="#e2e0da"/>
+
+  <circle cx="512" cy="134" r="8" fill="#ffffff" stroke="#0b4fa8" stroke-width="2.5"/>
+  <text x="536" y="138" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#141414">Unread</text>
+  <text x="640" y="138" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">Hollow cobalt ring — stays lit until read</text>
+
+  <line x1="496" y1="154" x2="916" y2="154" stroke="#e2e0da"/>
+  <circle cx="512" cy="174" r="8" fill="#ffffff" stroke="#141414" stroke-width="2.5"/>
+  <circle cx="512" cy="174" r="3" fill="#141414"/>
+  <text x="536" y="178" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#141414">Here</text>
+  <text x="640" y="178" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">Ringed ink mark — station open right now</text>
+
+  <line x1="496" y1="194" x2="916" y2="194" stroke="#e2e0da"/>
+  <circle cx="512" cy="214" r="8" fill="#0b4fa8"/>
+  <text x="536" y="218" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#141414">Read</text>
+  <text x="640" y="218" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">Filled cobalt — saved until the diff changes</text>
+
+  <line x1="496" y1="234" x2="916" y2="234" stroke="#e2e0da"/>
+  <circle cx="512" cy="254" r="6" fill="#f2b600" stroke="#141414" stroke-width="2"/>
+  <text x="536" y="258" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#141414">Check finding</text>
+  <text x="640" y="258" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">Mentioned by a Check part; click to inspect</text>
+
+  <!-- Keyboard strip -->
+  <rect x="480" y="294" width="452" height="44" rx="6" fill="#ffffff" stroke="#c4c1b8"/>
+  <rect x="494" y="305" width="24" height="22" rx="4" fill="#f4f3ef" stroke="#c4c1b8"/>
+  <text x="506" y="320" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" fill="#141414" text-anchor="middle">j</text>
+  <rect x="524" y="305" width="24" height="22" rx="4" fill="#f4f3ef" stroke="#c4c1b8"/>
+  <text x="536" y="320" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" fill="#141414" text-anchor="middle">k</text>
+  <text x="558" y="320" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#5d5b56">Next / prev</text>
+
+  <rect x="646" y="305" width="54" height="22" rx="4" fill="#f4f3ef" stroke="#c4c1b8"/>
+  <text x="673" y="320" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#141414" text-anchor="middle">Space</text>
+  <text x="710" y="320" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" fill="#5d5b56">Mark read &amp; advance</text>
+
+  <text x="28" y="370" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">Station numbers stay stable for a diff so “station 04” means the same file to everyone.</text>
+</svg>

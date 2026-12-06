@@ -1,10 +1,12 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { createMCPHandlers } from './server';
-import { getGitExtractor, resolveAllowedRepoDir } from '@diffstudy/shared/git';
+import * as path from 'path';
+import { createMCPHandlers, MCP_SERVER_INSTRUCTIONS, type MCPHandlers } from './server';
+import { ProtocolError, ToolError } from './results';
+import { getGitExtractor, resolveAllowedRepoDir, type GitExtractor } from '@diffstudy/shared/git';
 import { VERSION } from '@diffstudy/shared/version';
-import { defaultAllowedOrigins, isOriginAllowed, parsePort, resolveBindHost } from '@diffstudy/shared/net';
-import { readEnv } from '@diffstudy/shared/env';
+import { loadConfig } from '@diffstudy/shared/config';
+import { assertHarnessNotExposed, defaultAllowedOrigins, isOriginAllowed, parsePort, resolveBindHost } from '@diffstudy/shared/net';
 
 /**
  * DiffStudy MCP over stateless Streamable HTTP, following the 2026-07-28 spec
@@ -32,10 +34,12 @@ const SERVER_INFO = { name: 'diffstudy', version: VERSION } as const;
 const SERVER_CAPABILITIES = {
     tools: { listChanged: false },
     resources: { listChanged: false },
+    prompts: { listChanged: false },
 } as const;
 
 // Tool/resource catalogs are static, so they can be cached aggressively.
 const CATALOG_TTL_MS = 5 * 60 * 1000;
+const NOT_CACHEABLE = { ttlMs: 0, cacheScope: 'private' } as const;
 
 // Spec-defined JSON-RPC error codes (see basic/index#error-codes).
 const PARSE_ERROR = -32700;
@@ -65,7 +69,7 @@ type JsonRpcResponse = {
 
 type HttpStatus = 200 | 202 | 400 | 403 | 404 | 405;
 
-type Handlers = ReturnType<typeof createMCPHandlers>;
+type Handlers = MCPHandlers;
 
 export interface MCPHttpOptions {
     defaultRepo?: string;
@@ -233,8 +237,7 @@ async function dispatch(
                     supportedVersions: [...SUPPORTED_PROTOCOL_VERSIONS],
                     serverInfo: SERVER_INFO,
                     capabilities: SERVER_CAPABILITIES,
-                    instructions:
-                        'DiffStudy exposes git diff/commit/branch tools. Pass a `repo` argument to any tool to target a specific local repository.',
+                    instructions: MCP_SERVER_INSTRUCTIONS,
                     ttlMs: CATALOG_TTL_MS,
                     cacheScope: 'public',
                 });
@@ -251,25 +254,26 @@ async function dispatch(
             case 'tools/call': {
                 const name = params.name as string | undefined;
                 if (!name) return failed(INVALID_PARAMS, 'Invalid params: tool name is required', 400);
-
-                try {
-                    const result = await handlers.callTool(name, params.arguments);
-                    return ok(result);
-                } catch (error) {
-                    // Tool failures are reported in the result so the model can
-                    // see and react to them, not as protocol-level errors.
-                    const message = error instanceof Error ? error.message : 'Unknown error';
-                    return ok({
-                        content: [{ type: 'text', text: `Tool ${name} failed: ${message}` }],
-                        isError: true,
-                    });
-                }
+                // Tool failures already come back as `isError` results, worded
+                // exactly as on stdio; only an unknown tool throws.
+                const result = await handlers.callTool(name, params.arguments);
+                return ok(result);
             }
 
             case 'resources/list': {
                 const { resources } = await handlers.listResources();
+                // The list includes the user's saved results, so it is neither
+                // static nor shareable.
                 return ok({
                     resources: [...resources].sort((a, b) => a.uri.localeCompare(b.uri)),
+                    ...NOT_CACHEABLE,
+                });
+            }
+
+            case 'resources/templates/list': {
+                const { resourceTemplates } = await handlers.listResourceTemplates();
+                return ok({
+                    resourceTemplates: [...resourceTemplates].sort((a, b) => a.uriTemplate.localeCompare(b.uriTemplate)),
                     ttlMs: CATALOG_TTL_MS,
                     cacheScope: 'public',
                 });
@@ -279,13 +283,34 @@ async function dispatch(
                 const uri = params.uri as string | undefined;
                 if (!uri) return failed(INVALID_PARAMS, 'Invalid params: resource uri is required', 400);
                 const result = await handlers.readResource(uri);
-                // Diffs change constantly and are specific to the caller's
-                // working tree, so: never cache, never share.
-                return ok({ ...result, ttlMs: 0, cacheScope: 'private' });
+                // Skill definitions are static and shareable; diffs and saved
+                // results change and belong to one user.
+                if (uri.startsWith('skill://')) {
+                    return ok({ ...result, ttlMs: CATALOG_TTL_MS, cacheScope: 'public' });
+                }
+                return ok({ ...result, ...NOT_CACHEABLE });
             }
 
-            case 'prompts/list':
-                return ok({ prompts: [], ttlMs: CATALOG_TTL_MS, cacheScope: 'public' });
+            case 'prompts/list': {
+                const { prompts } = await handlers.listPrompts();
+                return ok({
+                    prompts: [...prompts].sort((a, b) => a.name.localeCompare(b.name)),
+                    ttlMs: CATALOG_TTL_MS,
+                    cacheScope: 'public',
+                });
+            }
+
+            case 'prompts/get': {
+                const name = params.name as string | undefined;
+                if (!name) return failed(INVALID_PARAMS, 'Invalid params: prompt name is required', 400);
+                const promptArgs = isRecord(params.arguments)
+                    ? Object.fromEntries(
+                        Object.entries(params.arguments).map(([k, v]) => [k, String(v)]),
+                    )
+                    : undefined;
+                const result = await handlers.getPrompt(name, promptArgs);
+                return ok({ ...result, ...NOT_CACHEABLE });
+            }
 
             default:
                 // The spec requires 404 here so clients can tell this apart
@@ -293,17 +318,40 @@ async function dispatch(
                 return failed(METHOD_NOT_FOUND, `Method not found: ${method}`, 404);
         }
     } catch (error) {
+        if (error instanceof ProtocolError) return failed(error.code, error.message, 200);
         const message = error instanceof Error ? error.message : 'Unknown error';
         return failed(INTERNAL_ERROR, message, 200);
     }
 }
 
+/**
+ * Resolve a caller's repo inside the allowed roots. A refusal tells the model
+ * to involve the user, since only they can widen the allowlist.
+ */
+function allowedRepoResolver(defaultRepo?: string, allowedRepoRoots?: string[]) {
+    return (repo?: string): GitExtractor => {
+        try {
+            return getGitExtractor(resolveAllowedRepoDir(repo, defaultRepo, allowedRepoRoots));
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            const refused = message.match(/^Repository path is not allowed: (.+?)\. Add its parent/);
+            if (refused) {
+                throw new ToolError(
+                    `This DiffStudy server is not allowed to read ${refused[1]}.`,
+                    `Ask the user to add ${path.dirname(refused[1])} to DIFFSTUDY_ALLOWED_REPO_ROOTS and restart the DiffStudy MCP server.`,
+                );
+            }
+            throw error;
+        }
+    };
+}
+
 export function createMCPHttpApp(options: MCPHttpOptions = {}): Hono {
     const handlers = options.handlers || createMCPHandlers({
         defaultRepo: options.defaultRepo,
-        resolveGitFn: (repo) => getGitExtractor(
-            resolveAllowedRepoDir(repo, options.defaultRepo, options.allowedRepoRoots),
-        ),
+        transport: 'http',
+        allowedRepoRoots: options.allowedRepoRoots,
+        resolveGitFn: allowedRepoResolver(options.defaultRepo, options.allowedRepoRoots),
     });
     const allowedOrigins = options.allowedOrigins ?? defaultAllowedOrigins();
     const app = new Hono();
@@ -394,8 +442,9 @@ export function createMCPHttpApp(options: MCPHttpOptions = {}): Hono {
 }
 
 export async function startMCPHttpServer(port: number = 3333, options: MCPHttpOptions = {}) {
-    const app = createMCPHttpApp(options);
     const hostname = resolveBindHost(options.hostname);
+    assertHarnessNotExposed(hostname, loadConfig);
+    const app = createMCPHttpApp(options);
 
     let server;
     let currentPort = port;
@@ -426,6 +475,6 @@ export async function startMCPHttpServer(port: number = 3333, options: MCPHttpOp
 
 if (import.meta.main) {
     startMCPHttpServer(parsePort(process.env.PORT, 3333), {
-        defaultRepo: readEnv('DIFFSTUDY_REPO'),
+        defaultRepo: process.env.DIFFSTUDY_REPO,
     }).catch(console.error);
 }

@@ -1,5 +1,6 @@
 import { describe, test, expect, afterEach, beforeEach } from 'bun:test';
 import {
+    assertHarnessNotExposed,
     DEFAULT_BIND_HOST,
     defaultAllowedOrigins,
     isLoopbackHostname,
@@ -92,6 +93,34 @@ describe('parseAllowedOrigins', () => {
     test('returns an empty list for missing or blank input', () => {
         expect(parseAllowedOrigins()).toEqual([]);
         expect(parseAllowedOrigins('  ,  ')).toEqual([]);
+    });
+});
+
+describe('assertHarnessNotExposed', () => {
+    const subscription = () => ({ provider: 'claude-code' as const, useCLI: true });
+    const apiKey = () => ({ provider: 'anthropic' as const, useCLI: false });
+
+    test('allows subscription harnesses on loopback', () => {
+        expect(() => assertHarnessNotExposed('127.0.0.1', subscription)).not.toThrow();
+        expect(() => assertHarnessNotExposed('localhost', subscription)).not.toThrow();
+    });
+
+    test('refuses to serve a subscription harness on the network', () => {
+        expect(() => assertHarnessNotExposed('0.0.0.0', subscription)).toThrow('Refusing to bind 0.0.0.0');
+        expect(() => assertHarnessNotExposed('192.168.1.20', subscription)).toThrow("'claude-code'");
+    });
+
+    test('leaves API-key providers free to bind wider', () => {
+        expect(() => assertHarnessNotExposed('0.0.0.0', apiKey)).not.toThrow();
+    });
+
+    test('does not load config for loopback binds', () => {
+        let loaded = false;
+        assertHarnessNotExposed('127.0.0.1', () => {
+            loaded = true;
+            return subscription();
+        });
+        expect(loaded).toBe(false);
     });
 });
 

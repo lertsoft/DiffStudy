@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-label="Check runs Code review always, and Security check and State and workflow check when the diff calls for them, streaming each part as it finishes and returning one verdict where the most severe part wins">
+  <rect width="960" height="400" rx="8" fill="#ffffff" stroke="#e2e0da"/>
+  <path d="M8,0 H952 A8,8 0 0 1 960,8 V56 H0 V8 A8,8 0 0 1 8,0 Z" fill="#141414"/>
+  <text x="28" y="36" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#ffffff">Check: is this ready to merge?</text>
+
+  <!-- Input -->
+  <rect x="28" y="150" width="172" height="92" rx="6" fill="#f4f3ef" stroke="#e2e0da"/>
+  <text x="114" y="186" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#141414" text-anchor="middle">Your diff</text>
+  <text x="114" y="210" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56" text-anchor="middle">any target</text>
+
+  <!-- Fan-out -->
+  <line x1="208" y1="196" x2="264" y2="118" stroke="#141414" stroke-width="2"/>
+  <path d="M257,113 L264,118 L257,123" fill="none" stroke="#141414" stroke-width="2"/>
+  <line x1="208" y1="196" x2="264" y2="202" stroke="#141414" stroke-width="2"/>
+  <path d="M257,197 L264,202 L257,207" fill="none" stroke="#141414" stroke-width="2"/>
+  <line x1="208" y1="196" x2="264" y2="286" stroke="#141414" stroke-width="2"/>
+  <path d="M257,281 L264,286 L257,291" fill="none" stroke="#141414" stroke-width="2"/>
+
+  <!-- Part 1 -->
+  <rect x="272" y="84" width="336" height="68" rx="6" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>
+  <circle cx="296" cy="118" r="11" fill="#f2b600"/>
+  <text x="296" y="122.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#141414" text-anchor="middle">C</text>
+  <text x="316" y="114" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#141414">Code review</text>
+  <text x="316" y="136" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">always runs · streams when done</text>
+
+  <!-- Part 2 -->
+  <rect x="272" y="168" width="336" height="68" rx="6" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>
+  <circle cx="296" cy="202" r="11" fill="#f2b600"/>
+  <text x="296" y="206.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#141414" text-anchor="middle">C</text>
+  <text x="316" y="198" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#141414">Security check</text>
+  <text x="316" y="220" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">when diff touches auth, input, secrets</text>
+
+  <!-- Part 3 -->
+  <rect x="272" y="252" width="336" height="68" rx="6" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>
+  <circle cx="296" cy="286" r="11" fill="#f2b600"/>
+  <text x="296" y="290.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#141414" text-anchor="middle">C</text>
+  <text x="316" y="282" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#141414">State &amp; workflow check</text>
+  <text x="316" y="304" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">when it changes states, retries, locks</text>
+
+  <!-- Fan-in -->
+  <line x1="616" y1="118" x2="672" y2="196" stroke="#141414" stroke-width="2"/>
+  <line x1="616" y1="202" x2="672" y2="196" stroke="#141414" stroke-width="2"/>
+  <line x1="616" y1="286" x2="672" y2="196" stroke="#141414" stroke-width="2"/>
+  <path d="M665,191 L672,196 L665,201" fill="none" stroke="#141414" stroke-width="2"/>
+
+  <!-- Report -->
+  <rect x="680" y="84" width="252" height="236" rx="6" fill="#ffffff" stroke="#141414" stroke-width="2"/>
+  <text x="700" y="114" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#141414">One live report</text>
+  <rect x="700" y="128" width="212" height="62" rx="6" fill="#f4f3ef" stroke="#e2e0da"/>
+  <text x="714" y="150" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#141414">Most severe verdict wins</text>
+  <text x="714" y="168" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56">Ready · Small fixes ·</text>
+  <text x="714" y="182" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#9a2a22" font-weight="700">Needs changes · Incomplete</text>
+
+  <circle cx="712" cy="216" r="5" fill="#f2b600" stroke="#141414" stroke-width="1.5"/>
+  <text x="726" y="221" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#141414">Code review</text>
+  <text x="906" y="221" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#5d5b56" text-anchor="end">Done</text>
+
+  <circle cx="712" cy="250" r="5" fill="#f2b600" stroke="#141414" stroke-width="1.5"/>
+  <text x="726" y="255" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#141414">Security check</text>
+  <text x="906" y="255" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#5d5b56" text-anchor="end">Done</text>
+
+  <circle cx="712" cy="284" r="5" fill="#ffffff" stroke="#141414" stroke-width="1.5"/>
+  <text x="726" y="289" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">State &amp; workflow</text>
+  <text x="906" y="289" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11.5" fill="#5d5b56" text-anchor="end">Running</text>
+
+  <text x="28" y="356" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#5d5b56">Each part appears as soon as it finishes and marks affected stations with a yellow dot on the route.</text>
+  <text x="28" y="378" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#5d5b56">diffstudy check --all runs every part, even without a signal.</text>
+</svg>

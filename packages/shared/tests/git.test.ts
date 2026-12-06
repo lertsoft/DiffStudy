@@ -77,6 +77,13 @@ describe('GitExtractor', () => {
                 expect(commit.message).toBeString();
             }
         });
+
+        test('links each commit to its first parent', async () => {
+            const [head] = await git.getCommitHistory(1);
+            const parent = Bun.spawnSync(['git', 'rev-parse', '--verify', '--quiet', 'HEAD^1']).stdout.toString().trim();
+
+            expect(head.parent).toBe(parent || undefined);
+        });
     });
 
     describe('getCommitDiff()', () => {

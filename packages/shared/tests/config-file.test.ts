@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
 import { existsSync, statSync } from 'fs';
 import { join } from 'path';
-import { loadConfig, setConfigFileSource } from '../src/config';
+import { formatShellOverrides, harnessEnv, loadConfig, setConfigFileSource, shellOverrides } from '../src/config';
 
 let fileContent = '';
 
@@ -67,6 +67,44 @@ describe('Config file loading', () => {
         expect(config.provider).toBe('openai');
         expect(config.apiKey).toBe('test-key');
         expect(config.model).toBe('gpt-4o-mini');
+    });
+
+    // `claude -p` bills ANTHROPIC_API_KEY over the user's plan whenever it is
+    // set, so a key saved for the `anthropic` provider must not reach it.
+    test('keeps API keys from ~/.diffstudy out of subscription harnesses', () => {
+        delete process.env.ANTHROPIC_API_KEY;
+        fileContent = 'DIFFSTUDY_LLM_PROVIDER=claude-code\nANTHROPIC_API_KEY=sk-from-file\n';
+
+        const config = loadConfig();
+        const env = harnessEnv();
+
+        expect(config.provider).toBe('claude-code');
+        expect(process.env.ANTHROPIC_API_KEY).toBe('sk-from-file');
+        expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+        expect(env.DIFFSTUDY_LLM_PROVIDER).toBe('claude-code');
+    });
+
+    test('passes through API keys the user exported in their shell', () => {
+        process.env.OPENAI_API_KEY = 'sk-from-shell';
+        fileContent = 'DIFFSTUDY_LLM_PROVIDER=codex\nOPENAI_API_KEY=sk-from-file\n';
+
+        loadConfig();
+
+        expect(harnessEnv().OPENAI_API_KEY).toBe('sk-from-shell');
+    });
+
+    test('a save warns only about keys the shell sets to something else', () => {
+        process.env.OPENAI_API_KEY = 'sk-from-shell';
+        process.env.DIFFSTUDY_MODEL = 'llama3.2';
+        fileContent = 'DIFFSTUDY_LLM_PROVIDER=codex\n';
+        loadConfig();
+
+        // The provider came from the file, and the model already matches.
+        const overridden = shellOverrides({ DIFFSTUDY_LLM_PROVIDER: 'ollama', OPENAI_API_KEY: 'sk-new', DIFFSTUDY_MODEL: 'llama3.2' });
+        expect(overridden).toEqual(['OPENAI_API_KEY']);
+        expect(formatShellOverrides(overridden)).toBe('Your shell sets OPENAI_API_KEY, which wins over the config file. To use the saved setting, run: unset OPENAI_API_KEY');
+        expect(formatShellOverrides(['DIFFSTUDY_MODEL', 'DIFFSTUDY_LLM_PROVIDER', 'OPENAI_API_KEY'])).toBe('Your shell sets DIFFSTUDY_MODEL, DIFFSTUDY_LLM_PROVIDER and OPENAI_API_KEY, which win over the config file. To use the saved settings, run: unset DIFFSTUDY_MODEL DIFFSTUDY_LLM_PROVIDER OPENAI_API_KEY');
+        expect(formatShellOverrides([])).toBeNull();
     });
 
     // Guards against reintroducing `mock.module('fs', ...)`, which is

@@ -108,7 +108,8 @@ fi
 # 5. Verify
 if command -v diffstudy &> /dev/null; then
     echo -e "${GREEN}=== Installation Complete! ===${NC}"
-    echo -e "Run '${GREEN}diffstudy web${NC}' to start."
+    echo -e "In a git repository, run '${GREEN}diffstudy${NC}' for the terminal dashboard or '${GREEN}diffstudy web${NC}' for the Web UI."
+    echo -e "Run '${GREEN}diffstudy config${NC}' to choose an AI provider, or '${GREEN}diffstudy harness install${NC}' to use DiffStudy from your AI app."
 else
     echo -e "${RED}Warning: Installed but not in PATH?${NC}"
     echo "Location: ${INSTALL_DIR}/${BINARY_NAME}"

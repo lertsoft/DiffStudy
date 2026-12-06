@@ -24,6 +24,15 @@ export interface ParsedDiff {
     isRenamed: boolean;
     additions: number;
     deletions: number;
+    /** A new file git does not track yet (local changes only). `git diff` shows nothing for it. */
+    untracked?: boolean;
+    /** An untracked symlink: like git, its content is the link target, never the file it points to. */
+    isSymlink?: boolean;
+    /**
+     * Why an untracked file is listed without its contents: `too-large` (over
+     * the size limit) or `file-limit` (past the number of untracked files read).
+     */
+    contentOmitted?: 'too-large' | 'file-limit';
 }
 
 export interface DiffStats {

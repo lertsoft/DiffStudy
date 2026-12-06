@@ -11,9 +11,10 @@ import {
     resolveGitRepoIdentity,
     withRepoMutationLock,
     MAX_CACHED_EXTRACTORS,
+    listAllowedFolders,
 } from '../src/git/repo';
-import { join, resolve } from 'path';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { dirname, join, resolve } from 'path';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 
 describe('repo resolution', () => {
@@ -35,7 +36,8 @@ describe('repo resolution', () => {
 
     test('resolves relative paths against cwd', () => {
         expect(resolveRepoDir('.')).toBe(process.cwd());
-        expect(resolveRepoDir('./packages/shared')).toBe(resolve(process.cwd(), 'packages/shared'));
+        const subdir = existsSync(join(process.cwd(), 'src')) ? 'src' : 'packages/shared';
+        expect(resolveRepoDir(`./${subdir}`)).toBe(resolve(process.cwd(), subdir));
     });
 
     test('honors DIFFSTUDY_REPO env when no explicit path is given', () => {
@@ -44,7 +46,7 @@ describe('repo resolution', () => {
     });
 
     test('throws for non-existent paths', () => {
-        expect(() => resolveRepoDir('/definitely/not/a/real/path/xyz')).toThrow('does not exist');
+        expect(() => resolveRepoDir('/definitely/not/a/real/path/xyz')).toThrow('is not a folder on this machine.');
     });
 
     test('caches extractors per resolved repo path', () => {
@@ -101,9 +103,67 @@ describe('deprecated DiffLearn repo variables', () => {
         expect(resolveAllowedRepoDir('/tmp', process.cwd())).toBe(realpathSync('/tmp'));
     });
 
-    test('a path outside the legacy roots is still refused', () => {
+    test('DIFFSTUDY_ALLOWED_REPO_ROOTS wins when both are set', () => {
         process.env.DIFFLEARN_ALLOWED_REPO_ROOTS = '/tmp';
-        expect(() => resolveAllowedRepoDir('/', process.cwd())).toThrow('not allowed');
+        process.env.DIFFSTUDY_ALLOWED_REPO_ROOTS = process.cwd();
+        expect(() => resolveAllowedRepoDir('/tmp', process.cwd())).toThrow('not allowed');
+    });
+});
+
+describe('folder picker listing', () => {
+    let scratch: string;
+
+    afterEach(() => {
+        if (scratch) rmSync(scratch, { recursive: true, force: true });
+    });
+
+    function setup() {
+        scratch = realpathSync(mkdtempSync(join(tmpdir(), 'diffstudy-folders-')));
+        mkdirSync(join(scratch, 'beta', '.git'), { recursive: true });
+        mkdirSync(join(scratch, 'Alpha', 'nested'), { recursive: true });
+        mkdirSync(join(scratch, '.hidden'));
+        writeFileSync(join(scratch, 'file.txt'), '');
+        return scratch;
+    }
+
+    test('lists the allowed roots without a path', () => {
+        const root = setup();
+        const listing = listAllowedFolders(undefined, process.cwd(), [root]);
+        expect(listing.path).toBeNull();
+        expect(listing.roots).toEqual([realpathSync(process.cwd()), root]);
+        expect(listing.folders.map((f) => f.path)).toEqual(listing.roots);
+    });
+
+    test('lists visible subfolders, sorted, and flags repositories', () => {
+        const root = setup();
+        const listing = listAllowedFolders(root, process.cwd(), [root]);
+        expect(listing.path).toBe(root);
+        expect(listing.parent).toBeNull();
+        expect(listing.folders).toEqual([
+            { name: 'Alpha', path: join(root, 'Alpha'), repo: false },
+            { name: 'beta', path: join(root, 'beta'), repo: true },
+        ]);
+        expect(listAllowedFolders(join(root, 'Alpha'), process.cwd(), [root]).parent).toBe(root);
+    });
+
+    test.skipIf(process.platform === 'win32')('omits a directory link outside the allowed roots', () => {
+        const root = setup();
+        const outside = mkdtempSync(join(tmpdir(), 'diffstudy-outside-'));
+        try {
+            mkdirSync(join(outside, '.git'));
+            symlinkSync(outside, join(root, 'external'));
+            symlinkSync(join(root, 'beta'), join(root, 'internal'));
+            const entries = listAllowedFolders(root, process.cwd(), [root]).folders;
+            expect(entries.map((entry) => entry.name)).toEqual(['Alpha', 'beta', 'internal']);
+            expect(entries.at(-1)?.repo).toBe(true);
+        } finally {
+            rmSync(outside, { recursive: true, force: true });
+        }
+    });
+
+    test('refuses folders outside the allowed roots', () => {
+        const root = setup();
+        expect(() => listAllowedFolders(dirname(root), process.cwd(), [root])).toThrow('not allowed');
     });
 });
 
@@ -159,14 +219,14 @@ describe('git repository detection', () => {
     test('finds the root from the repo itself and from a subdirectory', () => {
         const root = findGitRoot(process.cwd());
         expect(root).not.toBeNull();
-        expect(findGitRoot(join(process.cwd(), 'src', 'git'))).toBe(root);
+        expect(findGitRoot(join(import.meta.dir, '../src/git'))).toBe(root);
     });
 
     test('returns null outside any repository', () => {
         const scratch = mkdtempSync(join(tmpdir(), 'diffstudy-nogit-'));
         try {
             expect(findGitRoot(scratch)).toBeNull();
-            expect(() => assertGitRepository(scratch)).toThrow('Not a git repository');
+            expect(() => assertGitRepository(scratch)).toThrow('is not a git repository.');
         } finally {
             rmSync(scratch, { recursive: true, force: true });
         }

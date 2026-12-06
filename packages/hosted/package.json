@@ -1,6 +1,6 @@
 {
   "name": "@diffstudy/hosted",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "DiffStudy hosted web service",
   "type": "module",
   "scripts": {

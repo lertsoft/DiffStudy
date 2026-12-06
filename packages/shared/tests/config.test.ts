@@ -58,12 +58,26 @@ describe('Config', () => {
         });
 
         test('should use CLI provider without API key', () => {
-            process.env.DIFFSTUDY_LLM_PROVIDER = 'gemini-cli';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'antigravity';
             const config = loadConfig();
 
-            expect(config.provider).toBe('gemini-cli');
+            expect(config.provider).toBe('antigravity');
             expect(config.useCLI).toBe(true);
             expect(config.apiKey).toBe('local');
+        });
+
+        test('should point removed gemini-cli configs at antigravity', () => {
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'gemini-cli';
+
+            expect(() => loadConfig()).toThrow('DIFFSTUDY_LLM_PROVIDER=antigravity');
+        });
+
+        test('should leave the Pi model to Pi unless DIFFSTUDY_MODEL is set', () => {
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'pi';
+            expect(loadConfig().model).toBe('pi');
+
+            process.env.DIFFSTUDY_MODEL = 'openai/gpt-5';
+            expect(loadConfig().model).toBe('openai/gpt-5');
         });
 
         test('should use Ollama provider with default base URL', () => {
@@ -73,7 +87,8 @@ describe('Config', () => {
             expect(config.provider).toBe('ollama');
             expect(config.useCLI).toBe(false);
             expect(config.baseUrl).toBe('http://localhost:11434/v1');
-            expect(config.model).toBe('llama3.2');
+            // No built-in model: the client picks the first one the server lists.
+            expect(config.model).toBe('');
         });
 
         test('should use LM Studio provider with default base URL', () => {
@@ -141,7 +156,7 @@ describe('Config', () => {
         });
 
         test('should return true for CLI providers', () => {
-            process.env.DIFFSTUDY_LLM_PROVIDER = 'gemini-cli';
+            process.env.DIFFSTUDY_LLM_PROVIDER = 'pi';
             const config = loadConfig();
 
             expect(isLLMAvailable(config)).toBe(true);
@@ -205,8 +220,8 @@ describe('Config', () => {
     });
 
     describe('getCLICommand()', () => {
-        test('should return correct command for gemini-cli', () => {
-            expect(getCLICommand('gemini-cli')).toBe('gemini');
+        test('should return correct command for pi', () => {
+            expect(getCLICommand('pi')).toBe('pi');
         });
 
         test('should return correct command for claude-code', () => {
@@ -217,18 +232,22 @@ describe('Config', () => {
             expect(getCLICommand('cursor-cli')).toBe('agent');
         });
 
+        test('should return correct command for antigravity', () => {
+            expect(getCLICommand('antigravity')).toBe('agy');
+        });
+
         test('should return undefined for non-CLI providers', () => {
             expect(getCLICommand('openai')).toBeUndefined();
         });
     });
 
     describe('getCLIAuthCommand()', () => {
-        test('should return correct auth command for gemini-cli', () => {
-            expect(getCLIAuthCommand('gemini-cli')).toEqual(['gemini']);
+        test('should return correct auth command for antigravity', () => {
+            expect(getCLIAuthCommand('antigravity')).toEqual(['agy']);
         });
 
         test('should return correct auth command for claude-code', () => {
-            expect(getCLIAuthCommand('claude-code')).toEqual(['claude']);
+            expect(getCLIAuthCommand('claude-code')).toEqual(['claude', 'auth', 'login']);
         });
 
         test('should return correct auth command for cursor-cli', () => {

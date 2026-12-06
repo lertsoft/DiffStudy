@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
+import * as os from 'os';
 import { createAPIApp } from '../src/api/server';
 import { resetLegacyEnvState, setLegacyNoticeSuppressed } from '@diffstudy/shared/env';
 
@@ -8,7 +9,7 @@ import { resetLegacyEnvState, setLegacyNoticeSuppressed } from '@diffstudy/share
  * able to drive it. Browsers always attach `Origin` to cross-origin requests.
  */
 describe('API origin validation', () => {
-    const app = createAPIApp();
+    const app = createAPIApp({ harnesses: async () => [] });
 
     test('rejects a remote origin on read endpoints', async () => {
         const res = await app.request('/history?limit=1', {
@@ -20,14 +21,22 @@ describe('API origin validation', () => {
     });
 
     test('rejects a remote origin before a branch switch can run', async () => {
-        const res = await app.request('/branch/switch', {
+        const res = await app.request('/branches/switch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
-            body: JSON.stringify({ branch: 'master' }),
+            body: JSON.stringify({ branch: 'master', confirm: true }),
         });
 
         // 403 means the guard ran ahead of the handler, so nothing was checked
         // out and no work was stashed.
+        expect(res.status).toBe(403);
+    });
+
+    test('rejects the opaque origin that sandboxed saved results send', async () => {
+        const res = await app.request('/status', {
+            headers: { Origin: 'null' },
+        });
+
         expect(res.status).toBe(403);
     });
 
@@ -72,6 +81,40 @@ describe('API origin validation', () => {
     });
 });
 
+describe('API repository and library boundaries', () => {
+    const app = createAPIApp({ harnesses: async () => [] });
+
+    test('rejects repositories outside the allowed roots', async () => {
+        for (const url of [`/diff?repo=${encodeURIComponent(os.homedir())}`, '/history?repo=/', '/branches?repo=/tmp']) {
+            const res = await app.request(url);
+            expect(res.status).toBe(403);
+        }
+
+        const post = await app.request('/branches/switch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ repo: '/', branch: 'main', confirm: true }),
+        });
+        expect(post.status).toBe(403);
+    });
+
+    test('never switches branches without confirm', async () => {
+        const res = await app.request('/branches/switch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ branch: 'definitely-not-a-branch' }),
+        });
+        expect([404, 409]).toContain(res.status);
+    });
+
+    test('serves saved results only from the library directory', async () => {
+        for (const name of ['..%2F..%2Fpackage.json', '..%2Fconfig.html', '%2Fetc%2Fpasswd.html']) {
+            const res = await app.request(`/artifacts/${name}`);
+            expect(res.status).toBe(400);
+        }
+    });
+});
+
 /**
  * A server started from a pre-rename environment must keep serving the origins
  * and repositories it served before the upgrade. Silently narrowing back to the
@@ -98,7 +141,7 @@ describe('a server started with pre-rename variables', () => {
 
     test('DIFFLEARN_ALLOWED_ORIGINS still admits its origins', async () => {
         process.env.DIFFLEARN_ALLOWED_ORIGINS = 'https://legacy-ui.example';
-        const app = createAPIApp();
+        const app = createAPIApp({ harnesses: async () => [] });
 
         const allowed = await app.request('/history?limit=1', {
             headers: { Origin: 'https://legacy-ui.example' },
@@ -110,7 +153,7 @@ describe('a server started with pre-rename variables', () => {
     // The fallback restores the old configuration; it does not widen it.
     test('an origin outside the legacy allowlist is still refused', async () => {
         process.env.DIFFLEARN_ALLOWED_ORIGINS = 'https://legacy-ui.example';
-        const app = createAPIApp();
+        const app = createAPIApp({ harnesses: async () => [] });
 
         const res = await app.request('/history?limit=1', {
             headers: { Origin: 'https://evil.example' },
@@ -121,7 +164,7 @@ describe('a server started with pre-rename variables', () => {
     test('DIFFSTUDY_ALLOWED_ORIGINS wins when both are set', async () => {
         process.env.DIFFLEARN_ALLOWED_ORIGINS = 'https://legacy-ui.example';
         process.env.DIFFSTUDY_ALLOWED_ORIGINS = 'https://current-ui.example';
-        const app = createAPIApp();
+        const app = createAPIApp({ harnesses: async () => [] });
 
         expect((await app.request('/history?limit=1', {
             headers: { Origin: 'https://current-ui.example' },
@@ -133,7 +176,7 @@ describe('a server started with pre-rename variables', () => {
 
     test('DIFFLEARN_REPO still selects the repository being served', async () => {
         process.env.DIFFLEARN_REPO = process.cwd();
-        const app = createAPIApp();
+        const app = createAPIApp({ harnesses: async () => [] });
 
         const res = await app.request('/history?limit=1');
         expect(res.status).toBe(200);

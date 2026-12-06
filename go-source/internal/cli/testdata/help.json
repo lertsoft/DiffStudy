@@ -1,0 +1,186 @@
+{
+  "help": {
+    "": "Usage: diffstudy [options] [command]\n\nUnderstand and check code changes: explanations, study guides, diagrams,\nquizzes, and pre-merge checks.\n\nOptions:\n  -V, --version                output the version number\n  -C, --repo <path>            Git repository to use (default: $DIFFSTUDY_REPO\n                               or the current directory)\n  -h, --help                   display help for command\n\nView:\n  view [options]               Open the interactive dashboard on a diff (bare\n                               `diffstudy` does the same for local changes)\n  history [options]            List recent commits\n  export [options]             Print a diff as Markdown, JSON, or terminal text\n  web [options]                Open the web UI in your browser\n\nUnderstand:\n  explain [options]            Explain what changed and why, in the terminal\n  study [options]              Study guide: walkthrough, examples, diagrams,\n                               and a short quiz (HTML, saved to the library)\n  diagram [options]            Visual diagram: an interactive picture of how\n                               the change works (HTML, saved to the library)\n  quiz [options]               Quiz me: one question at a time until you know\n                               the change\n  ask [options] <question...>  Ask about a diff; questions like \"is this safe?\"\n                               or \"quiz me\" run the matching skill\n  summary [options]            Two or three sentences on what changed\n\nCheck:\n  check [options]              Pre-merge check: code review plus the security\n                               and state checks the diff needs, ending with a\n                               verdict\n  review [options]             Code review only, by severity\n  security-check [options]     Security check: read-only security review with\n                               evidence, fixes, and regression tests\n  state-check [options]        State & workflow check: finds invalid states,\n                               missing transitions, and race conditions\n\nLibrary:\n  library [options]            List saved results, newest first, or open one\n  save [options] [file]        Save a result (HTML or Markdown) to the library;\n                               reads stdin when no file is given\n\nAI apps:\n  brief [options] <skill>      Write a brief so your AI app builds the result\n                               with its own model (DiffStudy calls no model)\n  suggest [options]            Which skills this diff calls for, with evidence\n                               (no model call)\n  skills [options] [name]      List the skills, or show one\n  serve [options]              Run DiffStudy as an MCP server (stdio or HTTP)\n                               or a REST API server\n\nSetup:\n  config [options]             Choose the AI provider DiffStudy uses\n                               (interactive), or show the setup with --status\n  update [options]             Check for a newer DiffStudy release\n  harness                      Let Claude Code, Codex, Cursor, Claude Desktop\n                               and other AI apps use DiffStudy\n  help [command]               display help for command\n\nTargets (every command that reads a diff):\n  (none)                            local changes, including untracked files\n  --staged                          staged changes\n  --commit <sha> [--compare <sha>]  one commit, or two\n  --base <ref> [--head <ref>]       a branch or pull request, from the merge base\n                                    (--direct compares base..head)\n\nExamples:\n  diffstudy                              open the dashboard\n  diffstudy explain --commit HEAD\n  diffstudy check --base main            review plus the checks the diff needs, with a verdict\n  diffstudy ask \"can this race?\"\n  diffstudy study --base main --open     study guide, saved to the library\n  diffstudy brief check --base main      let your AI app do it with its own model\n",
+    "ask": "Usage: diffstudy ask [options] <question...>\n\nAsk about a diff; questions like \"is this safe?\" or \"quiz me\" run the matching\nskill\n\nArguments:\n  question         Your question, in your own words\n\nOptions:\n  --staged         Staged changes (index vs HEAD)\n  --commit <sha>   One commit\n  --compare <sha>  With --commit: a newer commit to compare against\n                   (commit..compare)\n  --base <ref>     A branch or pull request: compare <ref>...HEAD from the\n                   merge base\n  --head <ref>     With --base: the branch to compare (default HEAD)\n  --direct         With --base: compare base..head directly instead of from the\n                   merge base\n  --print-prompt   Print the prompt instead of calling a model (for any AI app)\n  --save           Save a Markdown answer to the library\n  --open           Open an HTML result when it is ready\n  -h, --help       display help for command\n\nExamples:\n  diffstudy ask \"why was the cache key changed?\"\n  diffstudy ask \"is this safe to merge?\" --base main\n  diffstudy ask \"draw how this works\" --commit HEAD\n",
+    "brief": "Usage: diffstudy brief [options] <skill>\n\nWrite a brief so your AI app builds the result with its own model (DiffStudy\ncalls no model)\n\nOptions:\n  --staged              Staged changes (index vs HEAD)\n  --commit <sha>        One commit\n  --compare <sha>       With --commit: a newer commit to compare against\n                        (commit..compare)\n  --base <ref>          A branch or pull request: compare <ref>...HEAD from the\n                        merge base\n  --head <ref>          With --base: the branch to compare (default HEAD)\n  --direct              With --base: compare base..head directly instead of\n                        from the merge base\n  --project             The whole project as it is today (no diff)\n  --format <format>     study: html, markdown or notion; diagram: html or\n                        markdown (choices: \"html\", \"markdown\", \"notion\")\n  --theme <theme>       diagram: light or dark (choices: \"light\", \"dark\")\n  --focus <text>        The question or area to center the result on\n  --max-diff-lines <n>  Diff lines to inline before leaving files out (0 = no\n                        limit) (default: 1500)\n  --stdout              Print the whole brief instead of writing it to a file\n  --all                 check: include every audit, even when the diff shows no\n                        sign of needing it\n  --include <checks>    check: audits to include anyway, comma-separated\n                        (security-check,state-check)\n  -h, --help            display help for command\n\nSkills: study, diagram, quiz, security-check, state-check, or check (review plus the audits the diff needs, with a verdict).\n\nExamples:\n  diffstudy brief study --base main\n  diffstudy brief check --staged\n  diffstudy brief diagram --project --focus \"request routing\"\n",
+    "check": "Usage: diffstudy check [options]\n\nPre-merge check: code review plus the security and state checks the diff needs,\nending with a verdict\n\nOptions:\n  --staged          Staged changes (index vs HEAD)\n  --commit <sha>    One commit\n  --compare <sha>   With --commit: a newer commit to compare against\n                    (commit..compare)\n  --base <ref>      A branch or pull request: compare <ref>...HEAD from the\n                    merge base\n  --head <ref>      With --base: the branch to compare (default HEAD)\n  --direct          With --base: compare base..head directly instead of from\n                    the merge base\n  --print-prompt    Print the prompt instead of calling a model (for any AI\n                    app)\n  --all             Run every check even when the diff shows no sign of needing\n                    it\n  --save            Save the report to the library\n  -o, --out <path>  Write the report to this file\n  --json            Print JSON\n  -h, --help        display help for command\n\nExamples:\n  diffstudy check\n  diffstudy check --base main --save\n  diffstudy check --staged --json\n",
+    "config": "Usage: diffstudy config [options]\n\nChoose the AI provider DiffStudy uses (interactive), or show the setup with\n--status\n\nOptions:\n  --status    Show the provider and every installed coding-agent CLI\n  --refresh   With --status: re-check every CLI instead of using recent results\n  --json      With --status: print JSON\n  -h, --help  display help for command\n",
+    "diagram": "Usage: diffstudy diagram [options]\n\nVisual diagram: an interactive picture of how the change works (HTML, saved to\nthe library)\n\nOptions:\n  --staged           Staged changes (index vs HEAD)\n  --commit <sha>     One commit\n  --compare <sha>    With --commit: a newer commit to compare against\n                     (commit..compare)\n  --base <ref>       A branch or pull request: compare <ref>...HEAD from the\n                     merge base\n  --head <ref>       With --base: the branch to compare (default HEAD)\n  --direct           With --base: compare base..head directly instead of from\n                     the merge base\n  --print-prompt     Print the prompt instead of calling a model (for any AI\n                     app)\n  --theme <theme>    Color theme (choices: \"light\", \"dark\", default: \"light\")\n  --format <format>  Output format (choices: \"html\", \"markdown\", default:\n                     \"html\")\n  --focus <text>     A flow or question to center the diagram on\n  --open             Open the diagram when it is ready\n  --save             With --format markdown: save to the library\n  -o, --out <path>   Write to this file instead of the library\n  -h, --help         display help for command\n\nExamples:\n  diffstudy diagram --open\n  diffstudy diagram --commit HEAD --theme dark\n",
+    "explain": "Usage: diffstudy explain [options]\n\nExplain what changed and why, in the terminal\n\nOptions:\n  --staged          Staged changes (index vs HEAD)\n  --commit <sha>    One commit\n  --compare <sha>   With --commit: a newer commit to compare against\n                    (commit..compare)\n  --base <ref>      A branch or pull request: compare <ref>...HEAD from the\n                    merge base\n  --head <ref>      With --base: the branch to compare (default HEAD)\n  --direct          With --base: compare base..head directly instead of from\n                    the merge base\n  --print-prompt    Print the prompt instead of calling a model (for any AI\n                    app)\n  --save            Save the explanation to the library\n  -o, --out <path>  Write the explanation to this file\n  -h, --help        display help for command\n\nExamples:\n  diffstudy explain\n  diffstudy explain --commit HEAD\n  diffstudy explain --base main --print-prompt | pbcopy\n",
+    "export": "Usage: diffstudy export [options]\n\nPrint a diff as Markdown, JSON, or terminal text\n\nOptions:\n  --staged               Staged changes (index vs HEAD)\n  --commit <sha>         One commit\n  --compare <sha>        With --commit: a newer commit to compare against\n                         (commit..compare)\n  --base <ref>           A branch or pull request: compare <ref>...HEAD from\n                         the merge base\n  --head <ref>           With --base: the branch to compare (default HEAD)\n  --direct               With --base: compare base..head directly instead of\n                         from the merge base\n  -f, --format <format>  Output format (choices: \"markdown\", \"json\",\n                         \"terminal\", default: \"markdown\")\n  -h, --help             display help for command\n",
+    "harness": "Usage: diffstudy harness [options] [command]\n\nLet Claude Code, Codex, Cursor, Claude Desktop and other AI apps use DiffStudy\n\nOptions:\n  -h, --help           display help for command\n\nCommands:\n  install [options]    Install the diffstudy skill into your AI apps (and\n                       optionally register the MCP server)\n  status               Show where the diffstudy skill and MCP server are\n                       installed\n  uninstall [options]  Remove the diffstudy skill (and optionally the MCP\n                       server) from your AI apps\n  pack [options]       Write the skill as a zip for Claude Desktop or claude.ai\n                       (MCP-only: it reaches DiffStudy through the MCP server)\n  help [command]       display help for command\n",
+    "harness install": "Usage: diffstudy harness install [options]\n\nInstall the diffstudy skill into your AI apps (and optionally register the MCP\nserver)\n\nOptions:\n  -t, --target <ids>  Skill targets, comma-separated: agents, claude-code,\n                      cursor (default: the apps found)\n  --dir <path>        Also install into this skills directory, e.g. a project's\n                      .claude/skills\n  --mcp [apps]        Also register the MCP server: claude-code, codex, cursor,\n                      claude-desktop (default: all found)\n  --copy              Copy the skill into every target instead of symlinking to\n                      one copy\n  --force             Replace an existing skill or MCP entry named diffstudy\n  --dry-run           Show what would change without writing anything\n  -h, --help          display help for command\n\nExamples:\n  diffstudy harness install --dry-run\n  diffstudy harness install --mcp claude-desktop\n",
+    "harness pack": "Usage: diffstudy harness pack [options]\n\nWrite the skill as a zip for Claude Desktop or claude.ai (MCP-only: it reaches\nDiffStudy through the MCP server)\n\nOptions:\n  -o, --out <path>  Where to write the zip (default:\n                    \"<HOME>/.diffstudy/diffstudy-skill.zip\")\n  -h, --help        display help for command\n",
+    "harness status": "Usage: diffstudy harness status [options]\n\nShow where the diffstudy skill and MCP server are installed\n\nOptions:\n  -h, --help  display help for command\n",
+    "harness uninstall": "Usage: diffstudy harness uninstall [options]\n\nRemove the diffstudy skill (and optionally the MCP server) from your AI apps\n\nOptions:\n  -t, --target <ids>  Skill targets, comma-separated: agents, claude-code,\n                      cursor (default: all)\n  --dir <path>        Also remove it from this skills directory\n  --mcp [apps]        Also unregister the MCP server: claude-code, codex,\n                      cursor, claude-desktop (default: all)\n  --dry-run           Show what would change without writing anything\n  -h, --help          display help for command\n",
+    "history": "Usage: diffstudy history [options]\n\nList recent commits\n\nOptions:\n  -n, --number <count>  How many commits (default: 10)\n  --json                Print JSON\n  -h, --help            display help for command\n",
+    "library": "Usage: diffstudy library [options]\n\nList saved results, newest first, or open one\n\nOptions:\n  --skill <name>        Only results from one skill: study, diagram, quiz,\n                        security-check, state-check, or check\n  --project <name>      Only results for one project (its folder name)\n  -n, --number <count>  How many to show (0 = all) (default: 20)\n  --open <which>        Open one: latest (newest matching the filters), a file\n                        name, an artifact:// link, or a path\n  --json                Print JSON\n  -h, --help            display help for command\n\nExamples:\n  diffstudy library\n  diffstudy library --skill diagram --project api\n  diffstudy library --open latest\n",
+    "quiz": "Usage: diffstudy quiz [options]\n\nQuiz me: one question at a time until you know the change\n\nOptions:\n  --staged         Staged changes (index vs HEAD)\n  --commit <sha>   One commit\n  --compare <sha>  With --commit: a newer commit to compare against\n                   (commit..compare)\n  --base <ref>     A branch or pull request: compare <ref>...HEAD from the\n                   merge base\n  --head <ref>     With --base: the branch to compare (default HEAD)\n  --direct         With --base: compare base..head directly instead of from the\n                   merge base\n  --print-prompt   Print the prompt instead of calling a model (for any AI app)\n  --focus <text>   A topic or learning goal\n  --once           Ask the first question and stop\n  -h, --help       display help for command\n",
+    "review": "Usage: diffstudy review [options]\n\nCode review only, by severity\n\nOptions:\n  --staged          Staged changes (index vs HEAD)\n  --commit <sha>    One commit\n  --compare <sha>   With --commit: a newer commit to compare against\n                    (commit..compare)\n  --base <ref>      A branch or pull request: compare <ref>...HEAD from the\n                    merge base\n  --head <ref>      With --base: the branch to compare (default HEAD)\n  --direct          With --base: compare base..head directly instead of from\n                    the merge base\n  --print-prompt    Print the prompt instead of calling a model (for any AI\n                    app)\n  --save            Save the review to the library\n  -o, --out <path>  Write the review to this file\n  -h, --help        display help for command\n",
+    "save": "Usage: diffstudy save [options] [file]\n\nSave a result (HTML or Markdown) to the library; reads stdin when no file is\ngiven\n\nOptions:\n  --skill <name>  What produced it: study, diagram, quiz, security-check,\n                  state-check, or check\n  --label <text>  Short subject for the file name, e.g. api-local-changes\n  --scope <text>  What it covers, e.g. \"Branch main...feature\"\n  --focus <text>  The question it answers\n  --open          Open the saved file\n  -h, --help      display help for command\n\nExamples:\n  diffstudy save /tmp/guide.html --skill study\n  cat report.md | diffstudy save --skill security-check\n",
+    "security-check": "Usage: diffstudy security-check [options]\n\nSecurity check: read-only security review with evidence, fixes, and regression\ntests\n\nOptions:\n  --staged          Staged changes (index vs HEAD)\n  --commit <sha>    One commit\n  --compare <sha>   With --commit: a newer commit to compare against\n                    (commit..compare)\n  --base <ref>      A branch or pull request: compare <ref>...HEAD from the\n                    merge base\n  --head <ref>      With --base: the branch to compare (default HEAD)\n  --direct          With --base: compare base..head directly instead of from\n                    the merge base\n  --print-prompt    Print the prompt instead of calling a model (for any AI\n                    app)\n  --focus <text>    A boundary or concern to focus on\n  --save            Save the report to the library\n  -o, --out <path>  Write the report to this file\n  -h, --help        display help for command\n",
+    "serve": "Usage: diffstudy serve [options]\n\nRun DiffStudy as an MCP server (stdio or HTTP) or a REST API server\n\nOptions:\n  --mcp              MCP server over stdio, for AI apps\n  --mcp-http         Stateless Streamable-HTTP MCP server\n  --api              REST API server (also serves the web UI)\n  -p, --port <port>  Port for --api (default 3433) or --mcp-http (default 3333)\n  -h, --help         display help for command\n",
+    "skills": "Usage: diffstudy skills [options] [name]\n\nList the skills, or show one\n\nOptions:\n  --raw       With a name: print the skill's SKILL.md\n  --json      Print JSON\n  -h, --help  display help for command\n",
+    "state-check": "Usage: diffstudy state-check [options]\n\nState & workflow check: finds invalid states, missing transitions, and race\nconditions\n\nOptions:\n  --staged          Staged changes (index vs HEAD)\n  --commit <sha>    One commit\n  --compare <sha>   With --commit: a newer commit to compare against\n                    (commit..compare)\n  --base <ref>      A branch or pull request: compare <ref>...HEAD from the\n                    merge base\n  --head <ref>      With --base: the branch to compare (default HEAD)\n  --direct          With --base: compare base..head directly instead of from\n                    the merge base\n  --print-prompt    Print the prompt instead of calling a model (for any AI\n                    app)\n  --focus <text>    A workflow or invariant to focus on\n  --save            Save the report to the library\n  -o, --out <path>  Write the report to this file\n  -h, --help        display help for command\n",
+    "study": "Usage: diffstudy study [options]\n\nStudy guide: walkthrough, examples, diagrams, and a short quiz (HTML, saved to\nthe library)\n\nOptions:\n  --staged           Staged changes (index vs HEAD)\n  --commit <sha>     One commit\n  --compare <sha>    With --commit: a newer commit to compare against\n                     (commit..compare)\n  --base <ref>       A branch or pull request: compare <ref>...HEAD from the\n                     merge base\n  --head <ref>       With --base: the branch to compare (default HEAD)\n  --direct           With --base: compare base..head directly instead of from\n                     the merge base\n  --print-prompt     Print the prompt instead of calling a model (for any AI\n                     app)\n  --format <format>  Output format (choices: \"html\", \"markdown\", \"notion\",\n                     default: \"html\")\n  --focus <text>     A question or area to center the guide on\n  --open             Open the guide when it is ready\n  --save             With --format markdown or notion: save to the library\n  -o, --out <path>   Write to this file instead of the library\n  -h, --help         display help for command\n\nExamples:\n  diffstudy study --open\n  diffstudy study --base main --focus \"the retry logic\"\n",
+    "suggest": "Usage: diffstudy suggest [options]\n\nWhich skills this diff calls for, with evidence (no model call)\n\nOptions:\n  --staged         Staged changes (index vs HEAD)\n  --commit <sha>   One commit\n  --compare <sha>  With --commit: a newer commit to compare against\n                   (commit..compare)\n  --base <ref>     A branch or pull request: compare <ref>...HEAD from the\n                   merge base\n  --head <ref>     With --base: the branch to compare (default HEAD)\n  --direct         With --base: compare base..head directly instead of from the\n                   merge base\n  --json           Print JSON\n  -h, --help       display help for command\n",
+    "summary": "Usage: diffstudy summary [options]\n\nTwo or three sentences on what changed\n\nOptions:\n  --staged         Staged changes (index vs HEAD)\n  --commit <sha>   One commit\n  --compare <sha>  With --commit: a newer commit to compare against\n                   (commit..compare)\n  --base <ref>     A branch or pull request: compare <ref>...HEAD from the\n                   merge base\n  --head <ref>     With --base: the branch to compare (default HEAD)\n  --direct         With --base: compare base..head directly instead of from the\n                   merge base\n  --print-prompt   Print the prompt instead of calling a model (for any AI app)\n  -h, --help       display help for command\n",
+    "update": "Usage: diffstudy update [options]\n\nCheck for a newer DiffStudy release\n\nOptions:\n  --json      Print JSON\n  -h, --help  display help for command\n",
+    "view": "Usage: diffstudy view [options]\n\nOpen the interactive dashboard on a diff (bare `diffstudy` does the same for\nlocal changes)\n\nOptions:\n  --staged         Staged changes (index vs HEAD)\n  --commit <sha>   One commit\n  --compare <sha>  With --commit: a newer commit to compare against\n                   (commit..compare)\n  --base <ref>     A branch or pull request: compare <ref>...HEAD from the\n                   merge base\n  --head <ref>     With --base: the branch to compare (default HEAD)\n  --direct         With --base: compare base..head directly instead of from the\n                   merge base\n  -h, --help       display help for command\n\nExamples:\n  diffstudy view --staged\n  diffstudy view --base main\n",
+    "web": "Usage: diffstudy web [options]\n\nOpen the web UI in your browser\n\nOptions:\n  -p, --port <port>  Port for the web server (default: \"3433\")\n  -h, --help         display help for command\n"
+  },
+  "errors": [
+    {
+      "args": [
+        "-x"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: unknown option '-x'\nSee the options: diffstudy --help\n"
+    },
+    {
+      "args": [
+        "--repo"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: option '-C, --repo <path>' argument missing\nSee the options: diffstudy --help\n"
+    },
+    {
+      "args": [
+        "check",
+        "--nope"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: unknown option '--nope'\nSee the options: diffstudy check --help\n"
+    },
+    {
+      "args": [
+        "explain",
+        "--stagd"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: unknown option '--stagd'\n(Did you mean --staged?)\nSee the options: diffstudy explain --help\n"
+    },
+    {
+      "args": [
+        "check",
+        "--commit"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: option '--commit <sha>' argument missing\nSee the options: diffstudy check --help\n"
+    },
+    {
+      "args": [
+        "library",
+        "--open"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: option '--open <which>' argument missing\nSee the options: diffstudy library --help\n"
+    },
+    {
+      "args": [
+        "history",
+        "-n",
+        "x"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: option '-n, --number <count>' argument 'x' is invalid. Use a whole number of 1 or more.\nSee the options: diffstudy history --help\n"
+    },
+    {
+      "args": [
+        "export",
+        "-f",
+        "nope"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: option '-f, --format <format>' argument 'nope' is invalid. Allowed choices are markdown, json, terminal.\nSee the options: diffstudy export --help\n"
+    },
+    {
+      "args": [
+        "ask"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: missing required argument 'question'\nSee the options: diffstudy ask --help\n"
+    },
+    {
+      "args": [
+        "brief"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: missing required argument 'skill'\nSee the options: diffstudy brief --help\n"
+    },
+    {
+      "args": [
+        "history",
+        "extra"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: too many arguments for 'history'. Expected 0 arguments but got 1.\nSee the options: diffstudy history --help\n"
+    },
+    {
+      "args": [
+        "skills",
+        "a",
+        "b"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: too many arguments for 'skills'. Expected 1 argument but got 2.\nSee the options: diffstudy skills --help\n"
+    },
+    {
+      "args": [
+        "harness"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Usage: diffstudy harness [options] [command]\n\nLet Claude Code, Codex, Cursor, Claude Desktop and other AI apps use DiffStudy\n\nOptions:\n  -h, --help           display help for command\n\nCommands:\n  install [options]    Install the diffstudy skill into your AI apps (and\n                       optionally register the MCP server)\n  status               Show where the diffstudy skill and MCP server are\n                       installed\n  uninstall [options]  Remove the diffstudy skill (and optionally the MCP\n                       server) from your AI apps\n  pack [options]       Write the skill as a zip for Claude Desktop or claude.ai\n                       (MCP-only: it reaches DiffStudy through the MCP server)\n  help [command]       display help for command\n"
+    },
+    {
+      "args": [
+        "harness",
+        "nope"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: unknown command 'nope'\nSee the options: diffstudy harness --help\n"
+    },
+    {
+      "args": [
+        "harness",
+        "instal"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: unknown command 'instal'\n(Did you mean install?)\nSee the options: diffstudy harness --help\n"
+    },
+    {
+      "args": [
+        "harness",
+        "status",
+        "--nope"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "error: unknown option '--nope'\nSee the options: diffstudy harness status --help\n"
+    },
+    {
+      "args": [
+        "help",
+        "nope"
+      ],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Usage: diffstudy [options] [command]\n\nUnderstand and check code changes: explanations, study guides, diagrams,\nquizzes, and pre-merge checks.\n\nOptions:\n  -V, --version                output the version number\n  -C, --repo <path>            Git repository to use (default: $DIFFSTUDY_REPO\n                               or the current directory)\n  -h, --help                   display help for command\n\nView:\n  view [options]               Open the interactive dashboard on a diff (bare\n                               `diffstudy` does the same for local changes)\n  history [options]            List recent commits\n  export [options]             Print a diff as Markdown, JSON, or terminal text\n  web [options]                Open the web UI in your browser\n\nUnderstand:\n  explain [options]            Explain what changed and why, in the terminal\n  study [options]              Study guide: walkthrough, examples, diagrams,\n                               and a short quiz (HTML, saved to the library)\n  diagram [options]            Visual diagram: an interactive picture of how\n                               the change works (HTML, saved to the library)\n  quiz [options]               Quiz me: one question at a time until you know\n                               the change\n  ask [options] <question...>  Ask about a diff; questions like \"is this safe?\"\n                               or \"quiz me\" run the matching skill\n  summary [options]            Two or three sentences on what changed\n\nCheck:\n  check [options]              Pre-merge check: code review plus the security\n                               and state checks the diff needs, ending with a\n                               verdict\n  review [options]             Code review only, by severity\n  security-check [options]     Security check: read-only security review with\n                               evidence, fixes, and regression tests\n  state-check [options]        State & workflow check: finds invalid states,\n                               missing transitions, and race conditions\n\nLibrary:\n  library [options]            List saved results, newest first, or open one\n  save [options] [file]        Save a result (HTML or Markdown) to the library;\n                               reads stdin when no file is given\n\nAI apps:\n  brief [options] <skill>      Write a brief so your AI app builds the result\n                               with its own model (DiffStudy calls no model)\n  suggest [options]            Which skills this diff calls for, with evidence\n                               (no model call)\n  skills [options] [name]      List the skills, or show one\n  serve [options]              Run DiffStudy as an MCP server (stdio or HTTP)\n                               or a REST API server\n\nSetup:\n  config [options]             Choose the AI provider DiffStudy uses\n                               (interactive), or show the setup with --status\n  update [options]             Check for a newer DiffStudy release\n  harness                      Let Claude Code, Codex, Cursor, Claude Desktop\n                               and other AI apps use DiffStudy\n  help [command]               display help for command\n\nTargets (every command that reads a diff):\n  (none)                            local changes, including untracked files\n  --staged                          staged changes\n  --commit <sha> [--compare <sha>]  one commit, or two\n  --base <ref> [--head <ref>]       a branch or pull request, from the merge base\n                                    (--direct compares base..head)\n\nExamples:\n  diffstudy                              open the dashboard\n  diffstudy explain --commit HEAD\n  diffstudy check --base main            review plus the checks the diff needs, with a verdict\n  diffstudy ask \"can this race?\"\n  diffstudy study --base main --open     study guide, saved to the library\n  diffstudy brief check --base main      let your AI app do it with its own model\n"
+    }
+  ]
+}

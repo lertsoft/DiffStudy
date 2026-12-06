@@ -7,6 +7,7 @@
  * page the user merely visits could reach the server via DNS rebinding.
  */
 
+import type { Config } from './config';
 import { readEnv } from './env';
 
 /** Loopback bind address used unless the operator opts into something wider. */
@@ -29,6 +30,30 @@ export function isLoopbackHostname(hostname: string): boolean {
  */
 export function resolveBindHost(explicit?: string): string {
     return explicit?.trim() || readEnv('DIFFSTUDY_HOST')?.trim() || DEFAULT_BIND_HOST;
+}
+
+/**
+ * Refuse to serve a subscription harness beyond loopback.
+ *
+ * Claude, ChatGPT/Codex, Antigravity and Cursor plans, used directly or through
+ * Pi, may only serve the subscriber's own requests; none of them allow one plan
+ * to answer other people's. These servers have no authentication, so a wider binding would let
+ * anyone who can reach it spend the operator's plan. API-key and local-model
+ * providers are unaffected.
+ */
+export function assertHarnessNotExposed(
+    hostname: string,
+    getConfig: () => Pick<Config, 'provider' | 'useCLI'>,
+): void {
+    if (isLoopbackHostname(hostname)) return;
+    const config = getConfig();
+    if (!config.useCLI) return;
+    throw new Error(
+        `Refusing to bind ${hostname}: the '${config.provider}' provider runs your personal ` +
+        `subscription, which its terms limit to your own use. Keep the default loopback ` +
+        `binding, or switch to an API-key provider (openai, anthropic, google) or a local ` +
+        `model (ollama, lmstudio) to serve DiffStudy on a network.`,
+    );
 }
 
 /**
@@ -71,6 +96,13 @@ export function isOriginAllowed(origin: string | undefined | null, allowed: stri
 export function defaultAllowedOrigins(): string[] {
     return parseAllowedOrigins(readEnv('DIFFSTUDY_ALLOWED_ORIGINS'));
 }
+
+/**
+ * Default port for the web UI and REST API. Kept away from 3000 and its
+ * neighbours, which dev servers claim, because a taken port makes the server
+ * step up through the next ones.
+ */
+export const DEFAULT_WEB_PORT = 3433;
 
 /**
  * Validate a user-supplied port, falling back when none was given. Throws

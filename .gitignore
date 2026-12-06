@@ -5,6 +5,7 @@ node_modules/
 dist/
 .wrangler/
 go-source/.gocache/
+__pycache__/
 
 # Environment
 .env

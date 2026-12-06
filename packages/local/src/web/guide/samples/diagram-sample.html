@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job attempts now save every state and retry on failure</title>
+<style>
+:root{
+  --bg:#f6f6f3;--card:#fff;--ink:#1b1b19;--muted:#6a6a64;--line:#d9d9d2;--soft:#efefea;
+  --add:#1f8a5b;--add-bg:#e4f4ec;--chg:#b8651b;--chg-bg:#fbefdf;--del:#b3382f;--del-bg:#fbe7e4;
+  --same:#8a8a84;--same-bg:#f3f3ef;--focus:#2f5fd0;--hl:#2f5fd0;--hl-bg:#e8eefc;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#141517;--card:#1d1f23;--ink:#e9e9e5;--muted:#9c9c95;--line:#343740;--soft:#25282d;
+  --add:#4cc38a;--add-bg:#173527;--chg:#e6a050;--chg-bg:#3a2a15;--del:#ef7a70;--del-bg:#3b1e1b;
+  --same:#8d8d87;--same-bg:#23252a;--focus:#7aa2ff;--hl:#7aa2ff;--hl-bg:#1f2a47;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:28px 16px 56px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:30px 0 10px}
+.sub{color:var(--muted);margin:0}
+code,pre{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+code{background:var(--soft);padding:1px 5px;border-radius:4px}
+.summary{margin:12px 0 0;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.group h3{margin:0 0 6px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.file{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 9px;margin-bottom:6px}
+.file[disabled]{cursor:default;opacity:.75}
+.file .n{color:var(--muted);white-space:nowrap}
+.file .tag{font-size:11.5px;color:var(--muted)}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--card);padding:5px 12px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--card)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1.5px solid var(--c);background:var(--b)}
+.lg-add{--c:var(--add);--b:var(--add-bg)}.lg-chg{--c:var(--chg);--b:var(--chg-bg)}.lg-del{--c:var(--del);--b:var(--del-bg)}.lg-same{--c:var(--same);--b:var(--same-bg)}
+.stage{display:grid;gap:12px}
+.scroll{overflow-x:auto}
+svg{display:block;min-width:900px;width:100%;height:auto}
+.node rect{stroke-width:1.6;rx:9}
+.node text{font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace;fill:var(--ink)}
+.node .s2{font:12px ui-sans-serif,system-ui,sans-serif;font-weight:400;fill:var(--muted)}
+.node .badge{font:700 10px ui-sans-serif,system-ui,sans-serif;letter-spacing:.06em}
+.node{cursor:pointer;transition:opacity .2s}
+.added rect{fill:var(--add-bg);stroke:var(--add)}.added .badge{fill:var(--add)}
+.changed rect{fill:var(--chg-bg);stroke:var(--chg)}.changed .badge{fill:var(--chg)}
+.removed rect{fill:var(--del-bg);stroke:var(--del);stroke-dasharray:6 4}.removed .badge{fill:var(--del)}
+.unchanged rect{fill:var(--same-bg);stroke:var(--same)}.unchanged .badge{fill:var(--same)}
+.edge path{fill:none;stroke-width:1.8;transition:opacity .2s}
+.edge text{font:12px ui-sans-serif,system-ui,sans-serif;fill:var(--muted);paint-order:stroke;stroke:var(--card);stroke-width:4px}
+.edge.added path{stroke:var(--add)}.edge.changed path{stroke:var(--chg)}.edge.unchanged path{stroke:var(--same)}
+.edge.removed path{stroke:var(--del);stroke-dasharray:6 4}
+.dim{opacity:.22}
+.node.on rect{stroke:var(--hl);stroke-width:3}
+.edge.on path{stroke:var(--hl);stroke-width:3.2}.edge.on text{fill:var(--hl);font-weight:600}
+.panel h3{margin:0 0 4px;font-size:15px}
+.panel .ref{color:var(--muted);font-size:12.5px;margin:0 0 8px}
+.panel p{margin:6px 0}
+pre{margin:8px 0 0;background:var(--soft);border-radius:8px;padding:9px 10px;overflow-x:auto;white-space:pre}
+.player .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.player select{font:inherit;padding:5px 8px;border-radius:7px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.player .btn{border:1px solid var(--line);background:var(--card);border-radius:7px;padding:5px 12px}
+.player .count{color:var(--muted);font-size:13px}
+.step{margin-top:10px;padding:10px 12px;border-left:4px solid var(--hl);background:var(--hl-bg);border-radius:0 8px 8px 0}
+.step .val{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
+.step .before{color:var(--muted);font-size:13.5px}
+.outcome{margin-top:8px;font-size:14px}
+ul.watch{margin:0;padding-left:20px}ul.watch li{margin:6px 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Job attempts now save every state and retry on failure</h1>
+<p class="sub">Demo PR · <code>feature/session-guard</code> · diagram covers <code>src/jobs/retryWorker.ts</code></p>
+<p class="summary"><strong>Before:</strong> <code>runJobAttempt</code> set <code>running</code> and <code>completed</code> in memory only, and a runner error escaped with the job stuck as <code>running</code>. <strong>After:</strong> it skips jobs that are not <code>pending</code> or <code>retrying</code>, saves each state with <code>db.save</code>, and retries a failed attempt after <code>1000 × retries</code> ms until <code>maxRetries</code>, then marks it <code>failed</code>.</p>
+
+<h2>Change map</h2>
+<div class="map card" id="map"></div>
+
+<h2>Job lifecycle in <code>runJobAttempt</code></h2>
+<div class="card">
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="Show behavior">
+      <button type="button" id="vBefore" aria-pressed="false">Before</button>
+      <button type="button" id="vAfter" aria-pressed="true">After</button>
+    </div>
+    <div class="legend"><span class="lg-add">added</span><span class="lg-chg">changed</span><span class="lg-del">removed (dashed)</span><span class="lg-same">unchanged</span></div>
+  </div>
+  <div class="stage">
+    <div class="scroll"><svg id="fig" viewBox="0 10 1130 390" role="group" aria-label="State diagram of runJobAttempt"></svg></div>
+    <div class="panel card" id="panel" aria-live="polite"></div>
+  </div>
+</div>
+
+<h2>Play out a scenario</h2>
+<div class="card player">
+  <div class="row">
+    <label for="scn" class="count">Scenario</label>
+    <select id="scn"></select>
+    <button type="button" class="btn" id="prev">← Previous</button>
+    <button type="button" class="btn" id="next">Next →</button>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="step" id="step" aria-live="polite"></div>
+  <p class="outcome" id="outcome"></p>
+</div>
+
+<h2>What to watch</h2>
+<div class="card"><ul class="watch">
+  <li><strong>Two workers can still run one job.</strong> The guard reads <code>job.status</code> in memory (<code>src/jobs/retryWorker.ts:25</code>); two workers holding the same <code>pending</code> row both pass before either <code>db.save</code> at line 27 lands. No test runs two attempts at once.</li>
+  <li><strong>Retries do not survive a restart.</strong> The next attempt is an in-memory <code>setTimeout</code> (line 38), so a crash leaves the row in <code>retrying</code> with nothing to wake it.</li>
+  <li><strong>The error is dropped.</strong> The <code>catch</code> at line 33 never records <code>err</code>, so a <code>failed</code> job says nothing about why.</li>
+  <li><strong>Not drawn here:</strong> the new bearer-token and <code>?token=</code> parsing in <code>src/auth/session.ts</code> is a separate change; the Security check covers it.</li>
+</ul></div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var F = 'src/jobs/retryWorker.ts';
+  var DATA = {
+    files: [
+      { group: 'Job lifecycle', path: F, add: 19, del: 3, covered: true, nodes: ['guard', 'running', 'completed', 'retrying', 'failed', 'timer'] },
+      { group: 'Tests', path: 'tests/jobs/retryWorker.test.ts', add: 30, del: 0, covered: false, tag: 'cited in scenarios' },
+      { group: 'Authentication', path: 'src/auth/session.ts', add: 12, del: 3, covered: false, tag: 'separate change' },
+      { group: 'Docs and deps', path: 'README.md', add: 4, del: 1, covered: false, tag: 'not drawn' },
+      { group: 'Docs and deps', path: 'bun.lock', add: 4, del: 4, covered: false, tag: 'not drawn' }
+    ],
+    nodes: [
+      { id: 'start', x: 20, y: 150, name: 'runJobAttempt', sub: 'entry', status: 'unchanged', views: 'both', ref: F + ':24',
+        what: 'Starts one attempt for a job record.', change: 'Unchanged signature. It is now also called again by the retry timer.',
+        code: 'export async function runJobAttempt(job: JobRecord, runner: JobRunner, db: JobDB) {' },
+      { id: 'guard', x: 230, y: 150, name: 'status guard', sub: 'pending · retrying go on', status: 'added', views: 'after', ref: F + ':25',
+        what: 'Returns early unless the job is pending or retrying.', change: 'New. Before, any job was set to running, even one already running or completed.',
+        code: "if (job.status !== 'pending' && job.status !== 'retrying') return;" },
+      { id: 'ignored', x: 230, y: 30, name: 'return', sub: 'attempt skipped', status: 'added', views: 'after', ref: F + ':25',
+        what: 'The attempt ends without touching the job.', change: 'New outcome for running, completed and failed jobs.',
+        code: "if (job.status !== 'pending' && job.status !== 'retrying') return;" },
+      { id: 'running', x: 440, y: 150, name: "'running'", sub: 'saved', status: 'changed', views: 'both', ref: F + ':26-27',
+        what: 'The job is marked running before the runner executes it.', change: 'Now saved with db.save; before, only the in-memory object changed.',
+        code: "job.status = 'running';\nawait db.save(job);" },
+      { id: 'completed', x: 740, y: 30, name: "'completed'", sub: 'saved', status: 'changed', views: 'both', ref: F + ':30-32',
+        what: 'The runner resolved; the job is done.', change: 'Now saved with db.save.',
+        code: "await runner.execute(job);\njob.status = 'completed';\nawait db.save(job);" },
+      { id: 'retrying', x: 740, y: 150, name: "'retrying'", sub: 'retries < maxRetries', status: 'added', views: 'after', ref: F + ':34-37',
+        what: 'The runner threw and attempts remain.', change: 'New state. retries is incremented first, then compared with maxRetries.',
+        code: "job.retries += 1;\nif (job.retries < job.maxRetries) {\n  job.status = 'retrying';\n  await db.save(job);" },
+      { id: 'failed', x: 740, y: 270, name: "'failed'", sub: 'retries ≥ maxRetries', status: 'added', views: 'after', ref: F + ':39-41',
+        what: 'The runner threw on the last allowed attempt.', change: 'New terminal state, saved.',
+        code: "} else {\n  job.status = 'failed';\n  await db.save(job);\n}" },
+      { id: 'uncaught', x: 960, y: 150, name: 'error escapes', sub: "left as 'running'", status: 'removed', views: 'before', ref: F + ':26 (old)',
+        what: 'Before, a runner error rejected the call.', change: 'Removed. The job stayed running in memory and nothing was saved.',
+        code: "await runner.execute(job);   // throws\njob.status = 'completed';   // never reached" },
+      { id: 'timer', x: 440, y: 300, name: 'setTimeout', sub: '1000 × retries ms', status: 'added', views: 'after', ref: F + ':38',
+        what: 'Schedules the next attempt in this process.', change: 'New. The delay grows with each retry: 1 s, then 2 s.',
+        code: 'setTimeout(() => void runJobAttempt(job, runner, db), 1000 * job.retries);' }
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'running', pts: [[170, 178], [440, 178]], label: 'no status check', lx: 305, ly: 168, anchor: 'middle', status: 'removed', views: 'before' },
+      { id: 'e1', from: 'start', to: 'guard', pts: [[170, 178], [230, 178]], status: 'added', views: 'after' },
+      { id: 'e2', from: 'guard', to: 'running', pts: [[380, 178], [440, 178]], status: 'added', views: 'after' },
+      { id: 'e3', from: 'guard', to: 'ignored', pts: [[305, 150], [305, 86]], label: 'running · completed · failed', lx: 313, ly: 122, status: 'added', views: 'after' },
+      { id: 'e4', from: 'running', to: 'completed', pts: [[590, 178], [620, 178], [620, 58], [740, 58]], label: 'resolves', lx: 628, ly: 50, status: 'changed', views: 'both' },
+      { id: 'e5', from: 'running', to: 'retrying', pts: [[590, 178], [740, 178]], label: 'execute() throws', lx: 628, ly: 170, status: 'added', views: 'after' },
+      { id: 'e6', from: 'running', to: 'failed', pts: [[590, 178], [620, 178], [620, 298], [740, 298]], label: 'throws, last try', lx: 628, ly: 290, status: 'added', views: 'after' },
+      { id: 'e7', from: 'running', to: 'uncaught', pts: [[590, 178], [960, 178]], label: 'execute() throws', lx: 628, ly: 170, status: 'removed', views: 'before' },
+      { id: 'e8', from: 'retrying', to: 'timer', pts: [[890, 178], [915, 178], [915, 380], [515, 380], [515, 356]], label: 'schedule next attempt', lx: 715, ly: 372, anchor: 'middle', status: 'added', views: 'after' },
+      { id: 'e9', from: 'timer', to: 'start', pts: [[440, 328], [95, 328], [95, 206]], label: 'after the delay', lx: 268, ly: 320, anchor: 'middle', status: 'added', views: 'after' }
+    ],
+    scenarios: [
+      { name: 'Pending job completes', steps: [
+        { at: 'start', val: "job = { id: 42, status: 'pending', retries: 0, maxRetries: 3 }", text: 'A worker calls runJobAttempt for job 42.', ref: F + ':24' },
+        { at: 'guard', val: "status 'pending' → passes", text: 'The guard lets pending jobs through.', ref: F + ':25', before: 'No guard: every job went straight to running.' },
+        { at: 'running', val: "db.saved = ['running']", text: 'The status is set and saved before the runner starts.', ref: F + ':26-27', before: 'Set in memory only; the row in the database did not change.' },
+        { at: 'e4', val: "db.saved = ['running', 'completed']", text: 'The runner resolves, so the job is completed and saved again.', ref: F + ':30-32', before: 'completed was set in memory only.' }
+      ], outcome: "Outcome: the row ends as 'completed', with both states saved, as tests/jobs/retryWorker.test.ts:6-11 checks. Before, the database never saw either state." },
+      { name: 'Runner throws, job retries', steps: [
+        { at: 'start', val: "job = { id: 7, status: 'pending', retries: 0, maxRetries: 3 }", text: 'A worker starts job 7, whose runner will throw.', ref: F + ':24' },
+        { at: 'running', val: "db.saved = ['running']", text: 'The guard passes and running is saved.', ref: F + ':25-27' },
+        { at: 'e5', val: 'retries 0 → 1, and 1 < 3', text: 'The runner throws; the catch increments retries and compares it with maxRetries.', ref: F + ':33-35', before: 'The error escaped to the caller and the job stayed running.' },
+        { at: 'retrying', val: "db.saved = ['running', 'retrying']", text: 'The job is saved as retrying.', ref: F + ':36-37' },
+        { at: 'timer', val: 'delay = 1000 × 1 = 1000 ms', text: 'The next attempt is scheduled in this process.', ref: F + ':38' },
+        { at: 'e9', val: "status 'retrying' → guard passes again", text: 'After one second runJobAttempt runs again, and retrying is allowed through the guard.', ref: F + ':25' }
+      ], outcome: 'Outcome: up to three attempts, 1 s and then 2 s apart, as tests/jobs/retryWorker.test.ts:13-19 checks for the first one. Before, one attempt and a rejected promise.' },
+      { name: 'Last retry fails', steps: [
+        { at: 'start', val: "job = { id: 7, status: 'retrying', retries: 2, maxRetries: 3 }", text: 'The timer fires for the third attempt.', ref: F + ':38' },
+        { at: 'running', val: "db.saved = ['running']", text: 'retrying passes the guard and running is saved.', ref: F + ':25-27' },
+        { at: 'e6', val: 'retries 2 → 3, and 3 < 3 is false', text: 'The runner throws again and no attempts remain.', ref: F + ':34-35' },
+        { at: 'failed', val: "db.saved = ['running', 'failed']", text: 'The job is saved as failed and no timer is set.', ref: F + ':39-41' }
+      ], outcome: "Outcome: the row ends as 'failed', as tests/jobs/retryWorker.test.ts:21-25 checks. The error itself is not recorded." },
+      { name: 'Duplicate delivery is skipped', steps: [
+        { at: 'start', val: "job = { id: 42, status: 'running' }", text: 'A second worker receives job 42 while the first is still running it.', ref: F + ':24' },
+        { at: 'e3', val: "status 'running' → return", text: 'The guard returns before anything changes.', ref: F + ':25', before: 'It set running again and executed the job a second time.' },
+        { at: 'ignored', val: 'returns undefined', text: 'The attempt is skipped.', ref: F + ':25' }
+      ], outcome: "Outcome: no second run, as tests/jobs/retryWorker.test.ts:27-29 checks. This only works once the first worker's save has landed; see What to watch." }
+    ]
+  };
+
+  var NS = 'http://www.w3.org/2000/svg';
+  var W = 150, H = 56;
+  var S = { view: 'after', scn: 0, step: 0, playing: false, selected: 'running' };
+  var svg = document.getElementById('fig');
+  var panel = document.getElementById('panel');
+  var byId = {};
+  DATA.nodes.forEach(function (n) { byId[n.id] = n; });
+  DATA.edges.forEach(function (e) { byId[e.id] = e; });
+
+  function el(tag, attrs, text) {
+    var node = document.createElementNS(NS, tag);
+    for (var k in attrs) node.setAttribute(k, attrs[k]);
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function h(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function visible(item) { return item.views === 'both' || item.views === S.view; }
+  function current() { return S.playing ? DATA.scenarios[S.scn].steps[S.step] : null; }
+
+  function draw() {
+    svg.textContent = '';
+    var defs = el('defs', {});
+    ['added', 'changed', 'removed', 'unchanged', 'on'].forEach(function (k) {
+      var m = el('marker', { id: 'ar-' + k, viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse' });
+      m.appendChild(el('path', { d: 'M0 0L10 5L0 10z', fill: k === 'on' ? 'var(--hl)' : 'var(--' + { added: 'add', changed: 'chg', removed: 'del', unchanged: 'same' }[k] + ')' }));
+      defs.appendChild(m);
+    });
+    svg.appendChild(defs);
+    var step = current();
+    var focus = step ? step.at : null;
+    var lit = {};
+    if (focus) {
+      lit[focus] = true;
+      var fe = byId[focus];
+      if (fe.from) { lit[fe.from] = true; lit[fe.to] = true; }
+    }
+    DATA.edges.filter(visible).forEach(function (e) {
+      var on = focus === e.id;
+      var g = el('g', { class: 'edge ' + e.status + (on ? ' on' : '') + (focus && !on ? ' dim' : '') });
+      g.appendChild(el('path', { d: 'M' + e.pts.map(function (p) { return p.join(' '); }).join('L'), 'marker-end': 'url(#ar-' + (on ? 'on' : e.status) + ')' }));
+      if (e.label) g.appendChild(el('text', { x: e.lx, y: e.ly, 'text-anchor': e.anchor || 'start' }, e.label));
+      svg.appendChild(g);
+    });
+    DATA.nodes.filter(visible).forEach(function (n) {
+      var on = focus === n.id || S.selected === n.id && !focus;
+      var g = el('g', { class: 'node ' + n.status + (on ? ' on' : '') + (focus && !lit[n.id] ? ' dim' : ''), tabindex: '0', role: 'button', 'aria-label': n.name + ', ' + n.status + ', ' + n.ref, 'data-id': n.id });
+      g.appendChild(el('rect', { x: n.x, y: n.y, width: W, height: H, rx: 9 }));
+      g.appendChild(el('text', { x: n.x + 10, y: n.y + 23 }, n.name));
+      g.appendChild(el('text', { class: 's2', x: n.x + 10, y: n.y + 42 }, n.sub));
+      g.appendChild(el('text', { class: 'badge', x: n.x + W, y: n.y - 5, 'text-anchor': 'end' }, n.status.toUpperCase()));
+      svg.appendChild(g);
+    });
+  }
+
+  function showNode(id) {
+    var n = byId[id];
+    if (!n || n.from) return;
+    S.selected = id;
+    panel.textContent = '';
+    panel.appendChild(h('h3', '', n.name));
+    panel.appendChild(h('p', 'ref', n.ref + ' · ' + n.status));
+    panel.appendChild(h('p', '', n.what));
+    panel.appendChild(h('p', '', n.change));
+    var pre = h('pre');
+    pre.appendChild(h('code', '', n.code));
+    panel.appendChild(pre);
+  }
+
+  function setView(view) {
+    S.view = view;
+    document.getElementById('vBefore').setAttribute('aria-pressed', String(view === 'before'));
+    document.getElementById('vAfter').setAttribute('aria-pressed', String(view === 'after'));
+    if (!visible(byId[S.selected])) S.selected = 'running';
+    if (S.playing && view === 'before') S.playing = false;
+    renderStep();
+  }
+
+  function renderStep() {
+    var scn = DATA.scenarios[S.scn];
+    var step = scn.steps[S.step];
+    var box = document.getElementById('step');
+    box.textContent = '';
+    if (S.playing) {
+      box.appendChild(h('div', 'val', step.val));
+      box.appendChild(h('p', '', step.text + ' (' + step.ref + ')'));
+      if (step.before) box.appendChild(h('p', 'before', 'Before this change: ' + step.before));
+      document.getElementById('count').textContent = 'Step ' + (S.step + 1) + ' of ' + scn.steps.length;
+      document.getElementById('outcome').textContent = S.step === scn.steps.length - 1 ? scn.outcome : '';
+      var target = byId[step.at];
+      showNode(target.from ? target.to : target.id);
+    } else {
+      box.appendChild(h('p', '', 'Pick a scenario and press Next, or use the arrow keys, to follow job values through the code.'));
+      document.getElementById('count').textContent = scn.steps.length + ' steps';
+      document.getElementById('outcome').textContent = '';
+      showNode(S.selected);
+    }
+    document.getElementById('prev').disabled = !S.playing || S.step === 0;
+    document.getElementById('next').disabled = S.playing && S.step === scn.steps.length - 1;
+    draw();
+  }
+
+  function move(delta) {
+    var steps = DATA.scenarios[S.scn].steps;
+    if (!S.playing) {
+      if (delta < 0) return;
+      S.playing = true; S.step = 0;
+      if (S.view !== 'after') setView('after');
+    } else {
+      S.step = Math.max(0, Math.min(steps.length - 1, S.step + delta));
+    }
+    renderStep();
+  }
+
+  var map = document.getElementById('map');
+  var groups = {};
+  DATA.files.forEach(function (f) {
+    if (!groups[f.group]) {
+      groups[f.group] = h('div', 'group');
+      groups[f.group].appendChild(h('h3', '', f.group));
+      map.appendChild(groups[f.group]);
+    }
+    var b = h('button', 'file');
+    b.type = 'button';
+    var left = h('span');
+    left.appendChild(h('code', '', f.path));
+    left.appendChild(h('div', 'tag', f.covered ? 'drawn below · select to highlight' : f.tag));
+    b.appendChild(left);
+    b.appendChild(h('span', 'n', '+' + f.add + ' −' + f.del));
+    if (f.covered) b.addEventListener('click', function () { S.playing = false; setView('after'); showNode('guard'); flash(f.nodes); });
+    else b.disabled = true;
+    groups[f.group].appendChild(b);
+  });
+  function flash(ids) {
+    draw();
+    svg.querySelectorAll('.node').forEach(function (g) { g.classList.toggle('dim', ids.indexOf(g.getAttribute('data-id')) < 0); });
+  }
+
+  var sel = document.getElementById('scn');
+  DATA.scenarios.forEach(function (s, i) { var o = h('option', '', s.name); o.value = String(i); sel.appendChild(o); });
+  sel.addEventListener('change', function () { S.scn = Number(sel.value); S.playing = false; S.step = 0; renderStep(); });
+  document.getElementById('prev').addEventListener('click', function () { move(-1); });
+  document.getElementById('next').addEventListener('click', function () { move(1); });
+  document.getElementById('vBefore').addEventListener('click', function () { setView('before'); });
+  document.getElementById('vAfter').addEventListener('click', function () { setView('after'); });
+  svg.addEventListener('click', function (ev) {
+    var g = ev.target.closest('.node');
+    if (!g) return;
+    S.playing = false;
+    S.selected = g.getAttribute('data-id');
+    renderStep();
+  });
+  svg.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    var g = ev.target.closest('.node');
+    if (!g) return;
+    ev.preventDefault();
+    S.playing = false;
+    S.selected = g.getAttribute('data-id');
+    renderStep();
+    var again = svg.querySelector('[data-id="' + S.selected + '"]');
+    if (again) again.focus();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.target.tagName === 'SELECT' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (ev.key === 'ArrowRight') { move(1); ev.preventDefault(); }
+    if (ev.key === 'ArrowLeft') { move(-1); ev.preventDefault(); }
+  });
+
+  renderStep();
+})();
+</script>
+</body>
+</html>

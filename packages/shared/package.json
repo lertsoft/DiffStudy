@@ -1,6 +1,6 @@
 {
   "name": "@diffstudy/shared",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Shared git, LLM, and config utilities for DiffStudy",
   "type": "module",
   "exports": {
@@ -10,11 +10,18 @@
     "./net": "./src/net.ts",
     "./version": "./src/version.ts",
     "./git": "./src/git/index.ts",
+    "./git/budget": "./src/git/budget.ts",
     "./git/parser": "./src/git/parser.ts",
     "./git/formatter": "./src/git/formatter.ts",
+    "./git/target": "./src/git/target.ts",
     "./llm": "./src/llm/index.ts",
     "./llm/client": "./src/llm/client.ts",
-    "./llm/prompts": "./src/llm/prompts.ts"
+    "./llm/prompts": "./src/llm/prompts.ts",
+    "./llm/provenance": "./src/llm/provenance.ts",
+    "./llm/unavailable": "./src/llm/unavailable.ts",
+    "./skills": "./src/skills/index.ts",
+    "./skills/*": "./src/skills/*.ts",
+    "./harness/*": "./src/harness/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

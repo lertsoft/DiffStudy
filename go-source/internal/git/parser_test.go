@@ -61,4 +61,3 @@ func TestGetStats(t *testing.T) {
 		t.Fatalf("unexpected stats: %+v", stats)
 	}
 }
-

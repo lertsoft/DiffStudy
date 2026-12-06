@@ -34,6 +34,13 @@ type ParsedDiff struct {
 	IsRenamed bool         `json:"isRenamed"`
 	Additions int          `json:"additions"`
 	Deletions int          `json:"deletions"`
+	// Untracked is a new file git does not track yet (local changes only).
+	Untracked bool `json:"untracked,omitempty"`
+	// IsSymlink is an untracked symlink: its content is the link target.
+	IsSymlink bool `json:"isSymlink,omitempty"`
+	// ContentOmitted says why an untracked file is listed without its contents:
+	// "too-large" or "file-limit".
+	ContentOmitted string `json:"contentOmitted,omitempty"`
 }
 
 type DiffStats struct {
@@ -48,6 +55,8 @@ type CommitInfo struct {
 	Message string   `json:"message"`
 	Author  string   `json:"author"`
 	Files   []string `json:"files"`
+	// Parent is the first parent; empty for a root commit.
+	Parent string `json:"parent,omitempty"`
 }
 
 type BranchInfo struct {

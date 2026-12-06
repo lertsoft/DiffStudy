@@ -4,15 +4,14 @@ import { createAPIApp } from '../src/api/server';
 describe('local web UI documentation routes', () => {
     const app = createAPIApp();
 
-    test('serves local web UI with Docs link and quick prompt bar', async () => {
+    test('serves local web UI with in-app Guide controls', async () => {
         const response = await app.request('http://127.0.0.1:3000/', {
             headers: { Accept: 'text/html' },
         });
         expect(response.status).toBe(200);
         const html = await response.text();
-        expect(html).toContain('href="/docs"');
-        expect(html).toContain('id="chatPromptBar"');
-        expect(html).toContain('/docs#agent-prompts');
+        expect(html).toContain('DiffStudy');
+        expect(html).toContain('/guide/guide.js');
     });
 
     test('serves the offline guide at /docs with local edition and functions reference', async () => {

@@ -43,4 +43,3 @@ func TestFormatterMarkdownAndSummary(t *testing.T) {
 		t.Fatalf("unexpected summary: %s", summary)
 	}
 }
-

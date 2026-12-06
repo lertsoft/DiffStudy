@@ -15,7 +15,7 @@ const reactRules = {
 
 export default [
     {
-        ignores: ['dist/**', 'node_modules/**', 'go-source/**'],
+        ignores: ['dist/**', 'packages/*/dist/**', 'node_modules/**', 'skills/**', 'go-source/**'],
     },
     {
         files: ['**/*.{ts,tsx}'],

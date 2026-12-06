@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs';
 import { resolve, isAbsolute, relative, delimiter, join, dirname } from 'path';
 import { readEnv } from '../env';
 import { GitExtractor } from './extractor';
+import { DiffStudyError, expandHome } from './target';
 
 /**
  * Resolve a repository directory from an explicit path, the DIFFSTUDY_REPO
@@ -12,15 +13,15 @@ import { GitExtractor } from './extractor';
  * at any local clone without having to `cd` into it first.
  */
 export function resolveRepoDir(input?: string): string {
-    const candidate = (input && input.trim()) || readEnv('DIFFSTUDY_REPO') || process.cwd();
+    const candidate = expandHome((input && input.trim()) || readEnv('DIFFSTUDY_REPO') || process.cwd());
     const abs = isAbsolute(candidate) ? candidate : resolve(process.cwd(), candidate);
 
     if (!existsSync(abs)) {
-        throw new Error(`Repository path does not exist: ${abs}`);
+        throw new DiffStudyError('repo-not-found', `${abs} is not a folder on this machine.`);
     }
 
     if (!statSync(abs).isDirectory()) {
-        throw new Error(`Repository path is not a directory: ${abs}`);
+        throw new DiffStudyError('repo-not-found', `${abs} is not a folder on this machine.`);
     }
 
     return abs;
@@ -47,7 +48,7 @@ export function findGitRoot(dir: string): string | null {
  */
 export function assertGitRepository(dir: string): void {
     if (!findGitRoot(dir)) {
-        throw new Error(`Not a git repository (or any parent directory): ${dir}`);
+        throw new DiffStudyError('not-a-repo', `${dir} is not a git repository.`);
     }
 }
 
@@ -67,23 +68,107 @@ export function resolveAllowedRepoDir(
     defaultRepo?: string,
     allowedRoots?: string[],
 ): string {
-    const defaultDir = realpathSync(resolveRepoDir(defaultRepo));
-    const candidate = realpathSync(resolveRepoDir(input ?? defaultDir));
-    const configuredRoots = allowedRoots
-        ?? (readEnv('DIFFSTUDY_ALLOWED_REPO_ROOTS') || '')
-            .split(delimiter)
-            .map((root) => root.trim())
-            .filter(Boolean);
-    const roots = [defaultDir, ...configuredRoots.map((root) => realpathSync(resolveRepoDir(root)))];
+    const roots = trustedRepoRoots(defaultRepo, allowedRoots);
+    const candidate = realpathSync(resolveRepoDir(input ?? roots[0]));
 
     if (!roots.some((root) => isWithinRoot(candidate, root))) {
-        throw new Error(
+        throw new DiffStudyError(
+            'repo-not-allowed',
             `Repository path is not allowed: ${candidate}. `
             + 'Add its parent to DIFFSTUDY_ALLOWED_REPO_ROOTS to permit HTTP access.',
         );
     }
 
     return candidate;
+}
+
+/**
+ * The real paths an HTTP caller may open: the default repository first, then
+ * each configured root (nil reads DIFFSTUDY_ALLOWED_REPO_ROOTS).
+ */
+function trustedRepoRoots(defaultRepo?: string, allowedRoots?: string[]): string[] {
+    const defaultDir = realpathSync(resolveRepoDir(defaultRepo));
+    const configuredRoots = allowedRoots
+        ?? (readEnv('DIFFSTUDY_ALLOWED_REPO_ROOTS') || '')
+            .split(delimiter)
+            .map((root) => root.trim())
+            .filter(Boolean);
+    const roots = [defaultDir];
+    for (const root of configuredRoots) {
+        const real = realpathSync(resolveRepoDir(root));
+        if (!roots.includes(real)) roots.push(real);
+    }
+    return roots;
+}
+
+export interface FolderEntry {
+    name: string;
+    path: string;
+    /** The folder holds a `.git` entry, so it can be opened as a repository. */
+    repo: boolean;
+}
+
+export interface FolderListing {
+    /** The folder listed, or null for the list of allowed roots. */
+    path: string | null;
+    /** Where "up" leads: a folder, or null for the list of allowed roots. */
+    parent: string | null;
+    roots: string[];
+    folders: FolderEntry[];
+    truncated: boolean;
+}
+
+/** Upper bound on folders listed at once, so a huge directory stays cheap. */
+const MAX_LISTED_FOLDERS = 500;
+
+/**
+ * List the subfolders of `input` for the web folder picker. Browsing never
+ * leaves the allowed roots; without `input` the roots themselves are listed.
+ * Hidden folders are skipped.
+ */
+export function listAllowedFolders(input?: string, defaultRepo?: string, allowedRoots?: string[]): FolderListing {
+    const roots = trustedRepoRoots(defaultRepo, allowedRoots);
+    const hasGitMarker = (dir: string) => {
+        try {
+            return Boolean(lstatSync(join(dir, '.git'), { throwIfNoEntry: false }));
+        } catch {
+            return false;
+        }
+    };
+    const entry = (dir: string, name: string): FolderEntry => ({
+        name, path: dir, repo: hasGitMarker(dir),
+    });
+
+    if (!input || !input.trim()) {
+        return { path: null, parent: null, roots, folders: roots.map((root) => entry(root, root)), truncated: false };
+    }
+
+    const dir = resolveAllowedRepoDir(input, defaultRepo, roots);
+    const folders: FolderEntry[] = [];
+    let truncated = false;
+    const names = readdirSync(dir, { withFileTypes: true })
+        .filter((dirent) => !dirent.name.startsWith('.'))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    for (const dirent of names) {
+        const child = join(dir, dirent.name);
+        if (!dirent.isDirectory() && !dirent.isSymbolicLink()) continue;
+        let resolved: string;
+        try {
+            resolved = realpathSync(child);
+            if (!roots.some((root) => isWithinRoot(resolved, root)) || !statSync(resolved).isDirectory()) continue;
+        } catch {
+            continue;
+        }
+        if (folders.length >= MAX_LISTED_FOLDERS) {
+            truncated = true;
+            break;
+        }
+        folders.push({ ...entry(resolved, dirent.name), path: child });
+    }
+
+    const up = dirname(dir);
+    const parent = up !== dir && roots.some((root) => isWithinRoot(up, root)) ? up : null;
+    return { path: dir, parent, roots, folders, truncated };
 }
 
 /**

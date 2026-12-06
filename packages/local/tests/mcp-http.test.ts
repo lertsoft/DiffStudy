@@ -1,8 +1,22 @@
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, afterAll } from 'bun:test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { createMCPHttpApp, MCP_PROTOCOL_VERSION } from '../src/mcp/http';
 import { createMCPHandlers } from '../src/mcp/server';
 import { ParsedDiff } from '@diffstudy/shared/git/parser';
 import { VERSION } from '@diffstudy/shared/version';
+
+const tmpDirs: string[] = [];
+function tmpDir(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diffstudy-mcp-http-'));
+    tmpDirs.push(dir);
+    return dir;
+}
+
+afterAll(() => {
+    for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 const sampleDiff: ParsedDiff = {
     oldFile: 'src/example.ts',
@@ -16,28 +30,27 @@ const sampleDiff: ParsedDiff = {
     deletions: 0,
 };
 
-function buildApp(overrides: Parameters<typeof createMCPHttpApp>[0] = {}) {
-    const git = {
-        getLocalDiff: async () => [sampleDiff],
-        getRawDiff: async () => 'raw',
-    } as any;
-    const formatter = {
-        toJSON: () => '{"ok":true}',
-        toMarkdown: () => '# Git Diff Summary',
-    } as any;
-    const handlers = createMCPHandlers({ git, formatter });
-    return createMCPHttpApp({ handlers, ...overrides });
+function handlersFor(git: any) {
+    return createMCPHandlers({ git, transport: 'http', artifactsDir: tmpDir() });
 }
 
-/** App whose only tool blows up, for exercising tool-failure reporting. */
+function buildApp(overrides: Parameters<typeof createMCPHttpApp>[0] = {}) {
+    const git = {
+        repoPath: '/work/demo',
+        getLocalDiff: async () => [sampleDiff],
+    } as any;
+    return createMCPHttpApp({ handlers: handlersFor(git), ...overrides });
+}
+
+/** App whose git blows up, for exercising tool-failure reporting. */
 function buildFailingApp() {
     const git = {
+        repoPath: '/work/demo',
         getLocalDiff: async () => {
             throw new Error('git exploded');
         },
     } as any;
-    const handlers = createMCPHandlers({ git, formatter: { toMarkdown: () => 'md' } as any });
-    return createMCPHttpApp({ handlers });
+    return { app: createMCPHttpApp({ handlers: handlersFor(git) }), git };
 }
 
 async function rpc(app: ReturnType<typeof createMCPHttpApp>, body: unknown, headers: Record<string, string> = {}) {
@@ -126,11 +139,12 @@ describe('MCP stateless HTTP transport (2026-07-28)', () => {
             jsonrpc: '2.0',
             id: 3,
             method: 'tools/call',
-            params: { name: 'get_local_diff', arguments: { format: 'json' } },
-        }, { 'Mcp-Method': 'tools/call', 'Mcp-Name': 'get_local_diff' });
+            params: { name: 'get_diff', arguments: { format: 'json' } },
+        }, { 'Mcp-Method': 'tools/call', 'Mcp-Name': 'get_diff' });
 
         const json = await res.json();
-        expect(json.result.content[0].text).toContain('"ok"');
+        expect(JSON.parse(json.result.content[0].text).summary.files).toBe(1);
+        expect(json.result.structuredContent.scope).toBe('Local changes');
     });
 
     test('resources/read signals no caching for volatile diffs', async () => {
@@ -147,7 +161,7 @@ describe('MCP stateless HTTP transport (2026-07-28)', () => {
         // Diffs are specific to one working tree, so shared caches must not
         // serve them to another caller.
         expect(json.result.cacheScope).toBe('private');
-        expect(json.result.contents[0].text).toContain('# Git Diff Summary');
+        expect(json.result.contents[0].text).toContain('# Local changes');
     });
 
     test('unknown methods return 404 with a method-not-found error', async () => {
@@ -161,20 +175,71 @@ describe('MCP stateless HTTP transport (2026-07-28)', () => {
         expect(json.error.code).toBe(-32601);
     });
 
-    test('tool failures come back as isError results, not protocol errors', async () => {
-        const app = buildFailingApp();
+    test('tool failures come back as isError results worded exactly as on stdio', async () => {
+        const { app, git } = buildFailingApp();
         const res = await rpc(app, {
             jsonrpc: '2.0',
             id: 7,
             method: 'tools/call',
-            params: { name: 'get_local_diff', arguments: {} },
+            params: { name: 'get_diff', arguments: {} },
         });
         const json = await res.json();
 
         expect(res.status).toBe(200);
         expect(json.error).toBeUndefined();
         expect(json.result.isError).toBe(true);
-        expect(json.result.content[0].text).toContain('git exploded');
+        expect(json.result.content[0].text).toBe('git exploded');
+
+        const stdio = await createMCPHandlers({ git }).callTool('get_diff', {});
+        expect(stdio.content[0]).toEqual(json.result.content[0]);
+    });
+
+    test('unknown tools, resources and prompts are JSON-RPC errors with spec codes', async () => {
+        const app = buildApp();
+        const tool = await (await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_local_diff', arguments: {} } })).json();
+        expect(tool.error.code).toBe(-32602);
+        expect(tool.error.message).toContain('Unknown tool: get_local_diff');
+
+        const resource = await (await rpc(app, { jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: 'diff://nope' } })).json();
+        expect(resource.error.code).toBe(-32002);
+        expect(resource.error.message).toBe('Resource not found: diff://nope');
+
+        const prompt = await (await rpc(app, { jsonrpc: '2.0', id: 3, method: 'prompts/get', params: { name: 'explain-diff' } })).json();
+        expect(prompt.error.code).toBe(-32602);
+    });
+
+    test('resources/templates/list is implemented', async () => {
+        const json = await (await rpc(buildApp(), { jsonrpc: '2.0', id: 1, method: 'resources/templates/list' })).json();
+        expect(json.result.resourceTemplates.map((t: { uriTemplate: string }) => t.uriTemplate)).toEqual([
+            'artifact://{name}',
+            'skill://{id}/references/{name}',
+        ]);
+        expect(['public', 'private']).toContain(json.result.cacheScope);
+    });
+
+    test('a repo outside the allowed roots tells the model to ask the user', async () => {
+        const allowed = tmpDir();
+        const outside = tmpDir();
+        const app = createMCPHttpApp({ defaultRepo: allowed, allowedRepoRoots: [] });
+        const json = await (await rpc(app, {
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'get_diff', arguments: { repo: outside } },
+        })).json();
+
+        expect(json.result.isError).toBe(true);
+        const [message, hint] = json.result.content[0].text.split('\n');
+        expect(message).toBe(`This DiffStudy server is not allowed to read ${fs.realpathSync(outside)}.`);
+        expect(hint).toBe(`Ask the user to add ${path.dirname(fs.realpathSync(outside))} to DIFFSTUDY_ALLOWED_REPO_ROOTS and restart the DiffStudy MCP server.`);
+    });
+
+    test('the default HTTP handlers run with the http transport', async () => {
+        const repo = tmpDir();
+        const app = createMCPHttpApp({ defaultRepo: repo, allowedRepoRoots: [] });
+        const json = await (await rpc(app, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'diffstudy_status', arguments: {} } })).json();
+        expect(json.result.structuredContent.transport).toBe('http');
+        expect(json.result.structuredContent.allowedRepoRoots).toEqual([path.resolve(repo)]);
     });
 
     test('notifications get a 202 with no body', async () => {
@@ -224,7 +289,7 @@ describe('MCP stateless HTTP transport (2026-07-28)', () => {
             jsonrpc: '2.0',
             id: 6,
             method: 'tools/call',
-            params: { name: 'get_local_diff', arguments: {} },
+            params: { name: 'get_diff', arguments: {} },
         };
 
         const missing = await app.request('/mcp', {
@@ -235,7 +300,7 @@ describe('MCP stateless HTTP transport (2026-07-28)', () => {
         expect(missing.status).toBe(400);
         expect((await missing.json()).error.code).toBe(-32020);
 
-        const mismatched = await rpc(app, body, { 'Mcp-Name': 'get_commit_diff' });
+        const mismatched = await rpc(app, body, { 'Mcp-Name': 'list_commits' });
         expect(mismatched.status).toBe(400);
         expect((await mismatched.json()).error.code).toBe(-32020);
     });
